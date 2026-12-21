@@ -1,0 +1,7 @@
+[Unit]
+Description=ForgeHacks N1 Opus assembler (one run)
+
+[Service]
+Type=oneshot
+ExecStart=%h/work/spec-is-the-exam/kickoff/run-day.sh
+TimeoutStartSec=12h

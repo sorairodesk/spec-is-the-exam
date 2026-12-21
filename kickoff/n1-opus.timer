@@ -1,0 +1,12 @@
+[Unit]
+Description=ForgeHacks N1 Opus assembler: 09:00 start, 14:00/19:00 continue (JST), 12/22-12/27
+
+[Timer]
+OnCalendar=*-12-22..27 09:00:00 Asia/Tokyo
+OnCalendar=*-12-22..26 14:00:00 Asia/Tokyo
+OnCalendar=*-12-22..26 19:00:00 Asia/Tokyo
+Persistent=false
+Unit=n1-opus.service
+
+[Install]
+WantedBy=timers.target
