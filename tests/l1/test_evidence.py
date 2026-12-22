@@ -75,6 +75,40 @@ class EvidenceTest(TempDirTest):
             with self.assertRaises(EvidenceError):
                 self.store.put_tree(bad)
 
+    def test_make_commit_creates_no_ref(self):
+        tree = self.store.put_tree({"a": b"1"})
+        commit = self.store.make_commit(tree, None, "m")
+        self.assertEqual(self.store.resolve(commit), commit)
+        self.assertEqual(self.git("for-each-ref").stdout.strip(), "")
+        with self.assertRaises(EvidenceError):
+            self.store.make_commit("zz", None, "m")
+
+    def test_publish_ref_is_idempotent_and_immutable(self):
+        c1 = self.store.make_commit(self.store.put_tree({"a": b"1"}), None, "m")
+        c2 = self.store.make_commit(self.store.put_tree({"a": b"2"}), None, "m")
+        self.assertEqual(self.store.publish_ref("att1", "DRAFT0", c1), c1)
+        self.assertEqual(self.store.publish_ref("att1", "DRAFT0", c1), c1)
+        with self.assertRaises(RefExists):
+            self.store.publish_ref("att1", "DRAFT0", c2)
+        self.assertEqual(self.store.resolve(ref_name("att1", "DRAFT0")), c1)
+        with self.assertRaises(EvidenceError):  # リポジトリにない commit
+            self.store.publish_ref("att2", "DRAFT0", "1" * 40)
+        self.assertIsNone(self.store.resolve(ref_name("att2", "DRAFT0")))
+
+    def test_restore_refs_from_db_records(self):
+        from n1.core import db, evidence
+        from helpers import seed
+
+        conn = db.connect(self.tmp / "t.sqlite3")
+        self.addCleanup(conn.close)
+        seed(conn)
+        c0 = self.store.make_commit(self.store.put_tree({"spec.json": b"{}"}), None, "m")
+        conn.execute("INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, git_ref) VALUES ('s0','a1','DRAFT0','x',?)", (c0,))
+        self.assertIsNone(self.store.resolve(ref_name("a1", "DRAFT0")))
+        self.assertEqual(evidence.restore_refs(conn, self.store, "a1"), [ref_name("a1", "DRAFT0")])
+        self.assertEqual(self.store.resolve(ref_name("a1", "DRAFT0")), c0)
+        self.assertEqual(evidence.restore_refs(conn, self.store, "a1"), [])  # 2 回目は何もしない
+
     def test_concurrent_same_commit_is_safe(self):
         tree = self.store.put_tree({"a": b"1"})
         results, errors = [], []

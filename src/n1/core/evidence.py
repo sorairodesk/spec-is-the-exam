@@ -3,6 +3,8 @@
 bare リポジトリに対し hash-object -w / mktree / commit-tree / update-ref だけを使う。
 作業ツリーも index も使わない。ref は refs/attempts/<attempt_id>/<phase> で、作成後は不変。
 Git に書けても SQLite の取引で確定していないものは証拠にしない（呼び出し側 attempts.transition）。
+順序は make_commit（オブジェクトだけ）→ DB の取引を確定 → publish_ref（update-ref）。
+publish_ref が失敗しても DB が正本で、restore_refs が DB の記録から ref を張り直す。
 """
 
 from __future__ import annotations
@@ -129,6 +131,45 @@ class EvidenceStore:
         out = self._git("rev-list", "--parents", "-n", "1", commit).decode().split()
         return out[1:]
 
+    def make_commit(self, tree_sha: str, parent: str | None, message: str, *, when: str | None = None) -> str:
+        """commit オブジェクトだけを書く（ref は作らない）。同じ入力なら同じ SHA。
+
+        DB で確定する証拠はこれで作り、DB の取引が確定した後に publish_ref で ref を張る。
+        DB が失敗したときは ref が残らないので、別の内容で出し直せる（自動レビュー PR #3 P1）。
+        """
+        if not _SHA.match(tree_sha):
+            raise EvidenceError(f"tree SHA が不正: {tree_sha!r}")
+        if parent is not None and not _SHA.match(parent):
+            raise EvidenceError(f"親 SHA が不正: {parent!r}")
+        stamp = when or FIXED_WHEN
+        args = ["commit-tree", tree_sha, "-m", message]
+        if parent:
+            args += ["-p", parent]
+        return self._git(*args, env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}).decode().strip()
+
+    def publish_ref(self, attempt_id: str, phase: str, commit: str) -> str:
+        """refs/attempts/<attempt_id>/<phase> を commit に張る。既に同じ commit なら何もしない。
+
+        別の commit を指していれば RefExists（上書きしない）。DB の確定後に呼ぶ。
+        """
+        if not _SHA.match(commit):
+            raise EvidenceError(f"commit SHA が不正: {commit!r}")
+        ref = ref_name(attempt_id, phase)
+        with self.attempt_lock(attempt_id):
+            existing = self.resolve(ref)
+            if existing is not None:
+                if existing == commit:
+                    return commit
+                raise RefExists(f"{ref} は既に別の commit を指す（不変）")
+            if self.resolve(commit) != commit:
+                raise EvidenceError(f"commit がリポジトリにない: {commit}")
+            try:
+                # 旧値に 0 を渡すと「ref が存在しない場合だけ」作成される
+                self._git("update-ref", ref, commit, ZERO_OID)
+            except EvidenceError as exc:
+                raise RefExists(f"{ref} の作成に失敗（既存の可能性）: {exc}") from exc
+            return commit
+
     def commit(
         self,
         attempt_id: str,
@@ -139,15 +180,12 @@ class EvidenceStore:
         phase: str = "DRAFT0",
         when: str | None = None,
     ) -> str:
-        """コミットを作り refs/attempts/<attempt_id>/<phase> を新規作成する。
+        """commit を作り refs/attempts/<attempt_id>/<phase> を新規作成する（interfaces §7 の形）。
 
         既存 ref があり、同じ tree・同じ親なら再送とみなしてその commit を返す。
         そうでなければ RefExists（上書きしない）。
+        DB の取引で確定する証拠には使わない。make_commit → DB 確定 → publish_ref の順にする。
         """
-        if not _SHA.match(tree_sha):
-            raise EvidenceError(f"tree SHA が不正: {tree_sha!r}")
-        if parent is not None and not _SHA.match(parent):
-            raise EvidenceError(f"親 SHA が不正: {parent!r}")
         ref = ref_name(attempt_id, phase)
         with self.attempt_lock(attempt_id):
             existing = self.resolve(ref)
@@ -156,22 +194,33 @@ class EvidenceStore:
                 if self._tree_of(existing) == tree_sha and same_parents:
                     return existing
                 raise RefExists(f"{ref} は既に存在する（不変）")
-            stamp = when or FIXED_WHEN
-            args = ["commit-tree", tree_sha, "-m", message]
-            if parent:
-                args += ["-p", parent]
-            new = self._git(*args, env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}).decode().strip()
-            try:
-                # 旧値に 0 を渡すと「ref が存在しない場合だけ」作成される
-                self._git("update-ref", ref, new, ZERO_OID)
-            except EvidenceError as exc:
-                raise RefExists(f"{ref} の作成に失敗（既存の可能性）: {exc}") from exc
-            return new
+            new = self.make_commit(tree_sha, parent, message, when=when)
+        return self.publish_ref(attempt_id, phase, new)
 
     def read(self, ref: str, path: str) -> bytes:
         if ref.startswith("-") or path.startswith("-"):
             raise EvidenceError("ref/path が不正")
         return self._git("cat-file", "blob", f"{ref}:{path}")
+
+
+def restore_refs(conn, store: EvidenceStore, attempt_id: str) -> list[str]:
+    """DB の snapshots に記録した commit へ、欠けている ref を張り直す。張り直した ref 名を返す。
+
+    DB の確定後に publish_ref が失敗した場合の復旧（読み出し時・再送時に呼ぶ）。
+    DB が正本で、ref が別の commit を指していれば RefExists。
+    """
+    restored = []
+    rows = conn.execute(
+        "SELECT phase, git_ref FROM snapshots WHERE attempt_id=? ORDER BY phase", (attempt_id,)
+    ).fetchall()
+    for row in rows:
+        phase, commit = row[0], row[1]
+        ref = ref_name(attempt_id, phase)
+        if store.resolve(ref) == commit:
+            continue
+        store.publish_ref(attempt_id, phase, commit)
+        restored.append(ref)
+    return restored
 
 
 # ---------------------------------------------------------------- interfaces.md §7 の関数形
@@ -201,6 +250,14 @@ def put_tree(files: dict[str, bytes]) -> str:
 
 def commit(attempt_id: str, tree_sha: str, parent: str | None, message: str, *, phase: str = "DRAFT0") -> str:
     return _store().commit(attempt_id, tree_sha, parent, message, phase=phase)
+
+
+def make_commit(tree_sha: str, parent: str | None, message: str) -> str:
+    return _store().make_commit(tree_sha, parent, message)
+
+
+def publish_ref(attempt_id: str, phase: str, commit_sha: str) -> str:
+    return _store().publish_ref(attempt_id, phase, commit_sha)
 
 
 def read(ref: str, path: str) -> bytes:
