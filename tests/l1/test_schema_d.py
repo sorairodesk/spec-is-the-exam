@@ -98,3 +98,47 @@ class SchemaDTest(TempDirTest):
         conn = db.connect(self.tmp / "x.db")  # self.sd は作っていない
         self.addCleanup(conn.close)
         self.assertIn("users", _tables(conn))
+
+
+class MutableTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.sd = self.tmp / "schema.d"
+        p = mock.patch.object(db, "SCHEMA_D_DIR", self.sd)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_mutable_table_can_update_delete_others_cannot(self):
+        _write(
+            self.sd,
+            "010-a.sql",
+            "-- n1:mutable feat_m\n"
+            "CREATE TABLE IF NOT EXISTS feat_m(id INTEGER PRIMARY KEY, v TEXT);\n"
+            "CREATE TABLE IF NOT EXISTS feat_a(id INTEGER PRIMARY KEY, v TEXT);\n",
+        )
+        path = self.tmp / "x.db"
+        for _ in range(2):  # 開き直しても同じ
+            conn = db.connect(path)
+            self.addCleanup(conn.close)
+            conn.execute("INSERT OR IGNORE INTO feat_m(id, v) VALUES (1, 'a')")
+            conn.execute("INSERT OR IGNORE INTO feat_a(id, v) VALUES (1, 'a')")
+            conn.execute("UPDATE feat_m SET v='b' WHERE id=1")
+            with self.assertRaises(sqlite3.DatabaseError):
+                conn.execute("UPDATE feat_a SET v='b' WHERE id=1")
+            with self.assertRaises(sqlite3.DatabaseError):
+                conn.execute("DELETE FROM feat_a WHERE id=1")
+            conn.execute("DELETE FROM feat_m WHERE id=1")
+            conn.close()
+
+    def test_mutable_pointing_elsewhere_stops(self):
+        _write(self.sd, "010-a.sql", "CREATE TABLE IF NOT EXISTS feat_a(id INTEGER);")
+        cases = {
+            "schema_sql": ("020-b.sql", "-- n1:mutable users\nCREATE TABLE IF NOT EXISTS feat_b(id INTEGER);"),
+            "other_file": ("020-b.sql", "-- n1:mutable feat_a\nCREATE TABLE IF NOT EXISTS feat_b(id INTEGER);"),
+            "missing": ("020-b.sql", "-- n1:mutable nothing\nCREATE TABLE IF NOT EXISTS feat_b(id INTEGER);"),
+        }
+        for name, (fn, sql) in cases.items():
+            with self.subTest(name):
+                _write(self.sd, fn, sql)
+                with self.assertRaises(db.SchemaDError):
+                    db.connect(self.tmp / f"{name}.db")
