@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from n1.contracts import InvalidRequest, NotFound
+from n1.contracts import AttemptState, InvalidRequest, NotFound
+from n1.core import attempts
 from n1.core.evidence import EvidenceError, EvidenceStore
 
 from . import decisions as m1
@@ -21,6 +22,7 @@ SPEC_PATH = "spec.json"
 CODE_PREFIX = "code/"
 TESTS_PREFIX = "tests/"
 SOURCE_LIMIT = 512 * 1024
+_BEFORE_FREEZE = (AttemptState.DRAFT, AttemptState.AUTHORING)
 
 _ledger_cache: dict | None = None
 
@@ -49,7 +51,11 @@ def find_snapshot(conn, attempt_id: str, phase: str | None = None) -> SnapshotIn
     """凍結した版を選ぶ。phase を省くと、ある中で最新（P2、なければ P1）。なければ 404。"""
     if phase is not None and phase not in PHASES:
         raise InvalidRequest(f"phase は {'/'.join(PHASES)}")
+    # 凍結が契約実行や遷移の途中で止まると、AUTHORING のまま P1 snapshot が残る。遷移前の版は見せない。
+    unfrozen = attempts.get_attempt(conn, attempt_id).state in _BEFORE_FREEZE
     for p in ((phase,) if phase else tuple(reversed(PHASES))):
+        if p == "P1" and unfrozen:
+            continue
         row = conn.execute(
             "SELECT snapshot_id, spec_sha, git_ref FROM snapshots WHERE attempt_id=? AND phase=?",
             (attempt_id, p),

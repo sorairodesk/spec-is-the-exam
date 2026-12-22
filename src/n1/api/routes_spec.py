@@ -281,7 +281,9 @@ def list_generations(req: Request) -> Response:
 
 @router.post("/attempts/{attempt_id}/freeze")
 def freeze_p1(req: Request) -> Response:
-    """仕様・コード・テストを P1 として固定し、同じ取引で snapshot と形式ゲートの記録を書いて FROZEN へ進める。
+    """仕様・コード・テストを P1 として固定し、snapshot と形式ゲートの記録・P1 の契約実行を経て FROZEN へ進める。
+
+    契約実行は Config.runner_mode（podman・fake）で動かし、応答の contract に run_id・status・runner・pending を返す。
 
     判断ログ（P1）は先に /decisions で確定しておく。曖昧語だけでは止めないが、重複 ID（F13 blocking）は凍結しない。
     コード・テストの SHA は証拠の Git に置いた tree の SHA。
@@ -293,9 +295,14 @@ def freeze_p1(req: Request) -> Response:
         final, replayed = service.freeze_p1(
             conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
             spec_json=body.get("spec"), code_files=body.get("code_files"), test_files=body.get("test_files"),
-            store=req.ctx.evidence,
+            store=req.ctx.evidence, runner=_runner_mode(req),
         )
         return _json_response(final, replayed=replayed)
+
+
+def _runner_mode(req: Request) -> str | None:
+    """契約実行の方式（Config.runner_mode）。設定がなければ None（L2 の configure の既定に従う）。"""
+    return getattr(getattr(req.ctx, "config", None), "runner_mode", None)
 
 
 # ---------------------------------------------------------------- 作業中の仕様の一時保存
