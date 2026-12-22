@@ -87,6 +87,45 @@ class ReviewM8Test(M8Base):
         self.assertIn("Check", text)
         self.assertNotRegex(text, r"[぀-ヿ一-鿿]")
 
+    def _metric_rows(self) -> dict[str, str]:
+        """診断の枠の行を、見出し（指標名）ごとの見える文字にする。"""
+        page = self.review_page()
+        start = page.index("Diagnostics")
+        part = page[start:page.index("</section>", start)]
+        rows = {}
+        for th, td in re.findall(r"<tr><th>(.*?)</th><td>(.*?)</td></tr>", part, flags=re.S):
+            rows[th] = _visible(td)
+        return rows
+
+    def test_reference_reason_is_on_each_metric_row_with_a_value(self):
+        self.add_m8(source="reference", reason="p2_contract_fail")
+        rows = self._metric_rows()
+        for label in ("Format vs. prediction gap", "Part change"):
+            cell = rows[label]
+            self.assertIn("[reference]", cell, label)
+            self.assertIn("p2_contract_fail", cell, label)
+            self.assertRegex(cell, r"(?i)contract", label)
+        self.assertNotIn("Why the reference pair was used", _m8_part(self.review_page()))
+
+    def test_reference_reason_is_on_the_na_row_too_and_the_na_reason_stays(self):
+        self.add_m8(source="reference", reason="ast_unmatched", gap=None, delta=(F(3), m8.OK))
+        rows = self._metric_rows()
+        na_cell = rows["Format vs. prediction gap"]
+        self.assertIn("N/A", na_cell)
+        self.assertIn("[reference]", na_cell)
+        self.assertIn("ast_unmatched", na_cell)
+        self.assertIn("No format rate was recorded", na_cell)
+        value_cell = rows["Part change"]
+        self.assertIn("3.00", value_cell)
+        self.assertIn("[reference]", value_cell)
+        self.assertIn("ast_unmatched", value_cell)
+
+    def test_student_revision_rows_have_no_reason(self):
+        self.add_m8(gap=None, delta=(F(3), m8.OK))
+        for cell in self._metric_rows().values():
+            self.assertNotIn("[reference]", cell)
+        self.assertNotIn("Why the reference pair was used", _m8_part(self.review_page()))
+
     def _reason_case(self, reason):
         self.add_m8(source="reference", reason=reason)
         text = _m8_part(self.review_page())

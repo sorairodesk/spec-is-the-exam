@@ -41,18 +41,21 @@ def na_text(reason: Any) -> str:
     return t("m8_na_other")
 
 
-def _value_cell(metric: Any, *, reference: bool) -> str:
+def _value_cell(metric: Any, *, reference: bool, fallback_reason: Any = None) -> str:
+    """値（または N/A）の欄。参照ペアのときは [reference] を付け、理由の英語の説明と内部の値を続ける。"""
     metric = metric if isinstance(metric, dict) else {}
+    tag = f' <span class="m8-tag">{e(t("m8_reference_tag"))}</span>' if reference else ""
+    lines = reason_lines(fallback_reason) if reference else []
+    reason = f'<div class="m8-reason hint">{"<br>".join(lines)}</div>' if lines else ""
     if "value" not in metric:
-        return f'<strong>{e(t("m8_na"))}</strong> <span class="hint">{e(na_text(metric.get("na")))}</span>'
+        return (f'<strong>{e(t("m8_na"))}</strong>{tag} <span class="hint">{e(na_text(metric.get("na")))}</span>'
+                + reason)
     value = metric["value"]
     shown = f'<strong>{e(value.get("display"))}</strong> {e(t("m8_unit"))}'
-    if reference:
-        shown += f' <span class="m8-tag">{e(t("m8_reference_tag"))}</span>'
     status = _status_text(metric.get("status"))
     flag = metric.get("status") == "要確認"
     badge = f' <span class="{"check-mark" if flag else "hint"}">{e(status)}</span>' if status else ""
-    return shown + badge
+    return shown + tag + badge + reason
 
 
 def reason_lines(fallback_reason: Any) -> list[str]:
@@ -90,13 +93,12 @@ def m8_section(m8: dict | None, evidence: dict | None) -> str:
         body = "".join(f"<tr><th>{e(t(key))}</th><td>{e(t('m8_na'))}</td></tr>" for _, key in METRICS)
         return panel(t("m8_head"), hint(t("m8_not_yet")) + f"<table>{body}</table>")
     reference = m8.get("source") == "reference"
-    rows = [(t(label), _value_cell(m8.get(metric), reference=reference)) for metric, label in METRICS]
+    reason = m8.get("fallback_reason")
+    rows = [(t(label), _value_cell(m8.get(metric), reference=reference, fallback_reason=reason))
+            for metric, label in METRICS]
     source_key = dict(SOURCES).get(m8.get("source"))
     source = e(t(source_key)) if source_key else e(t("m8_na"))
     rows.append((t("m8_source_label"), source))
-    lines = reason_lines(m8.get("fallback_reason")) if reference else []
-    if lines:
-        rows.append((t("m8_reason_label"), "<br>".join(lines)))
     rows += _evidence_rows(evidence)
     table = "".join(f"<tr><th>{e(k)}</th><td>{v}</td></tr>" for k, v in rows)
     return panel(t("m8_head"), f'<table class="m8-table">{table}</table>')
