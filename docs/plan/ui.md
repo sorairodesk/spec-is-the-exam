@@ -70,11 +70,18 @@ U0 が作る共通のファイル（`src/n1/web/strings.py`、`components.py`、
 | 提出 | `src/n1/web/pages/submit_*.py`、`src/n1/api/ui/submit_*.py`、`tests/l6/submit/` |
 | 予約 | `src/n1/web/pages/booking_*.py`、`src/n1/api/ui/booking_*.py`、`src/n1/booking/`、`src/n1/core/schema.d/*booking*.sql`、`tests/l6/booking/` |
 
-ファイル名の形（`pages/`・`api/ui/`・テストの置き場）は U0 が決めてよい。決めたら本書のこの表を直すよう、アセンブラに報告する。
+U0（integration `53d79b0`）で決まった形：
+
+- 画面の表示は `src/n1/web/pages/<接頭辞>_<名前>.py`、URL は `src/n1/api/ui/<接頭辞>_<名前>.py` に置く。`api/ui/` のファイルは、モジュールに `router = Router()` を置けば `routes_ui.py` が自動で登録する。`_` で始まるファイルは補助で、登録しない。
+- 文言は `strings.py` の `t(key)`。鍵は接頭辞つきにする。
+- 共通（U1 では足すだけ、書き換えはアセンブラに報告）：`strings.py`、`components.py`、`layout.py`、`format.py`、`static/tokens.css`、`static/app.css`、`templates/base.html`。
+- U1 のどの担当も書かない（変更が要ればアセンブラに報告）：`views.py`（互換の再エクスポート）、`routes_ui.py`、`pages/attempts.py`・`pages/common_*.py`、`api/ui/home.py`・`attempt_detail.py`・`common_*.py`・`_common.py`・`_detail.py`、`deps.py`。
+- 既存の `student_spec`・`student_change`・`student_quiz`・`submit_form`・`submit_freeze`・`prof_home`・`prof_grade`・`prof_m9`・`prof_release`・`prof_grading` は、それぞれの接頭辞の担当が書き換えてよい。
+- 教授の一覧の右上の Schedule のリンク先は予約の担当が作る（`/ui/schedule`）。リンクは教授の担当が置く。
 
 ## 6. 機能ごとの表（L1）
 
-既存の `src/n1/core/schema.sql` は変えない。機能ごとの表は `src/n1/core/schema.d/<番号>-<名前>.sql` に置き、DB を開くときに名前の順で適用する。中身は `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` だけにする。既存の表の列は変えない。
+既存の `src/n1/core/schema.sql` は変えない。機能ごとの表は `src/n1/core/schema.d/<番号>-<名前>.sql` に置き、DB を開くときに名前の順で適用する。中身は `CREATE TABLE IF NOT EXISTS` と `CREATE INDEX IF NOT EXISTS` だけにする。既存の表の列は変えない。schema.d の表にも追記だけのトリガが既定で付く。同じファイルで作る表に限り、`-- n1:mutable <表名>` の行で外せる（#34）。
 
 ## 7. まだ作らないもの
 
