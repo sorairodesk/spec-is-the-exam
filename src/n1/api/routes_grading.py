@@ -13,6 +13,7 @@
 | POST /attempts/{attempt_id}/written/{item_id}/decision | 教授 | {choice: right・partly・wrong}。点になるのはこの判定だけ（提案は参考） |
 | POST /attempts/{attempt_id}/presentation | 教授 | スライドの {craft, delivery} |
 | GET  /attempts/{attempt_id}/review | 教授 | 記述ごとの答え・提案・判定・点、足りないもの、Finalize を押せるか |
+| GET  /exam-versions/{id}/m8-summary（`/exam_versions/` も同じ） | 教授 | M8 の source 別の参考集計（n と中央値。点・順位には使わない） |
 | POST /attempts/{attempt_id}/ready | 教授 | ORAL_PENDING → READY |
 | POST /attempts/{attempt_id}/finalize | 教授 | READY → FINAL |
 | POST /attempts/{attempt_id}/grade/refresh_ready | 教授 | READY のまま成績と M8 を取り直す（revision は進まない） |
@@ -42,6 +43,7 @@ from n1.core import attempts
 from n1.core.manifest import get_exam_version
 from n1.grading import amend as amend_mod
 from n1.grading import grade as grade_mod
+from n1.grading import m8 as m8_mod
 from n1.grading import m9 as m9_mod
 from n1.grading import oral as oral_mod
 from n1.grading import points as points_mod
@@ -293,6 +295,17 @@ def _points_put(req: Request) -> Response:
 for _prefix in ("/exam-versions", "/exam_versions"):
     router.get(_prefix + "/{exam_version_id}/points")(_points_get)
     router.put(_prefix + "/{exam_version_id}/points")(_points_put)
+
+
+def _m8_summary_get(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        return Response.json(m8_mod.cohort_summary(conn, ev.exam_version_id))
+
+
+for _prefix in ("/exam-versions", "/exam_versions"):
+    router.get(_prefix + "/{exam_version_id}/m8-summary")(_m8_summary_get)
 
 
 @router.post("/attempts/{attempt_id}/written/{item_id}")
