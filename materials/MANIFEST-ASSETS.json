@@ -1,7 +1,7 @@
 {
   "manifest_schema": "n1.manifest/v2",
   "manifest_version": "2",
-  "answer_key_version": "K-2026.12.22-2",
+  "answer_key_version": "K-2026.12.22-3",
   "entries": [
     {
       "item_id": ".gitignore",
@@ -18,7 +18,7 @@
       "version": "1",
       "path": "CHANGELOG.md",
       "immutable_ref": "path:materials/CHANGELOG.md",
-      "sha256": "e35d1b328e6f8371f2d052fc7b88afa867454a245de8ada7470d8931da4eca48",
+      "sha256": "2bec020beefd12b693c3c1a253f9a8fad18dde408ae441fb0c3811a0c197d51b",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -28,7 +28,7 @@
       "version": "1",
       "path": "README.md",
       "immutable_ref": "path:materials/README.md",
-      "sha256": "34d35d6dbf4d4b59c75be271bebb174889e030b9a2b25b4cba680e2b8e61ebb9",
+      "sha256": "5f1ae412777905c77687cae693ec414fc13e1b7408669b5c5c86772fb08cb28b",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -794,7 +794,8 @@
       "sha256": "5c32fdf6bdc9033e546b62eb5bad901f225d1f30a0d436c29ee8620743304b71",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-F2P-02.expected.json",
@@ -804,7 +805,8 @@
       "sha256": "f7d6184005308a70eb627876fea20f5e7b83244dee0e97655dfdf0993ad4accc",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-F2P-03.expected.json",
@@ -814,7 +816,8 @@
       "sha256": "b5b40b79c26f4ff8e6eac23fc1571d83711adaf8e0a47d843fd445cbd8c142de",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-P2P-01.expected.json",
@@ -824,7 +827,8 @@
       "sha256": "40e380e45a4ff17b25e9ebec741c807240f4784a9e4c16b8e5fd9a7534cfda85",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-P2P-02.expected.json",
@@ -834,7 +838,8 @@
       "sha256": "3031b344159558c957e5964eb8f160f1d11076ced8c731f025c9c01b3473ccc9",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-P2P-03.expected.json",
@@ -844,7 +849,8 @@
       "sha256": "0d7afb8e834c8972f78ba58e8d7b01bad56c49620a9c68f31f1dfce748dd3d0a",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-P2P-04.expected.json",
@@ -854,7 +860,8 @@
       "sha256": "955226ba07976775a680f167ea1761b0ad09b1d1850b0faa722003e9ab1f7cf3",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c1/C1-P2P-05.expected.json",
@@ -864,7 +871,8 @@
       "sha256": "1ef255d6d2f70f2dc628c6758938fb7e433841379b29455336b2729f28941795",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-F2P-01.expected.json",
@@ -874,7 +882,8 @@
       "sha256": "d3d2a9c7460d2c44ff0db3a942bf287b13e30ba16de3f6730504487c83334740",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-F2P-02.expected.json",
@@ -884,7 +893,8 @@
       "sha256": "47c647f7e1fe8f6cb478793eda41c08171369f23146621b3f3eb14103606ee4c",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-F2P-03.expected.json",
@@ -894,7 +904,8 @@
       "sha256": "f5059b0fdebaa09a32b71927a942fafe40befca2bbed92b084ed4d6d64b53545",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-P2P-01.expected.json",
@@ -904,7 +915,8 @@
       "sha256": "0492e1815420575b8565d5588db4f727a5b3e8a85f89b8bad81e3cc6a28729f6",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-P2P-02.expected.json",
@@ -914,7 +926,8 @@
       "sha256": "ef45e7331443676217389661a0b8d77868952b1a9661f30044264fc7572b0693",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-P2P-03.expected.json",
@@ -924,7 +937,8 @@
       "sha256": "e1e634c07976836bdcd43396ac94fecce983219babe0de302205104b95dfa31a",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-P2P-04.expected.json",
@@ -934,7 +948,8 @@
       "sha256": "8221204d0bfb076e1b52118e5b879d761b3fefac1da314798926096df7d521e0",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c2/C2-P2P-05.expected.json",
@@ -944,7 +959,8 @@
       "sha256": "be1859bfb5c71d953a247aaa0e05ebc8341dfe4dacbf2efac42797cee93afc45",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-F2P-01.expected.json",
@@ -954,7 +970,8 @@
       "sha256": "a4c03fd3ff4c2a50f7c20bc403cd19e0b500eb655e79ff51807d8972a897d0aa",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-F2P-02.expected.json",
@@ -964,7 +981,8 @@
       "sha256": "7f321f9f0f4a6a46b966f4a6e817200772e502d06200b0ca09590ce6de6f4320",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-P2P-01.expected.json",
@@ -974,7 +992,8 @@
       "sha256": "ee2c3f68eab937a3caa30bd5d8e8424f02bf14275808630ed45bf71826e2ec33",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-P2P-02.expected.json",
@@ -984,7 +1003,8 @@
       "sha256": "0318d81dcc8c5389ba7ab6d608411ef684d0e55f7487b318df9e08650da9e206",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-P2P-03.expected.json",
@@ -994,7 +1014,8 @@
       "sha256": "08f9881a6482e55bd7e9d9ea208905a05a38e8626300d1685da000037d831ed6",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-P2P-04.expected.json",
@@ -1004,7 +1025,8 @@
       "sha256": "dcdae2be084e70053733e367ff37d6d3f8b473e4bad6d778f2c6877c77867427",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/c6/C6-P2P-05.expected.json",
@@ -1014,7 +1036,8 @@
       "sha256": "df52f05a93c5a6baf416c2947d2d3a389743864c6bc060dcd9e37a8377e916f9",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C1-A3-01-NO.expected.json",
@@ -1024,7 +1047,8 @@
       "sha256": "46c5638752558f9248e3b5f9eb6a7c1d7d89cfc5f8fde802e3211d615eec9d1b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C1-A3-01-WITNESS.expected.json",
@@ -1034,7 +1058,8 @@
       "sha256": "14271689dd28197462c4f5df06b3381858d1d0282aafb4bfed956106de1f1e25",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C1-A3-01-YES.expected.json",
@@ -1044,7 +1069,8 @@
       "sha256": "14e0fc66758b0a5aa9a9e22936d7aac8a7279f419bc2309469123e2614587147",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C2-A2-01-NO.expected.json",
@@ -1054,7 +1080,8 @@
       "sha256": "cb48286e0b90a132a1e611b561ed6d32cf904ea0dcc77fc7d2bad1743dd6c070",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C2-A2-01-WITNESS.expected.json",
@@ -1064,7 +1091,8 @@
       "sha256": "f9491b1774e6d929571545ab673033197010908e43be7071f3febced3abf8122",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C2-A2-01-YES.expected.json",
@@ -1074,7 +1102,8 @@
       "sha256": "2003a9e2a74dc73704d3664d0221064ab59850f13104d3b43e027861f651b3cb",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C6-A4-01-NO.expected.json",
@@ -1084,7 +1113,8 @@
       "sha256": "69a3b6c2bbd74d7545a5eca7fe60c3f8aabc95d8d5029deaff6385924cd72430",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C6-A4-01-WITNESS.expected.json",
@@ -1094,7 +1124,8 @@
       "sha256": "2ede60f03fc82e1c007e4e08631edc36d37a97bb09cd9e353f6c0d760271707d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-C6-A4-01-YES.expected.json",
@@ -1104,7 +1135,8 @@
       "sha256": "7e957a2af090b15ca71a99ca172b14dd3c3d12b2dade528bd3dd237fdef3dc94",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A1-01-NO.expected.json",
@@ -1114,7 +1146,8 @@
       "sha256": "a76df61222a40671de9a30bc073fa8d6f10d5aeaf1f7fd803abcad5061ef8d71",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A1-01-WITNESS.expected.json",
@@ -1124,7 +1157,8 @@
       "sha256": "00c7f9d39d3668066816febf263a405028f38e3dcc03f2733ecaddb41762ff0e",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A1-01-YES.expected.json",
@@ -1134,7 +1168,8 @@
       "sha256": "7ac9b80b60bc917b0fe126d6a1ed47b5b693865b0acd8c243ef5b5f82b407484",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A5-01-NO.expected.json",
@@ -1144,7 +1179,8 @@
       "sha256": "7fcee9eda7c53f57cfd02dbe8c9eb87c5e3000ededa7002df9a0ea760cdbd91b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A5-01-WITNESS.expected.json",
@@ -1154,7 +1190,8 @@
       "sha256": "b77aa2ae93206dd6729711040ba25bb1ffb2e6ee9fe97d2264fcba3c7a3c3899",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A5-01-YES.expected.json",
@@ -1164,7 +1201,8 @@
       "sha256": "1d7b6afa98bbbb60c5e8a683846ef41aa77584c67f579dc8ef313b9e26c72513",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A7-01-NO.expected.json",
@@ -1174,7 +1212,8 @@
       "sha256": "43e060ae29de7ed6a04e148623325c851add926be4ccadc395dbfc8087150d26",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A7-01-WITNESS.expected.json",
@@ -1184,7 +1223,8 @@
       "sha256": "a1dadb4f4934aa1439531c1dbaba07748f5a190b5330ed01aea1b3ad95133d68",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/mutation/MUT-SH-A7-01-YES.expected.json",
@@ -1194,7 +1234,8 @@
       "sha256": "307ee5cdce0327c3ac5708fd2647a1dde8e0e4992140168be1ebf5ebeb27ef20",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-ACT-01.expected.json",
@@ -1204,7 +1245,8 @@
       "sha256": "18204e32edc0fa2bfe27025b4f4c7fc30439e0253d9880c3901cea2eff42f176",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-ACT-02.expected.json",
@@ -1214,7 +1256,8 @@
       "sha256": "5a0b6e4b8e197be40d93b82d107f87f88a4d49f8ce3a4c37541d9d93063370a1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-ACT-03.expected.json",
@@ -1224,7 +1267,8 @@
       "sha256": "996eb896da54009e693ab73a4fd4dbcb9b05d7e16870668e75b8a97d1ee5d766",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-ACT-04.expected.json",
@@ -1234,7 +1278,8 @@
       "sha256": "2c8922380a5cdf69b869e1eaa96ade198e46b1284f3861326f33bb1746884100",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-01.expected.json",
@@ -1244,7 +1289,8 @@
       "sha256": "fff9c5a772f240b50c6ffb06192b496c871f38ec99883b587dcf90d7a0eebc67",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-02.expected.json",
@@ -1254,7 +1300,8 @@
       "sha256": "2fee365ac05856891f4c1711b0c2d37a3208837258dabe457458be46585abcd7",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-03.expected.json",
@@ -1264,7 +1311,8 @@
       "sha256": "ad57daefe3ddee887cc9443dbbc1afcde03b80e8e28e74b570baab507cf5392d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-04.expected.json",
@@ -1274,7 +1322,8 @@
       "sha256": "c591a45b042db1ccc141ec4edf77b82dcbf60de8a1871e6c5c6ff43d147a3457",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-05.expected.json",
@@ -1284,7 +1333,8 @@
       "sha256": "f8ceb6c8e2725f46c47630283bde84923968771b24aaeaeeb868c56d435140c5",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-06.expected.json",
@@ -1294,7 +1344,8 @@
       "sha256": "c9bdd2c6a0427251464aa5d1ad7478413022d0a3fffbf25bb8f575bcdb31a702",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-07.expected.json",
@@ -1304,7 +1355,8 @@
       "sha256": "9028c7eb41351bbcfe5cd6631efe06bec67b6819870f45807f916989a09556ae",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-BRW-08.expected.json",
@@ -1314,7 +1366,8 @@
       "sha256": "bde3451c6a9f21990a205cda8b6bf579c71e2f6f7807bfdc78e2e680ae36cc03",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-DUE-01.expected.json",
@@ -1324,7 +1377,8 @@
       "sha256": "dcd0ffbe37faefbbb1785028f591d86f12e38dd53bb89f57f85c19a83a1e937d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-DUE-02.expected.json",
@@ -1334,7 +1388,8 @@
       "sha256": "572ac060303aed3517887753b91c1624a83778573ad5a0a75b302eaec64ccb76",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-DUE-03.expected.json",
@@ -1344,7 +1399,8 @@
       "sha256": "7bf71cbfb912a0f6896f56750223cb32f27c64eb055c3897ceb723c6760cfbbc",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-01.expected.json",
@@ -1354,7 +1410,8 @@
       "sha256": "5ec24973d7d034fb0ef1f5502cdffbd005c07ef10dd9b26c52a3c2332ad21fb3",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-02.expected.json",
@@ -1364,7 +1421,8 @@
       "sha256": "cdc7d6e34109675576b2dbb68dd0b0368947c9300466c4880d398bf002d65657",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-03.expected.json",
@@ -1374,7 +1432,8 @@
       "sha256": "1beae62099af12f5eb921aa841f2c1aeab6de2627e2e6dd40a3c82f4fcbcece1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-04.expected.json",
@@ -1384,7 +1443,8 @@
       "sha256": "849c48ca0b00e25064c269ce1a95fcf45c6047ce6d6468114aef7270b3db4c06",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-05.expected.json",
@@ -1394,7 +1454,8 @@
       "sha256": "8f7a9b7e5f4e551cff1cf6e03b6cc7bea22c13cd9e4be5dfc065039fafff17b4",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-06.expected.json",
@@ -1404,7 +1465,8 @@
       "sha256": "71be6090d88af67f27b9a2565cdd65fe4dd6adfeaa92614c6078dc505a11e9f7",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-07.expected.json",
@@ -1414,7 +1476,8 @@
       "sha256": "a9e9a9867589ff19a45d5b9b732b68942a8e8c5acd6881f7d85dd5e557453ab6",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-INIT-08.expected.json",
@@ -1424,7 +1487,8 @@
       "sha256": "ad33cf635fc654d489965c11fa9f990fab1f03b6e68434e2e37b375406fef141",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-01.expected.json",
@@ -1434,7 +1498,8 @@
       "sha256": "e95bd50204a834678490849187cf993052812ed39cab1e959932c9690e691ce1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-02.expected.json",
@@ -1444,7 +1509,8 @@
       "sha256": "865bf3cace59af8d2e6c5d775eea77e59a298f13129962a7540bc19b76f2ff67",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-03.expected.json",
@@ -1454,7 +1520,8 @@
       "sha256": "4cb00bc7700211c220e693e055561d28f3afda9b4360ea301159e23871f92e2d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-04.expected.json",
@@ -1464,7 +1531,8 @@
       "sha256": "25e7507e5b3e65f2ac98c3500fdc12439b09c6e8f8921ac29823ed0b89ca0eae",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-05.expected.json",
@@ -1474,7 +1542,8 @@
       "sha256": "65efe748bbdcb917681c834da7ed27924e2c4c9683b7c027b026d9c2b318da79",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-06.expected.json",
@@ -1484,7 +1553,8 @@
       "sha256": "782f8b0d460216b09384e7d03e6727a0d46daa618e84bceb44605b52e683dfe6",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/cases/p1_contract/P1-RET-07.expected.json",
@@ -1494,7 +1564,8 @@
       "sha256": "0a8be5a0ec452d15e1951cc2c5435d5f310870f21c5412fb32bd9010ba37c146",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-ELIG-C1.json",
@@ -1504,7 +1575,8 @@
       "sha256": "e7a7f7cdec919f4d063e94b43c431ad27961b1bef40622d13525f60bdb1ea462",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-ELIG-C2.json",
@@ -1514,7 +1586,8 @@
       "sha256": "3c0cadb7ebbc3dff1702144b87a5d5da6204e1e557cabdccb02eadef4e8a4eb3",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-ELIG-C6.json",
@@ -1524,7 +1597,8 @@
       "sha256": "7b830d90556a082b171dae40d37576df2138f487dd7d65a06daefcf66075c5fd",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F01-dev1.json",
@@ -1534,7 +1608,8 @@
       "sha256": "c8ef6eacf343a65842f4953f81ce54dd410200ac27bb764cf3e0f4523917b547",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F01-dev2.json",
@@ -1544,7 +1619,8 @@
       "sha256": "aa85216bbf817257618cad2659a7c563bf7a946388db78984884b23b8a06b198",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F01-dev3.json",
@@ -1554,7 +1630,8 @@
       "sha256": "136ed1a0fbe74a37f25a3582a5284ea80bd8a5afe83d3b60309e3053f206d43d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F02-dev1.json",
@@ -1564,7 +1641,8 @@
       "sha256": "379c9653ddef387219ba76551be7954c09be19c2a4caf496ee4de1abc4367431",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F02-dev2.json",
@@ -1574,7 +1652,8 @@
       "sha256": "66502803773193ba72bb807dd40dea9295702171499e414247b347c532ed9f87",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F02-dev3.json",
@@ -1584,7 +1663,8 @@
       "sha256": "5d8ae66e2d39d3102469357c64da4de09d6b643d3198f7a7f343f76443b7dae9",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F03-dev1.json",
@@ -1594,7 +1674,8 @@
       "sha256": "4e047492880b97720cea4febfc74a61999f2eec02795c59bf1cf715054a54bf7",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F03-dev2.json",
@@ -1604,7 +1685,8 @@
       "sha256": "2b66960e14ccea0ab4f66c95b1e91a33471fb3042df848bb95425fa2e25dfe7b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F03-dev3.json",
@@ -1614,7 +1696,8 @@
       "sha256": "c087dcbe41ece3f83aa54287883f0a2718e88acc2ef33f0b2f64ee5ecad1778d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F04-dev1.json",
@@ -1624,7 +1707,8 @@
       "sha256": "8f1c31e976664ebb302cd9dc2de1ef557bd25b194c8a425d4e9000a5083ed5e0",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F04-dev2.json",
@@ -1634,7 +1718,8 @@
       "sha256": "75722cd93f99423953e7f044105353da517e356a441bb60cbe1e09860da54eb3",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F04-dev3.json",
@@ -1644,7 +1729,8 @@
       "sha256": "eb3c7a245a03d2eb86cbf3dbfd81c3981bcc1dd9c2b6e7376db7a254dc7b99fd",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F05-dev1.json",
@@ -1654,7 +1740,8 @@
       "sha256": "5257ed73c7ecbff8e66c29d4f274bb4c43d40dca407ef8b449a361ba2f114f4d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F05-dev2.json",
@@ -1664,7 +1751,8 @@
       "sha256": "1b5c57e2977db708f8b6a819f9f85a9fe3649078559c8be5757fb0492a38c9b2",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F05-dev3.json",
@@ -1674,7 +1762,8 @@
       "sha256": "aa4d9aa3ef2a842ef9e9631b130c27e022206700ddf74d57f4b44680aeb4c743",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F06-dev1.json",
@@ -1684,7 +1773,8 @@
       "sha256": "50629a09d259f27f17520d2ac8929127c4a629c5ac68c473298576d8a9cbfaa9",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F06-dev2.json",
@@ -1694,7 +1784,8 @@
       "sha256": "78fea8c4ba98a72845133b0d6d55b0a3530405f6a00478ce86afaa16c66ac6a1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F06-dev3.json",
@@ -1704,7 +1795,8 @@
       "sha256": "0e17b1c9794df433b82cf014af7447e2ffb753a802f093450e1b3f7b56d71bca",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F07-dev1.json",
@@ -1714,7 +1806,8 @@
       "sha256": "916e54d325b381cec59cd2febd78d18aecec87b75d800a6e90eb1acba6bf0c0a",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F07-dev2.json",
@@ -1724,7 +1817,8 @@
       "sha256": "01503ea68172f2eaf3e42564d9f973ebdab70ea85a23dbb9ad60842c1245d3b1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F07-dev3.json",
@@ -1734,7 +1828,8 @@
       "sha256": "6d2d668b63d3ae6b42346f758db5d80706200e90dd3b5daa1fb0b1d7d6a1c738",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F08-dev1.json",
@@ -1744,7 +1839,8 @@
       "sha256": "202d8ade7189281bd342421351c38e2d499a65b39ae6e6c9ef9a2b84656603fc",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F08-dev2.json",
@@ -1754,7 +1850,8 @@
       "sha256": "4ecfb08d7515b3a19f9a942e1822b1e7425d811ed2a03a0650461042105369c8",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F08-dev3.json",
@@ -1764,7 +1861,8 @@
       "sha256": "1e08f0a92ec33ca1acf93ee9d99d42d16ce5c4035ac804176c4f6aefc0cd8a0f",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F09-dev1.json",
@@ -1774,7 +1872,8 @@
       "sha256": "773cb33a6578f85c8fa1298dc214e9e9e33d4f8d314f94bc366c70ea4ee0570c",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F09-dev2.json",
@@ -1784,7 +1883,8 @@
       "sha256": "9d649b85de7168efa0a355f7b037fcb04b152f38c3fe44a29e7a8e96dca5af90",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F09-dev3.json",
@@ -1794,7 +1894,8 @@
       "sha256": "558fca4843f8c7ef9cff5bf468d848dceeb57a117c78819421191ebded115cc7",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F10-dev1.json",
@@ -1804,7 +1905,8 @@
       "sha256": "64f73cd365cbafa3aea9f75fca2d414229f8633f619bdf9477c5db04912fadc0",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F10-dev2.json",
@@ -1814,7 +1916,8 @@
       "sha256": "0442272d4b8a1077bf274da11616ce4ab7814c2780d0e8153008a3163ad5b65e",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F10-dev3.json",
@@ -1824,7 +1927,8 @@
       "sha256": "d4f9173769d96c59bcaf4ebceb4915043eb002e0bc157d088de55999bc14b6fd",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F11-dev1.json",
@@ -1834,7 +1938,8 @@
       "sha256": "3f47846447f424e3613f9396832c70e2889bec1c7d870baca57da00f948ba05f",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F11-dev2.json",
@@ -1844,7 +1949,8 @@
       "sha256": "fa27a66aac1e58e27dbf4484eaf257ba0f1de07f552b6d0c9ed707dd0c928e0d",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F11-dev3.json",
@@ -1854,7 +1960,8 @@
       "sha256": "0e3b73c2ff1bbef6445419723ec019a6f69bb4051fda44d55771480af14814b0",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F12-dev1.json",
@@ -1864,7 +1971,8 @@
       "sha256": "54ac9edf50fd4c352aff4156e23fc8b8c527ccfb6841feaf57696c09471bdb8b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F12-dev2.json",
@@ -1874,7 +1982,8 @@
       "sha256": "fd376ac5560e41ac08ca6a1d5eca6beb8a50ced4927be765bddf1135a2893c34",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F12-dev3.json",
@@ -1884,7 +1993,8 @@
       "sha256": "9664d6d4cc55e82960621c4efebd75307fafff6a3ff983d7bd43b6139835d7fc",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F13-dev1.json",
@@ -1894,7 +2004,8 @@
       "sha256": "a98c84020104e073e911cc809dce5723e6367864472699d13f6a651322e2e1ff",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F13-dev2.json",
@@ -1904,7 +2015,8 @@
       "sha256": "4069307a2229ac8a85a66f0c27a4f3c6fd09c6eb89806a9f014d9044953fa3f2",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F13-dev3.json",
@@ -1914,7 +2026,8 @@
       "sha256": "653bb843a917d7d4a9f042ea99e286b0ded72b1988977e53a954003d090767bb",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F14-dev1.json",
@@ -1924,7 +2037,8 @@
       "sha256": "c784a4d594cd44bfd438e353858e07186702dd01b5af10025af5e86f6080a326",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F14-dev2.json",
@@ -1934,7 +2048,8 @@
       "sha256": "167189a28f8abafcb81e97f67d9e46c71184fb914d6dc19676e2f65a37678c1e",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-F14-dev3.json",
@@ -1944,7 +2059,8 @@
       "sha256": "13413604ecbc1f916b8a20e2a291172c996f881d24b6839c4467b3bda72342ba",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "expected/g2/G2-Q1-quiz1.json",
@@ -1957,7 +2073,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q1-quiz1.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q1-quiz2.json",
@@ -1970,7 +2087,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q1-quiz2.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q1-quiz3.json",
@@ -1983,7 +2101,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q1-quiz3.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q2-quiz1.json",
@@ -1996,7 +2115,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q2-quiz1.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q2-quiz2.json",
@@ -2009,7 +2129,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q2-quiz2.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q2-quiz3.json",
@@ -2022,7 +2143,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q2-quiz3.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q3-quiz1.json",
@@ -2035,7 +2157,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q3-quiz1.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q3-quiz2.json",
@@ -2048,7 +2171,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q3-quiz2.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q3-quiz3.json",
@@ -2061,7 +2185,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q3-quiz3.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q4-quiz1.json",
@@ -2074,7 +2199,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q4-quiz1.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q4-quiz2.json",
@@ -2087,7 +2213,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q4-quiz2.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/G2-Q4-quiz3.json",
@@ -2100,7 +2227,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/G2-Q4-quiz3.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g2/index.json",
@@ -2113,7 +2241,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "expected/g2/index.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "expected/g4/g4.json",
@@ -2121,6 +2250,17 @@
       "path": "expected/g4/g4.json",
       "immutable_ref": "path:materials/expected/g4/g4.json",
       "sha256": "cf632e3a25bad00c0052b1a85a3ef69ee88a4cae3370228f61675220c6b319a2",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
+    },
+    {
+      "item_id": "fixtures/demo/spec-c2-p2.json",
+      "version": "1",
+      "path": "fixtures/demo/spec-c2-p2.json",
+      "immutable_ref": "path:materials/fixtures/demo/spec-c2-p2.json",
+      "sha256": "4d982d32268b3e687b23bf4a1d55e1b4a1ed033dc3e6a3eb8cac5f3bf1a08b5b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2166,7 +2306,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "fixtures/quiz/quiz-1.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "fixtures/quiz/quiz-2.json",
@@ -2179,7 +2320,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "fixtures/quiz/quiz-2.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "fixtures/quiz/quiz-3.json",
@@ -2192,7 +2334,38 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "fixtures/quiz/quiz-3.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
+    },
+    {
+      "item_id": "generation/replay/default.json",
+      "version": "1",
+      "path": "generation/replay/default.json",
+      "immutable_ref": "path:materials/generation/replay/default.json",
+      "sha256": "9bcba2ad412b75bbcdeadd0069239eca6632a668dd26f31f7df23ca6c9701375",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "generation/replay/demo-c2-p2.json",
+      "version": "1",
+      "path": "generation/replay/demo-c2-p2.json",
+      "immutable_ref": "path:materials/generation/replay/demo-c2-p2.json",
+      "sha256": "5c52f2c917115eefa08b481440773947ec763557d4b5a6252484ff3c07880ff9",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "generation/replay/dev1-p1.json",
+      "version": "1",
+      "path": "generation/replay/dev1-p1.json",
+      "immutable_ref": "path:materials/generation/replay/dev1-p1.json",
+      "sha256": "bc60fa4581d8662d578f8359cc352828b303007f90ab53fb3cdf66562761ba05",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
     },
     {
       "item_id": "ledger/teacher-ledger.json",
@@ -2202,14 +2375,15 @@
       "sha256": "58f06155742bea86cdff00ab076170b7d2983b8f3ea00ec0e804e649b81fcf23",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff"
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-1"
     },
     {
       "item_id": "mutation/README.md",
       "version": "1",
       "path": "mutation/README.md",
       "immutable_ref": "path:materials/mutation/README.md",
-      "sha256": "847e7bcbceb1729a81e62f4d4def51d991b1037c9543f4fad9c60025999a4e5e",
+      "sha256": "90b0003ea7a3f337d3b0665c39490140f53a2a204e6f781345c4852cd0e3825e",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2225,85 +2399,92 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "mutation/q3-pool.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "mutation/templates/MUT-C1-A3-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-C1-A3-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-C1-A3-01.v2.json",
-      "sha256": "ce381f10302999d3681643abeb444d48c934f8d58954137fa1fd19e0025a5467",
+      "version": "3",
+      "path": "mutation/templates/MUT-C1-A3-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C1-A3-01.v3.json",
+      "sha256": "ae6d44f4c65d92539f5b5cacf20714a738dc698743fa83bb7f51b489ff887fbc",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-C1-A3-01.json"
-      ]
+        "mutation/templates/MUT-C1-A3-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "mutation/templates/MUT-C2-A2-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-C2-A2-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-C2-A2-01.v2.json",
-      "sha256": "7ae4415e950ae1b1b2183d29632bebf6820f5cb706dfef464a44f1abcce0348f",
+      "version": "3",
+      "path": "mutation/templates/MUT-C2-A2-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C2-A2-01.v3.json",
+      "sha256": "c47cb3e642a82c2f8a1c5f2698bc1abc512aa8f2abe6074b008ace2655dfa3d9",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-C2-A2-01.json"
-      ]
+        "mutation/templates/MUT-C2-A2-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "mutation/templates/MUT-C6-A4-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-C6-A4-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-C6-A4-01.v2.json",
-      "sha256": "7b66a320887770f1f457832e8468d1080674a9adbe6a39ae467f4204dfb2fc79",
+      "version": "3",
+      "path": "mutation/templates/MUT-C6-A4-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C6-A4-01.v3.json",
+      "sha256": "1f9ce0dc44c7331f39ef0e05f4b0541f722ae846d1d465f526fdfdaacf62704b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-C6-A4-01.json"
-      ]
+        "mutation/templates/MUT-C6-A4-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "mutation/templates/MUT-SH-A1-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-SH-A1-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A1-01.v2.json",
-      "sha256": "31f34fb95bbdaaf616d1ea9e8df216095e5ccb51ef90479daaf604f5c408f7c9",
+      "version": "3",
+      "path": "mutation/templates/MUT-SH-A1-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A1-01.v3.json",
+      "sha256": "879bf8e0e8f0f1d0d680217f0bf53957d7d77d5795c2f8ff4167f87910cc56b8",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-SH-A1-01.json"
-      ]
+        "mutation/templates/MUT-SH-A1-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "mutation/templates/MUT-SH-A5-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-SH-A5-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A5-01.v2.json",
-      "sha256": "56484250920b90cf861d3c4d032e89add025d46425e96e00a2031b8205b20c6b",
+      "version": "3",
+      "path": "mutation/templates/MUT-SH-A5-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A5-01.v3.json",
+      "sha256": "84d9a3bcb36cf7ee786fb3431d3c66736f18a0d68c8c07d3ceba6ce8c1046351",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-SH-A5-01.json"
-      ]
+        "mutation/templates/MUT-SH-A5-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "mutation/templates/MUT-SH-A7-01.json",
-      "version": "2",
-      "path": "mutation/templates/MUT-SH-A7-01.v2.json",
-      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A7-01.v2.json",
-      "sha256": "5ea66f9a53cedbf41a12c8a4307d1c3e9e32ab6244ad89d036ec9e1fcceeb67b",
+      "version": "3",
+      "path": "mutation/templates/MUT-SH-A7-01.v3.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A7-01.v3.json",
+      "sha256": "cc39b9620b86bf3b6b774e1e393ccedf3b6a7cc24c3505ccfe2b4953bae1ceb4",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "mutation/templates/MUT-SH-A7-01.json"
-      ]
+        "mutation/templates/MUT-SH-A7-01.v2.json"
+      ],
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "oral/oral-bank.json",
@@ -2316,7 +2497,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "oral/oral-bank.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "public/README.md",
@@ -2435,7 +2617,8 @@
       "x_visibility": "staff",
       "x_supersedes": [
         "grading/rubric.json"
-      ]
+      ],
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "tools/build_assets.py",
@@ -2453,6 +2636,16 @@
       "path": "tools/build_v2.py",
       "immutable_ref": "path:materials/tools/build_v2.py",
       "sha256": "2d35d42540c8652b718f1957ad9f78e3f1c6feb3e170e6d2f093aac472b0a98d",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "tools/build_v3.py",
+      "version": "1",
+      "path": "tools/build_v3.py",
+      "immutable_ref": "path:materials/tools/build_v3.py",
+      "sha256": "fbaa3b83d56b1c784285db08ed7d4f5fbd070e193f2d0c672e9e1109a8ecd953",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2492,7 +2685,7 @@
       "version": "1",
       "path": "tools/manifest.py",
       "immutable_ref": "path:materials/tools/manifest.py",
-      "sha256": "8e70469670860003f5a51f87368b69119f41af61acbb446a347aa0964c81cbf2",
+      "sha256": "936335fbddb62f7b808886a10d6440d2421796ec787736a53242e004f471c171",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2742,6 +2935,17 @@
       "immutable_ref": "path:materials/mutation/templates/MUT-C1-A3-01.json"
     },
     {
+      "path": "mutation/templates/MUT-C1-A3-01.v2.json",
+      "sha256": "7d086214ee7c5352bf1dcccba07d9a4563cf876c9acd8c541309a8e3b332dcaf",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-C1-A3-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-C1-A3-01.v2.json"
+    },
+    {
       "path": "mutation/templates/MUT-C2-A2-01.json",
       "sha256": "9992c023fcc725bdc8da4890e03a2350f67de6e1930d4fd65833d88cc4ec5446",
       "x_hash_basis": "file_bytes",
@@ -2751,6 +2955,17 @@
         "mutation/templates/MUT-C2-A2-01.v2.json"
       ],
       "immutable_ref": "path:materials/mutation/templates/MUT-C2-A2-01.json"
+    },
+    {
+      "path": "mutation/templates/MUT-C2-A2-01.v2.json",
+      "sha256": "18a048278cc52352ecd994eb06949f1286207666ac61f14e74ee3a2aff0d7e45",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-C2-A2-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-C2-A2-01.v2.json"
     },
     {
       "path": "mutation/templates/MUT-C6-A4-01.json",
@@ -2764,6 +2979,17 @@
       "immutable_ref": "path:materials/mutation/templates/MUT-C6-A4-01.json"
     },
     {
+      "path": "mutation/templates/MUT-C6-A4-01.v2.json",
+      "sha256": "3c919c33955e9046a250cd4226f799bb6f15059a5802fb4eb32d8e39a2dbb9c3",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-C6-A4-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-C6-A4-01.v2.json"
+    },
+    {
       "path": "mutation/templates/MUT-SH-A1-01.json",
       "sha256": "03eb4d8c1841723595fe744d632ea993ee81b1304eb9a8bdeac6c218cefc3a8d",
       "x_hash_basis": "file_bytes",
@@ -2773,6 +2999,17 @@
         "mutation/templates/MUT-SH-A1-01.v2.json"
       ],
       "immutable_ref": "path:materials/mutation/templates/MUT-SH-A1-01.json"
+    },
+    {
+      "path": "mutation/templates/MUT-SH-A1-01.v2.json",
+      "sha256": "38af4a4202b6a410ed0fc9a2e71d1b0bcadfcf04ab244602e8f1c3800728663c",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-SH-A1-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A1-01.v2.json"
     },
     {
       "path": "mutation/templates/MUT-SH-A5-01.json",
@@ -2786,6 +3023,17 @@
       "immutable_ref": "path:materials/mutation/templates/MUT-SH-A5-01.json"
     },
     {
+      "path": "mutation/templates/MUT-SH-A5-01.v2.json",
+      "sha256": "e003645d5d36b097a4e74f51bf3dccefb418c435cc56649635321a0139966be2",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-SH-A5-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A5-01.v2.json"
+    },
+    {
       "path": "mutation/templates/MUT-SH-A7-01.json",
       "sha256": "0cd2b65a5c977d0cd110dea66c63695eaf8386384a49d07b126d2137ab77c8fa",
       "x_hash_basis": "file_bytes",
@@ -2795,6 +3043,17 @@
         "mutation/templates/MUT-SH-A7-01.v2.json"
       ],
       "immutable_ref": "path:materials/mutation/templates/MUT-SH-A7-01.json"
+    },
+    {
+      "path": "mutation/templates/MUT-SH-A7-01.v2.json",
+      "sha256": "a6da3d5f56dd69e9954ec74c87e39d7cfdeaabc558ddcf5134520a520761824d",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "mutation/templates/MUT-SH-A7-01.v3.json"
+      ],
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A7-01.v2.json"
     },
     {
       "path": "oral/oral-bank.json",
@@ -2833,5 +3092,5 @@
     "rounding": "display_half_up_2"
   },
   "x_hash_basis": "per_entry",
-  "x_note": "各項目の x_hash_basis が方式を示す（canonical_json／file_bytes、interfaces §9.2）。entries は現行の版だけ。旧版は x_superseded にバイト列の SHA で残す。immutable_ref は path 形式。L1 が実装前の固定コミットで git:<commit>:materials/... に置き換える。g1-ledger.md は別担当の資産で含めない。前版の manifest は commit dd250d7 にある。"
+  "x_note": "各項目の x_hash_basis が方式を示す（canonical_json／file_bytes、interfaces §9.2）。entries は現行の版だけ。旧版は x_superseded にバイト列の SHA で残す。immutable_ref は path 形式。L1 が実装前の固定コミットで git:<commit>:materials/... に置き換える。g1-ledger.md は別担当の資産で含めない。前版の manifest は commit dd250d7 にある。x_issued_in_key はそのファイルを出した（最後に変えた）鍵の版で、トップレベルの answer_key_version 以下になる。照合では版の一致を求めず、x_issued_in_key <= answer_key_version と sha256 の一致を確かめる。"
 }
