@@ -6,10 +6,12 @@ L1 の attempts.transition を通し、EVIDENCE_REQUIREMENTS の行を effects �
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import tempfile
 import unittest
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -58,14 +60,65 @@ class StubGate:
         }
 
 
+@dataclass(frozen=True)
+class StubArtifact:
+    """n1.generation.GenerationArtifact と同じ属性（L3 の generate が読む provider・artifact_sha・is_replay・to_dict）。"""
+
+    provider: str
+    is_replay: bool
+    files: dict
+    artifact_sha: str
+    replay_id: str | None = None
+    match: str | None = None
+    note: str = ""
+    meta: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {"provider": self.provider, "is_replay": self.is_replay, "files": dict(self.files),
+                "artifact_sha": self.artifact_sha, "replay_id": self.replay_id, "match": self.match}
+
+
 class StubProvider:
+    """GenerationProvider のスタブ（保存済み生成物の再生を返す）。"""
+
+    name = "replay"
+
     def __init__(self):
         self.calls = []
 
     def generate(self, spec_json, *, attempt_id, phase, request_id):
         self.calls.append({"attempt_id": attempt_id, "phase": phase, "request_id": request_id})
-        return {"provider": "replay", "artifact_sha": "a" * 64, "is_replay": True,
-                "files": {"library_submission.py": b"# replay"}, "request_id": request_id}
+        return StubArtifact(provider="replay", is_replay=True, files={"library_submission.py": "# replay"},
+                            artifact_sha="a" * 64, replay_id="stub-replay", match="default")
+
+
+class StubGenerate:
+    """L3 の n1.specgate.generate と同じ呼び出し形のスタブ。
+
+    ガード（本人・状態）は本物の L3 が持つ。スタブは受けた引数を記録し、provider を呼び、
+    generation_artifacts に 1 行書いて meta 付きの生成物を返す。
+    """
+
+    PHASE = {AttemptState.AUTHORING: "P1", AttemptState.REVISING: "P2"}
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None):
+        self.calls.append({"attempt_id": attempt_id, "actor_id": actor_id, "request_id": request_id,
+                           "spec_json": spec_json, "expected_revision": expected_revision, "provider": provider})
+        att = attempts.get_attempt(conn, attempt_id)
+        phase = self.PHASE[att.state]
+        artifact = provider.generate(spec_json, attempt_id=attempt_id, phase=phase, request_id=request_id)
+        artifact_id = new_id("gen_")
+        conn.execute(
+            "INSERT INTO generation_artifacts(artifact_id, attempt_id, snapshot_id, provider, artifact_sha, is_replay, request_id)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (artifact_id, attempt_id, None, artifact.provider, artifact.artifact_sha, 1 if artifact.is_replay else 0, request_id),
+        )
+        meta = {"artifact_id": artifact_id, "attempt_id": attempt_id, "phase": phase, "spec_sha": "5" * 64,
+                "request_id": request_id, "replayed": False}
+        return dataclasses.replace(artifact, meta=meta)
 
 
 def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):

@@ -366,7 +366,7 @@ def generation_panel(*, artifacts: list[Any], generated: Any, connected: bool, a
     if not allowed:
         parts.append('<p class="hint">生成は作成中（AUTHORING）と改訂中（REVISING）だけ使えます。</p>')
     elif not connected:
-        parts.append(str(not_connected("コード生成（L3 GenerationProvider）")))
+        parts.append(str(not_connected("コード生成（L3 generate）")))
     if generated is not None:
         parts.append(_artifact_block(generated, "今回の結果"))
     if artifacts:
@@ -385,16 +385,29 @@ def _replay_label(is_replay: Any) -> str:
     return "新規生成"
 
 
+ARTIFACT_META_ROWS = (("phase", "段階"), ("spec_sha", "仕様 SHA"), ("artifact_id", "記録 ID"))
+
+
 def _artifact_block(artifact: Any, heading: str) -> str:
     files = get(artifact, "files")
     names = sorted(files) if isinstance(files, dict) else []
+    meta = get(artifact, "meta")
+    meta = meta if isinstance(meta, dict) else {}
+    meta_rows = "".join(
+        f'<tr><th>{e(label)}</th><td class="mono">{e(meta[key])}</td></tr>'
+        for key, label in ARTIFACT_META_ROWS if meta.get(key) is not None
+    )
+    resent = ('<p class="hint">同じ要求の再送です。記録済みの生成物を返しました（記録は増えていません）。</p>'
+              if meta.get("replayed") is True else "")
     return (
         f'<h3>{e(heading)}</h3>'
         f'<p>{_replay_label(get(artifact, "is_replay"))}</p>'
+        + resent +
         '<table>'
         f'<tr><th>提供元</th><td>{e(get(artifact, "provider"))}</td></tr>'
         f'<tr><th>生成物 SHA</th><td class="mono">{e(get(artifact, "artifact_sha"))}</td></tr>'
         f'<tr><th>ファイル</th><td>{e(", ".join(names)) if names else "—"}</td></tr>'
+        + meta_rows +
         '</table>'
     )
 

@@ -13,14 +13,16 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.save_spec | save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision) | 提案（作業中の仕様の一時保存） |
 | spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | 提案（AUTHORING -> FROZEN） |
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
-| generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3 |
+| spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
+| generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
 | change.release | release(conn, exam_version_id, actor) -> ChangeRelease | §7 L4 |
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
 | change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
 | change.submit_prediction | submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt | L4（PR #6）。interfaces 未記載（CHANGE_OPEN -> REVISING） |
 
 自動検出：`n1.specgate`・`n1.generation`・`n1.change` のモジュールがあれば、上の名前の属性を拾う。
-生成は `n1.generation.default_provider()`（提案）が返すものを使う。モジュールがなければ未接続。
+生成は `n1.specgate.generate` が接続の条件で、provider には `n1.generation.default_provider()` が返すものを
+渡す（None なら L3 が既定の provider を使う）。モジュールがなければ未接続。
 モジュールの中の import 失敗は隠さない（L1 の load_routers と同じ扱い）。
 テストは install(ctx, Services(...)) でスタブを差し込む。
 """
@@ -51,6 +53,7 @@ class SpecGateSlot:
     save_spec: Callable[..., Any] | None = None
     freeze: Callable[..., Any] | None = None
     latest_spec: Callable[..., Any] | None = None
+    generate: Callable[..., Any] | None = None
 
     @property
     def gate_connected(self) -> bool:
@@ -59,11 +62,9 @@ class SpecGateSlot:
 
 @dataclass
 class GenerationSlot:
-    provider: Any | None = None
+    """L3 の generate に渡す provider（None なら L3 の既定）。接続の判定は spec.generate で行う。"""
 
-    @property
-    def connected(self) -> bool:
-        return self.provider is not None and callable(getattr(self.provider, "generate", None))
+    provider: Any | None = None
 
 
 @dataclass
@@ -90,7 +91,7 @@ class Services:
         if callable(factory):
             provider = factory()
         return cls(
-            spec=SpecGateSlot(**{name: _callable(spec_mod, name) for name in ("parse", "run_gate", "save_spec", "freeze", "latest_spec")}),
+            spec=SpecGateSlot(**{name: _callable(spec_mod, name) for name in ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate")}),
             generation=GenerationSlot(provider=provider),
             change=ChangeSlot(**{name: _callable(change_mod, name) for name in ("release", "record_view", "card_for_attempt", "submit_prediction")}),
         )

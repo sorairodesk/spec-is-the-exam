@@ -269,7 +269,7 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
                     att, spec, request_id,
                     gate_connected=services.spec.gate_connected,
                     save_connected=services.spec.save_spec is not None,
-                    generate_connected=services.generation.connected,
+                    generate_connected=services.spec.generate is not None,
                 ),
             ))
         gate_parts = []
@@ -285,7 +285,7 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
         parts.append(views.panel("形式ゲート（M7）", Raw("".join(gate_parts))))
         parts.append(views.panel("コード生成", views.generation_panel(
             artifacts=_artifacts(conn, att.attempt_id), generated=generated,
-            connected=services.generation.connected, allowed=True,
+            connected=services.spec.generate is not None, allowed=True,
         )))
         if state == AttemptState.AUTHORING and is_owner:
             parts.append(views.panel("Part 1 提出（凍結）", views.freeze_form(att, request_id, connected=services.spec.freeze is not None)))
@@ -470,17 +470,22 @@ def freeze(req: Request) -> Response:
 @router.post("/ui/attempts/{attempt_id}/generate")
 @page
 def generate(req: Request) -> Response:
-    """生成は AUTHORING・REVISING の本人だけ（M2）。L3 の provider は保存済み生成物の再生を返す。"""
+    """生成は L3 の generate に任せる（M2 のガード、予測の確定、revision、冪等、generation_artifacts への記録）。
+
+    UI 側の本人・状態の確かめは、フォームを読む前に早く断るためだけに残す（正本は L3 の確かめ）。
+    結果は保存済み生成物の再生であることを表示する。
+    """
     form = _form(req)
-    request_id, _ = _mutation(form)
+    request_id, revision = _mutation(form)
     with open_db(req) as conn:
         user = require_user(req, conn)
         att, is_owner, is_prof = _owner_in_spec_state(req, conn, user)
+        services = svc.for_ctx(req.ctx)
+        do_generate = svc.require(services.spec.generate, "コード生成（L3 generate）")
         spec_json = _spec_from_form(form)
-        provider = svc.for_ctx(req.ctx).generation.provider
-        if provider is None:
-            raise svc.NotConnected(f"コード生成（L3 GenerationProvider）は{svc.NOT_CONNECTED}")
-        artifact = provider.generate(spec_json, attempt_id=att.attempt_id, phase=GATE_PHASE[att.state], request_id=request_id)
+        artifact = do_generate(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id,
+                               spec_json=spec_json, expected_revision=revision,
+                               provider=services.generation.provider)
         return _detail(req, conn, user, att, is_owner=is_owner, is_prof=is_prof, spec_override=spec_json, generated=artifact)
 
 
