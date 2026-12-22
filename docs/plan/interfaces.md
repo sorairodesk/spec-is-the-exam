@@ -1,4 +1,4 @@
-# 層間インタフェース v1（Opus アセンブラ、2026-12-22 Day 1）
+# 層間インタフェース v1.2（Opus アセンブラ、2026-12-22 Day 1。v1.1 は §8、v1.2 は §9）
 
 層の間で共有する形式を固定する。L1 は §1〜§6・§8 を `src/n1/contracts/` と `src/n1/core/schema.sql` にそのまま実装する。ほかの層はこの形式に従い、勝手に変えない。変更はアセンブラだけが行い、版を上げて `STATUS.md` のログに理由を書く。設計 v1.2.1 と食い違えば設計が優先する。
 
@@ -243,7 +243,43 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 
 ## 8. HTTP（L1 が土台、各層が自分のルーター）
 
-- フレームワーク：FastAPI ＋ Jinja2、`uvicorn` で起動。セッションは署名付き cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
+**v1.1（2026-12-22 10:00 改訂）**：thinkpad-server に `uv`・`pip` がなく、venv の pip はヘッドレス実行の許可外だったため、外部依存を使わない。Python 3.12 の標準ライブラリだけで作る。
+
+- サーバー：標準ライブラリの WSGI（`wsgiref`）。`n1.api.app.make_app(config) -> WSGI callable`。起動は `python3 -m n1.api.serve --data ~/n1-data --port 8765`（threading の WSGI サーバー）。テストは WSGI 関数を直接呼ぶ（`n1.api.testing.Client`）。
+- ルーティング：L1 が `n1.api.router.Router`（`@router.get("/attempts/{attempt_id}")` の形、パス引数・JSON 本文・cookie を `Request` に入れ、`Response(status, json|html)` を返す）を作る。各層の `routes_*.py` は `router = Router()` を公開する。
+- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.api.render`（自動エスケープ付き）。重い SPA は使わない。
+- セッションは `hmac` で署名した cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
 - `src/n1/api/app.py` は `ROUTERS = ["n1.api.routes_spec", "n1.api.routes_change", "n1.api.routes_grading", "n1.api.routes_ui"]` を、存在するものだけ読み込む。
+- テストは `unittest`。実行は `python3 tools/run_tests.py <層>`（L1 が作る。`src/` を `sys.path` に入れて `tests/<層>/` を discover する。例：`python3 /abs/path/tools/run_tests.py l1`）。`pyproject.toml` は依存なしのメタデータだけ、`uv.lock` は作らない。
 - 状態を変える要求は `X-Request-Id`（冪等キー）と `If-Match: <revision>` を必須にする。応答コード：未認証 401、非所有 403、状態違反・版競合・本文違いの再送 409、入力不正 422（設計 §3.2）。
 - 学生向けの応答に、未公開カード・期待値・鍵・他人の成績・YES/NO の区別を入れない。
+
+## 9. v1.2 追認（2026-12-22 Day 1 終業、Day 2 から有効）
+
+Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた。アセンブラは次のとおり追認する。上の節と食い違うときは本節を優先する。ここにない拡張は、Day 2 以降も足す前にアセンブラへ報告する。
+
+### 9.1 L1（PR #3）
+- DB は追記のみ。ただし例外を2つ認める。`exam_versions` の承認メタデータは未承認の行に一度だけ書ける。`quizzes.superseded_by` は NULL から一度だけ書ける。どちらもトリガーで強制する。
+- `snapshots` に `UNIQUE(attempt_id, phase)`。
+- `evidence.commit(..., phase=...)`：ref 名 `refs/attempts/<id>/<phase>` に使う。同じ tree・親での再送は同じ commit を返し、違う内容は拒否する。
+- `manifest.register(...)` が未承認の行を作り、`manifest.approve(..., resolver=None)` が承認する。
+- `attempts.transition(..., effects=[(sql, params), ...], response=None)`：`effects` は状態の更新と同じトランザクションで実行する。`response` は冪等の再送で同じ応答を返すために保存する。
+- 正規 JSON の改行：文字列中の改行は JSON のエスケープ `\n` で表す。~~CRLF の自動変換はしない~~ → 直列化の前に CRLF・CR を LF へ直す（§9.2 の補足、11:4x 改訂）。
+- ~~デモログインに任意の `course=<course_id>` を足す~~ **撤回（11:4x、自動レビュー PR #3 P0）**：未認証で既存コースの教授になれる。代わりに、デモのロール切替は同じセッションの中だけで認める。`/demo/switch?role=professor|student` は、ログイン済みのセッションが作った合成コースの中でだけロールを切り替える。ほかの訪問者のコースへ入る経路は作らない。
+- エラー型に `NotFound`（404）と `Unauthenticated`（401）を足す。
+- `rubric_amendments` の列は L1 が設計 §3.1 から決めたものを正とする（`src/n1/core/schema.sql`）。
+
+### 9.2 L0（PR #4、固定 commit `dd250d7`）
+- p1_contract の台本は `purpose: "P2P"`、`card: null`。
+- 表全体にかかる指摘の位置は `{"path": <表>, "start": 0, "end": 0}`。
+- `on` が日付でなければ `InvalidDate`。`period_days` が負・bool・int でなければ `InvalidPeriod`（`init_library` で送出）。0 日は旧版・C1・C2 では有効で、C6 だけが `borrow` の時点で `ZeroPeriod` を送出する。
+- 例外を送出した `borrow` の `bind` は、後続の手順から参照しない（参照すれば台本の不正 `malformed`）。
+- 追加フィールド `x_mutant_steps`・`x_evidence`・`x_hash_basis`・`x_note` を認める。`x_` で始まるフィールドは、読み手が知らなければ無視してよい。
+- 資産のハッシュ：G2 の `index.json` が記録する各期待値の sha256 は、ファイルを正準 JSON にしたもののハッシュである（アセンブラが 57件で確認）。**JSON 資産はすべて正準 JSON のハッシュに統一する**（§1 どおり）。浮動小数点数は `{"num","den"}` の有理数へ直す。JSON でない資産（`.py`・`.md`）はファイルのバイト列。方式は `MANIFEST-ASSETS.json` の各項目に `x_hash_basis`（`canonical_json`／`file_bytes`）で書く。
+- 正準 JSON の改行（§1・§9.1 の補足）：文字列中の CRLF と CR は、直列化の**前に** LF へ直す。L1 の `n1.core.canonical` と L0 の `materials/tools/canonical.py` は同じ結果を返すこと。
+- `immutable_ref` は Day 1 では `path:materials/...`。L1 が ExamVersion に取り込むとき `git:<commit>:materials/...` に置き換える。
+- Q2 の射影の定義、Q3 の候補プール、F 規則の判定パラメータ（F02 の 4/5、F08 の文の規則など）は L0 の資産を正とする。
+
+### 9.3 L2（PR #2）
+- `src/n1/runner/_types.py` は仮置き。Day 2 に `n1.contracts` の型へ置き換える。
+- Day 2 から、ハーネスは Run の終わりに `memory.events` の `oom_kill` と子の CPU 時間（rusage）を構造化チャネルへ出す。監督記録の `cause` はこれを根拠に書き、推定のときは `cause_basis: "inferred"` を付ける。
