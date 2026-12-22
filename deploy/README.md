@@ -53,3 +53,7 @@
 - 固定 commit を読めない、または資産一覧を検証できないときは、`DemoMaterialsError` で起動を止める。checkout 先に固定 commit がなければ `git fetch` してから起動し直す。
 - 検証した資産の SHA-256 は、同じプロセスの中で教材リポジトリと commit ごとに使い回す。ログインのたびの承認でも照合はするが、実体のハッシュは計算し直さない。
 - デモを止めるのは `--no-demo`（Config では `demo_enabled=False`）を付けたときだけである。このとき `/demo/login` と `/demo/switch` は 404 を返す。
+
+## 契約 Run の実行方式
+
+`serve.py` の既定は `--runner podman` で、学生コードを Podman の隔離コンテナで動かす。Podman のない環境で画面の流れだけを確かめるときは `--runner fake` を付ける。fake の Run は結果に `"runner":"fake"` が入り、画面に偽の実行と表示される。Config（`runner_mode`）の既定はテスト用に `fake` なので、本番を Config から直接組むときは `podman` を明示する。

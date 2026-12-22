@@ -18,7 +18,7 @@ from pathlib import Path
 
 from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterials
 from n1.api.router import Request
-from n1.contracts import InvalidRequest, Unauthenticated
+from n1.contracts import RUNNER_MODES, InvalidRequest, Unauthenticated
 from n1.core import db
 from n1.core.evidence import EvidenceStore
 
@@ -40,8 +40,13 @@ class Config:
     demo_enabled: bool = True
     demo_materials_repo: Path | None = None
     demo_materials_commit: str = DEFAULT_MATERIALS_COMMIT
+    # 契約 Run の実行方式（interfaces §9.6）。テストで Podman を要らないよう、ここの既定は fake。
+    # 本番の起動（serve.py）の既定は podman。
+    runner_mode: str = "fake"
 
     def __post_init__(self) -> None:
+        if self.runner_mode not in RUNNER_MODES:
+            raise ValueError(f"runner_mode は {RUNNER_MODES} のどれか: {self.runner_mode!r}")
         self.data_dir = Path(self.data_dir).expanduser()
         if self.demo_materials_repo is not None:
             self.demo_materials_repo = Path(self.demo_materials_repo).expanduser()

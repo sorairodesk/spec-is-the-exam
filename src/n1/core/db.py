@@ -41,6 +41,47 @@ def _install_append_only_triggers(conn: sqlite3.Connection) -> None:
         )
 
 
+class MigrationError(RuntimeError):
+    """既存の DB を新しいスキーマへ自動で移せない。"""
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str] | None:
+    rows = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+    return {row[1] for row in rows} if rows else None
+
+
+def _rebuild_empty_runs(conn: sqlite3.Connection) -> None:
+    """runs に purpose・phase がない旧スキーマなら、空のときに限り作り直す（interfaces §9.6）。
+
+    purpose は NOT NULL で既定値がないので、ALTER TABLE ADD COLUMN では足せない。
+    旧スキーマでは runs に書く層がなかったため、空のはずである。行があれば用途を
+    推測せずに止める。
+    """
+    cols = _columns(conn, "runs")
+    if cols is None or {"purpose", "phase"} <= cols:
+        return
+    if conn.execute("SELECT 1 FROM runs LIMIT 1").fetchone() is not None:
+        raise MigrationError("runs に purpose・phase がなく、行もあるため自動で移せない（interfaces §9.6）")
+    # 空の表の DROP は暗黙の DELETE でもトリガを起こさない。表のトリガも一緒に消え、
+    # このあとの schema.sql と _install_append_only_triggers が作り直す。
+    conn.execute("DROP TABLE runs")
+
+
+# 既存の DB に、CREATE TABLE IF NOT EXISTS だけでは届かない変更を当てる。どれも冪等。
+_MIGRATIONS = (_rebuild_empty_runs,)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    conn.execute("BEGIN IMMEDIATE")  # 同時に起動したプロセスが二重に移さないよう、確認から取引に入れる
+    try:
+        for step in _MIGRATIONS:
+            step(conn)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
     """WAL・外部キー有効で開き、スキーマを適用する。
 
@@ -54,6 +95,11 @@ def connect(path: str | Path) -> sqlite3.Connection:
     # REPLACE による暗黙の削除でも DELETE トリガを発火させる。OFF のままだと
     # INSERT OR REPLACE で追記専用の行を差し替えられる（自動レビュー PR #3 P1）。
     conn.execute("PRAGMA recursive_triggers=ON")
+    try:
+        _migrate(conn)
+    except BaseException:
+        conn.close()
+        raise
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA recursive_triggers=ON")

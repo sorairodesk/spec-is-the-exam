@@ -124,6 +124,89 @@ class DbTest(TempDirTest):
         self.assertEqual(self.conn.execute("SELECT state FROM grades").fetchone()[0], "draft")
         self.assertEqual(self.conn.execute("SELECT manifest_sha256 FROM exam_versions").fetchone()[0], "x")
 
+    def _insert_run(self, conn, run_id, purpose, phase):
+        conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json)"
+            " VALUES (?, 'ev1', 'a1', ?, ?, 'ok', '{}')",
+            (run_id, purpose, phase),
+        )
+
+    def test_runs_purpose_and_phase(self):
+        """runs の purpose は 5 種類で必須、phase は P1・P2・null（interfaces §9.6）。"""
+        from n1.contracts import RUN_PHASES, RUN_PURPOSES
+
+        seed(self.conn)
+        for i, purpose in enumerate(RUN_PURPOSES):
+            self._insert_run(self.conn, f"r{i}", purpose, RUN_PHASES[i % 2] if i < 4 else None)
+        for run_id, purpose, phase in (("x1", None, "P1"), ("x2", "contract", "P1"), ("x3", "p1_contract", "P3")):
+            with self.assertRaises(sqlite3.IntegrityError, msg=(purpose, phase)):
+                self._insert_run(self.conn, run_id, purpose, phase)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("UPDATE runs SET purpose='mutation' WHERE run_id='r0'")
+        self.assertIsNotNone(
+            self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='runs_snapshot_purpose'").fetchone()
+        )
+
+
+class MigrationTest(TempDirTest):
+    """purpose・phase がない旧スキーマ（integration c8b51b2 の schema.sql）の DB を開く。"""
+
+    OLD_COMMIT = "c8b51b2"
+
+    def make_old_db(self, path):
+        import subprocess
+
+        from helpers import REPO
+
+        old_sql = subprocess.run(
+            ["git", "-C", str(REPO), "show", f"{self.OLD_COMMIT}:src/n1/core/schema.sql"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertNotIn("purpose", old_sql)
+        conn = sqlite3.connect(str(path), isolation_level=None)
+        conn.executescript(old_sql)
+        db._install_append_only_triggers(conn)
+        seed(conn)
+        return conn
+
+    def test_empty_old_runs_gets_new_columns_and_keeps_other_data(self):
+        path = self.tmp / "old.sqlite3"
+        self.make_old_db(path).close()
+        conn = db.connect(path)
+        self.addCleanup(conn.close)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(runs)")}
+        self.assertLessEqual({"purpose", "phase"}, cols)
+        self.assertIsNotNone(conn.execute("SELECT 1 FROM users WHERE user_id='s1'").fetchone())
+        self.assertIsNotNone(conn.execute("SELECT 1 FROM attempts WHERE attempt_id='a1'").fetchone())
+        # 作り直した runs にも CHECK と追記のみのトリガが効く
+        conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json)"
+            " VALUES ('r1','ev1','a1','p1_contract','P1','ok','{}')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO runs(run_id, exam_version_id, purpose, status, result_json) VALUES ('r2','ev1','bad','ok','{}')"
+            )
+        for sql in ("UPDATE runs SET status='infra_error'", "DELETE FROM runs"):
+            with self.assertRaises(sqlite3.IntegrityError, msg=sql):
+                conn.execute(sql)
+        # 2 回目以降の接続では何もしない（行を消さない）
+        db.connect(path).close()
+        self.assertEqual(conn.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
+
+    def test_old_runs_with_rows_is_not_guessed(self):
+        path = self.tmp / "old.sqlite3"
+        old = self.make_old_db(path)
+        old.execute("INSERT INTO runs(run_id, exam_version_id, status, result_json) VALUES ('r1','ev1','ok','{}')")
+        old.close()
+        with self.assertRaises(db.MigrationError):
+            db.connect(path)
+        check = sqlite3.connect(str(path))
+        self.addCleanup(check.close)
+        cols = {r[1] for r in check.execute("PRAGMA table_info(runs)")}
+        self.assertNotIn("purpose", cols)  # 失敗したら旧スキーマのまま残す
+        self.assertEqual(check.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
