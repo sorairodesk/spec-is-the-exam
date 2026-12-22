@@ -4,7 +4,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 
 ## 現在
 - 日：Day 1（2026-12-22 火）
-- 状態（11:4x 更新）：自動レビューの指摘への修正を、G1・L0・L1・L2 の Opus 担当で進めている（下の「自動レビュー」）。修正が終わりしだい、Day 2 の層（L3・L4・L6）を前倒しで起動する（main `441d33d` の前倒しの指示）。以下は 10:00 時点の状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
+- 状態（12:1x 更新）：自動レビューの指摘への修正は、G1（v2 で封印し直し）・L0（`97bfbab`）・L1（`a27ad67`）が完了し、L2 は Opus 担当が作業中（下の「自動レビュー」）。修正が終わりしだい、Day 2 の層（L3・L4・L6）を前倒しで起動する（main `441d33d` の前倒しの指示）。以下は 10:00 時点の状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
 
 ## ゲート
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
@@ -23,7 +23,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 |---|---|---|---|---|
 | L0 教材資産 | `layer/L0-materials` | #4（draft） | Day 1 分と自動レビューの修正を完了（`97bfbab`）。期待値は訂正版で固定済み（上表） | 依頼中（`review:astra`） |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
-| L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分完了。unittest 71件 OK（アセンブラが再実行して確認）。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
+| L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分と自動レビューの修正（13件）を完了。head `a27ad67`、unittest 102件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L1 の範囲内。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
 
 ## 自動レビュー（codex、PR #1〜#4、11:38 に確認）への対応
@@ -40,6 +40,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 - **Day 1 隔離 PoC** は、Day 1 の基準（上限超過の worker の強制終了・回収）を満たしたので PASS のまま。ただし設計 §3.2 の隔離要件には P0 が4件残っており、G4（Day 5）の前提として Day 2 中に直す。
 - **G2/G4 の実装前固定**は、訂正した追記版 `97bfbab`（鍵 `K-2026.12.22-2`）で記録した（上表）。G2/G4 の Day 5 の判定には訂正版を使う。
 - L0 の修正の要点（担当の報告。アセンブラが確かめたのは上表の2点だけ）：P1 契約点の分母を4操作の22件にし、初期化 `P1-INIT-01..08` を分けた。公開物を `materials/public/`、職員用を `materials/staff/` に分け、公開側のクイズ名を `quiz_slot_1`／`quiz_slot_2` にした。`materials/public/library_contract.py`（library-contract/2）から C6 の手がかりを除いた（旧 `materials/library_contract.py` はそのまま）。MUT-SH-A5-01 に O9 を足し、Q3 の正解を O7,O8 から O7,O9 に直した（G4 は影響なし）。Q4 クイズ2 の点を訂正。固定資産の上書きを `write_frozen` で防ぐ。F06 の NFKC を文字列全体に適用（G2 の F06 は変わらず）。正準化の CRLF の扱いをキーにも適用。ハッシュの方式を `x_hash_basis` で統一（正準 225件、バイト 17件）。
+- L1 の修正（`a27ad67`）：`/demo/login` は呼ぶたびに新しい合成コースを作り、`/demo/switch` で同じコースの中だけロールを切り替える。ほかに、初稿の検証、承認時の資産検証と `git:` への固定、冪等の記録への実行者と操作の追加、遷移ごとの証拠の確認（`EVIDENCE_REQUIREMENTS`。アセンブラが設計 §3.2 の表と照合した）、REPLACE による差し替えの防止、git の ref を DB の確定後に張る順序、鍵ファイルの検査、`StateDirectory`、入力の上限、`.gitignore` を直した。追加の API は interfaces §9.1 で追認した。L1 が範囲外として挙げた L0 の2点（`canonical.py` の CRLF の順序、manifest の項目ごとの `x_hash_basis`）は、L0 の訂正版 `97bfbab` ですでに直っていることをアセンブラが確かめた。`item_id` の表記は L0 側（`materials/` からの相対パス）に合わせた。残り：既存 DB にトリガーの変更が入らない（本番 DB はまだない）、既存の `data_dir` の権限を検査しない。
 - L0 からの引き継ぎ：L2・L5 は契約を `materials/public/library_contract.py` に切り替える。L7 は L1 の正準化と L0 の正準化（キーの改行も正規化）が一致するか確かめる。新しい `x_` フィールドは interfaces §9.2 で追認した。
 
 ## 判断が必要なこと

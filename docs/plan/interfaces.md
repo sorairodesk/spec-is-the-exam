@@ -268,6 +268,14 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - ~~デモログインに任意の `course=<course_id>` を足す~~ **撤回（11:4x、自動レビュー PR #3 P0）**：未認証で既存コースの教授になれる。代わりに、デモのロール切替は同じセッションの中だけで認める。`/demo/switch?role=professor|student` は、ログイン済みのセッションが作った合成コースの中でだけロールを切り替える。ほかの訪問者のコースへ入る経路は作らない。
 - エラー型に `NotFound`（404）と `Unauthenticated`（401）を足す。
 - `rubric_amendments` の列は L1 が設計 §3.1 から決めたものを正とする（`src/n1/core/schema.sql`）。
+- 自動レビューの修正（PR #3 head `a27ad67`）の追認：
+  - `manifest.approve(..., resolver)` の `resolver` は**必須**（上の `resolver=None` を改める）。承認は、公開範囲・ref・ハッシュ方式・各資産の sha256・必須項目を確かめたうえで、`path:` を `git:<commit>:` に固定する。manifest の書き換えは、承認と同じ UPDATE の中でだけ認める（追記のみの3つ目の例外）。`manifest.GitResolver`・`pin_refs`・`REQUIRED_*` を公開 API に足す。
+  - 証拠の書き込みは2段にする。`evidence.make_commit` が ref なしで commit を作り、DB の確定後に `publish_ref` が ref を張る。張れなかった ref は、再送と GET のときに `restore_refs` が DB の記録から張り直す。
+  - 冪等の記録は `actor_id` と `operation` を持つ。`find_replay(..., *, actor_id, operation)`。実行者が違えば 403、操作か本文が違えば 409。
+  - 遷移ごとに要る証拠は `attempts.EVIDENCE_REQUIREMENTS` を正とする（アセンブラが設計 §3.2 の表と照合した）。欠ければ 409 で、全体を元に戻す。L3〜L5 は自分の遷移の前に、この表の行（`snapshots`・`decisions`・`gate_runs`・`change_releases`・`predictions`・`quizzes`／`quiz_keys`・`quiz_answers`・`quiz_scores`・`orals`）を `effects` か先行の取引で書く。表に足りない証拠があれば、足す前にアセンブラへ報告する。
+  - `/demo/login` は呼ぶたびに新しい合成コースを作る。`/demo/switch` はデモ利用者で所属が1つのときだけ使える（それ以外は 403、未ログインは 401）。
+  - 鍵ファイルの不備は `SecretKeyError` で起動を止める。
+- マニフェストの `item_id` は `materials/` からの相対パスにする（例：`public/library_contract.py`）。§5 の例 `contract/library_contract.py` は改める。
 
 ### 9.2 L0（PR #4、固定 commit `dd250d7`）
 - p1_contract の台本は `purpose: "P2P"`、`card: null`。
