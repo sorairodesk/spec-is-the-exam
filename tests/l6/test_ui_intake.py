@@ -1,15 +1,19 @@
 """L6：P1・P2 の提出画面から、フォルダ・ZIP のアップロードと GitHub で提出する（interfaces §9.8）。
 
-L3 の intake（from_entries・from_zip・from_github・IntakeError）は並行して作られているため、仕様の形の
-偽の実装を差し込んで、UI の受け渡しと画面を確かめる。multipart の読み取りは、多くのテストでは本文の形を
-固定した偽の読み取りを使い、RealMultipartTest で L1 の実物（Request.multipart）を通す。
+UI の受け渡しと画面の細部は、仕様の形の偽の intake と、本文の形を固定した偽の multipart の読み取りで
+確かめる。RealMultipartTest は L1 の実物の Request.multipart を、RealIntakeTest は自動検出した L1・L3 の
+実物（multipart、intake、freeze）を通す。
 学生コードはバイト列・文字列として渡すだけで、読み込みも実行もしない。ネットワークも使わない。
 """
 
+import hashlib
+import io
+import json
 import re
 import sys
 import types
 import unittest
+import zipfile
 from collections import namedtuple
 from unittest import mock
 
@@ -20,6 +24,7 @@ from n1.web import services as svc
 from n1.web import views
 from l6_helpers import StubChange, UiTest, form_post, hidden_value, stub_freeze
 from test_ui_day3 import StubQuizFlow
+import test_ui  # FlowWithStubsTest をこのモジュールの名前に入れない（テストが二重に集まるため）
 
 Part = namedtuple("Part", "name filename content_type data")
 BOUNDARY = "n1-test-boundary-5c1e"
@@ -487,6 +492,128 @@ class RealMultipartTest(UiTest):
                               headers={"Content-Type": "multipart/form-data; boundary=x"})
         self.assertEqual(r.status, 422, r.text[:300])
         self.assertEqual(self.freeze.calls, [])
+
+
+# ---------------------------------------------------------------- 実物の L3 の intake と freeze をつなぐ
+
+def zip_bytes(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for path, data in files.items():
+            zf.writestr(path, data)
+    return buf.getvalue()
+
+
+PROJECT = {
+    "proj/library_submission.py": b"from pkg.helpers import X\n",
+    "proj/pkg/__init__.py": b"",
+    "proj/pkg/helpers.py": b"X = 1\n",
+    "proj/tests/test_loan.py": TEST.encode(),
+    "proj/README.md": b"# readme\n",
+}
+EXPECTED_CODE = {"library_submission.py": "from pkg.helpers import X\n", "pkg/__init__.py": "",
+                 "pkg/helpers.py": "X = 1\n"}
+EXPECTED_TESTS = {"tests/test_loan.py": TEST}
+
+
+class RealIntakeTest(UiTest):
+    """自動検出で L1 の multipart・L3 の intake と freeze をつなぐ。
+
+    学生コードを動かす契約実行を避けるため、L3 の freeze_p1 だけを記録用に差し替える（test_ui_submission と同じ）。
+    GitHub はネットワークを使わず、intake の取得口（_default_fetch）を偽の応答に差し替える。
+    """
+
+    editor_fields = test_ui.FlowWithStubsTest.editor_fields
+
+    def setUp(self):
+        super().setUp()
+        from n1.specgate import intake
+        self.intake_mod = intake
+        detected = svc.Services.detect()
+        self.assertTrue(detected.intake.upload_connected)
+        self.assertTrue(detected.intake.github_connected)
+        self.assertIs(detected.intake.error, intake.IntakeError)
+        svc.install(self.app.ctx, detected)
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/spec", self.editor_fields())
+        self.assertEqual(r.status, 303, r.text[:300])
+
+    def send(self, files=(), **fields):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn('enctype="multipart/form-data"', page)
+        base = {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                "code": "", "test_name_1": views.DEFAULT_TEST_FILE, "test_body_1": "",
+                "github_url": "", "github_ref": ""}
+        base.update(fields)
+        parts = [(k, None, None, v.encode("utf-8")) for k, v in base.items()]
+        parts += [(name, filename, "application/octet-stream", data) for name, filename, data in files]
+        with mock.patch("n1.specgate.service.freeze_p1") as freeze_p1:
+            freeze_p1.return_value = ({}, False)
+            r = self.student.request("POST", f"/ui/attempts/{self.aid}/freeze", multipart=parts)
+        return r, freeze_p1
+
+    def assert_forwarded(self, freeze_p1, source: dict):
+        kwargs = freeze_p1.call_args.kwargs
+        self.assertEqual(kwargs["code_files"], EXPECTED_CODE)
+        self.assertEqual(kwargs["test_files"], EXPECTED_TESTS)
+        self.assertEqual(kwargs["source"], source)
+
+    def test_folder_with_subfolders(self):
+        files = [("folder", path, data) for path, data in PROJECT.items()] + [("zip", "", b"")]
+        r, freeze_p1 = self.send(files)
+        self.assertEqual(r.status, 200, r.text[:500])
+        self.assert_forwarded(freeze_p1, {"kind": "folder"})
+        for text in ("pkg/helpers.py", "tests/test_loan.py", "README.md", "フォルダのアップロード"):
+            self.assertIn(text, r.text)
+
+    def test_zip_with_subfolders(self):
+        data = zip_bytes(PROJECT)
+        r, freeze_p1 = self.send([("zip", "proj.zip", data), ("folder", "", b"")])
+        self.assertEqual(r.status, 200, r.text[:500])
+        self.assert_forwarded(freeze_p1, {"kind": "zip", "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertIn(hashlib.sha256(data).hexdigest(), r.text)
+
+    def test_github_records_commit_sha(self):
+        sha = "ab" * 20
+        archive = zip_bytes({f"repo-{sha}/" + path.split("/", 1)[1]: data for path, data in PROJECT.items()})
+        urls = []
+
+        def fake_default_fetch(deadline, limit):
+            def fetch(url):
+                urls.append(url)
+                if url.startswith("https://api.github.com/"):
+                    return 200, {}, json.dumps({"sha": sha}).encode()
+                return 200, {}, archive
+            return fetch
+
+        with mock.patch.object(self.intake_mod, "_default_fetch", fake_default_fetch):
+            r, freeze_p1 = self.send(github_url="https://github.com/owner/repo", github_ref="main")
+        self.assertEqual(r.status, 200, r.text[:500])
+        self.assertEqual(urls, ["https://api.github.com/repos/owner/repo/commits/main",
+                                f"https://codeload.github.com/owner/repo/zip/{sha}"])
+        self.assert_forwarded(freeze_p1, {"kind": "github", "repo": "owner/repo", "ref": "main", "commit_sha": sha,
+                                          "zip_sha256": hashlib.sha256(archive).hexdigest()})
+        self.assertIn(sha, r.text)
+
+    def test_real_intake_errors_are_422_pages(self):
+        cases = [
+            ([("folder", "proj/pkg/helpers.py", b"X = 1\n")], {}, "最上位に library_submission.py がない"),
+            ([("folder", "proj/../x/library_submission.py", b"")], {}, "パスに .. は使えない"),
+            ([("zip", "a.zip", b"not a zip")], {}, None),
+            ([], {"github_url": "https://gitlab.com/owner/repo", "github_ref": "main"},
+             "https://github.com/&lt;owner&gt;/&lt;repo&gt; の形だけ"),
+        ]
+        for files, fields, reason in cases:
+            with self.subTest(reason or files):
+                r, freeze_p1 = self.send(files, **fields)
+                self.assertEqual(r.status, 422, r.text[:300])
+                self.assertTrue((r.header("Content-Type") or "").startswith("text/html"))
+                if reason:
+                    self.assertIn(reason, r.text)
+                freeze_p1.assert_not_called()
+        self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["state"], "AUTHORING")
 
 
 class PasteLimitTest(unittest.TestCase):
