@@ -13,10 +13,12 @@ import hashlib
 import json
 import types
 import unittest
+from unittest import mock
 
 from l3helpers import MATERIALS, dev_spec
 from n1 import change, specgate
 from n1.contracts import AttemptState, CaseResult, RunResult, StepObservation
+from n1.core import canonical
 from n1.core.db import new_id
 from n1.mutation import directory_reader, load_template
 from n1.specgate import service
@@ -368,20 +370,32 @@ class FreezeP2Test(P2Flow):
     def test_fake_mode_records_mutation_runs_and_holds(self):
         """fake でも変異の Run は L2 の mutation_runner を通って runs に記録される。
 
-        L2 の FakeRunner は観測（steps）を返さないので、L4 は原版の一致を確かめられず準備保留にする。
+        L2 の FakeRunner は観測値を返すので（7332dcf 以降）、出題の準備ができて PREDICTING まで進む。
+        fake の実行器が infra_error を返すときは、REVISING のまま準備保留にする。
         """
+        from n1.runner.fake import FakeRunner
+
         self.revising()
         self.predict()
-        pending, _ = self.freeze2(runner="fake")
+        pending, _ = self.freeze2(runner="fake", quiz_runner=FakeRunner(status="infra_error"))
         self.assertEqual(self.state(), ("REVISING", 4))
-        self.assertTrue(pending["quiz"]["pending"])
-        self.assertEqual(pending["quiz"]["reason"], "original_not_completed")
-        runs = self.rows("SELECT snapshot_id, result_json FROM runs WHERE attempt_id=? AND purpose='mutation'",
-                         self.aid)
-        self.assertGreaterEqual(len(runs), 1)
-        self.assertTrue(all(r["snapshot_id"] == pending["snapshot_id"] for r in runs))
-        self.assertTrue(all(json.loads(r["result_json"])["runner"] == "fake" for r in runs))
+        self.assertEqual(pending["quiz"], {"pending": True, "reason": "worker_infra_error"})
         self.assertEqual(self.rows("SELECT * FROM quizzes"), [])
+
+        final, _ = self.freeze2(runner="fake")
+        self.assertEqual(self.state(), ("PREDICTING", 5))
+        self.assertFalse(final["quiz"]["pending"])
+        self.assertEqual(len(final["quiz"]["quiz_ids"]), 2)
+        self.assertEqual(final["snapshot_id"], pending["snapshot_id"])
+        runs = self.rows("SELECT run_id, snapshot_id, status, result_json FROM runs"
+                         " WHERE attempt_id=? AND purpose='mutation'", self.aid)
+        self.assertGreaterEqual(len(runs), 1)
+        self.assertTrue(all(r["snapshot_id"] == final["snapshot_id"] for r in runs))
+        self.assertTrue(all(json.loads(r["result_json"])["runner"] == "fake" for r in runs))
+        ok_runs = {r["run_id"] for r in runs if r["status"] == "ok"}
+        quizzes = self.rows("SELECT original_run_id, mutant_run_id FROM quizzes ORDER BY slot")
+        self.assertEqual(len(quizzes), 2)
+        self.assertTrue(all({q["original_run_id"], q["mutant_run_id"]} <= ok_runs for q in quizzes))
 
     def test_contract_infra_error_does_not_block_quiz(self):
         self.revising()
@@ -403,15 +417,50 @@ class FreezeP2Test(P2Flow):
         self.assertEqual(runner.calls, [])
 
     def test_http_freeze_in_fake_mode_returns_202(self):
+        """fake の実行器が infra_error を返すと 202（準備保留）。同じ本文の再送で PREDICTING まで進む（200）。"""
+        from n1.runner import fake as fake_runner
+
+        real = fake_runner.FakeRunner
         self.revising()
         self.predict()
         body = {"spec": dev_spec(2), "code_files": {"library_submission.py": P2_CODE}, "test_files": P2_TESTS}
-        r = self.student.post(f"/attempts/{self.aid}/freeze", json_body=body, headers=self.h("f2", 4))
+        with mock.patch.object(fake_runner, "FakeRunner", lambda **kw: real(status="infra_error")):
+            r = self.student.post(f"/attempts/{self.aid}/freeze", json_body=body, headers=self.h("f2", 4))
         self.assertEqual(r.status, 202, r.text)
         out = r.json()
         self.assertEqual((out["state"], out["quiz"]["pending"]), ("REVISING", True))
+        self.assertEqual(out["quiz"]["reason"], "worker_infra_error")
         self.assertEqual(set(out["contracts"]), {"p2_contract", "f2p", "p2p"})
         self.assertEqual(self.state(), ("REVISING", 4))
+
+        r = self.student.post(f"/attempts/{self.aid}/freeze", json_body=body, headers=self.h("f2", 4))
+        self.assertEqual(r.status, 200, r.text)
+        out = r.json()
+        self.assertEqual((out["state"], out["quiz"]["pending"], len(out["quiz"]["quiz_ids"])), ("PREDICTING", False, 2))
+        self.assertEqual(self.state(), ("PREDICTING", 5))
+
+    def test_http_p2_takes_student_code_and_tests(self):
+        """P2 の凍結も P1 と同じ形で、学生が書いたコードとテストを API から受け取り、P2 の凍結版に置く。"""
+        self.revising()
+        self.predict()
+        url, h = f"/attempts/{self.aid}/freeze", self.h("f2", 4)
+        code = {"library_submission.py": P2_CODE, "pkg/helper.py": "X = 1\n"}
+        tests = {"test_mine.py": "def test_due():\n    assert True\n", "sub/test_more.py": "def test_b():\n    assert 1\n"}
+        for bad in ({"code_files": {}, "test_files": tests}, {"code_files": code, "test_files": {}},
+                    {"code_files": code}, {"code_files": {"a.py": 1}, "test_files": tests},
+                    {"code_files": code, "test_files": {f"t{i}.py": "" for i in range(65)}},
+                    {"code_files": {"../x.py": "x"}, "test_files": tests}):
+            r = self.student.post(url, json_body={"spec": dev_spec(2), **bad}, headers=h)
+            self.assertEqual(r.status, 422, (bad.keys(), r.text))
+        self.assertEqual(self.rows("SELECT * FROM snapshots WHERE phase='P2'"), [])
+
+        r = self.student.post(url, json_body={"spec": dev_spec(2), "code_files": code, "test_files": tests}, headers=h)
+        self.assertIn(r.status, (200, 202), r.text)
+        commit = r.json()["git_commit"]
+        store = self.app.ctx.evidence
+        self.assertEqual(store.read(commit, "code/pkg/helper.py").decode("utf-8"), "X = 1\n")
+        self.assertEqual(store.read(commit, "code/library_submission.py").decode("utf-8"), canonical.normalize(P2_CODE))
+        self.assertEqual(store.read(commit, "tests/sub/test_more.py").decode("utf-8"), tests["sub/test_more.py"])
 
 
 try:
