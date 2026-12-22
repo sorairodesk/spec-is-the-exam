@@ -30,14 +30,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--secure-cookies", action="store_true")
-    parser.add_argument("--materials-repo", default=".", help="デモの教材を読む git リポジトリ（既定: 作業ディレクトリ）")
+    parser.add_argument("--materials-repo", default=None, help="デモの教材を読む git リポジトリ（既定: n1 パッケージのあるリポジトリ）")
     parser.add_argument("--materials-commit", default=DEFAULT_MATERIALS_COMMIT, help="教材の固定 commit")
     parser.add_argument("--no-demo", action="store_true", help="合成デモ（/demo/login・/demo/switch）を無効にする")
     args = parser.parse_args(argv)
     config = Config(
         data_dir=args.data,
         secure_cookies=args.secure_cookies,
-        demo_materials_repo=None if args.no_demo else args.materials_repo,
+        demo_enabled=not args.no_demo,
+        demo_materials_repo=args.materials_repo,
         demo_materials_commit=args.materials_commit,
     )
     app = make_app(config)  # 教材を読めなければ DemoMaterialsError で止まる

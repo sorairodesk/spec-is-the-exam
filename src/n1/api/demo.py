@@ -5,13 +5,15 @@
 承認の検査は緩めない。
 
 リポジトリの git を読めない、固定 commit がない、資産一覧を検証できないときは DemoMaterialsError で
-起動を止める（デモが静かに動かなくなるのを避けるため）。デモを使わない配備では、Config の
-demo_materials_repo を None にする（serve.py では --no-demo）。そのとき /demo/login・/demo/switch は 404。
+起動を止める（デモが静かに動かなくなるのを避けるため）。教材のリポジトリの既定は、n1 パッケージの
+位置（src/n1）の 2 つ上（このリポジトリの checkout）。デモを止めるのは明示の指定のときだけで、
+Config の demo_enabled=False（serve.py では --no-demo）。そのとき /demo/login・/demo/switch は 404。
 """
 
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from n1.core import manifest
@@ -44,15 +46,43 @@ class DemoMaterialsError(RuntimeError):
     """デモの教材を固定 commit から読めない・検証できない（起動を止める）。"""
 
 
+def default_repo() -> Path:
+    """n1 パッケージの位置（src/n1）の 2 つ上。git のリポジトリでなければ、教材を読む段で起動が止まる。"""
+    import n1
+
+    return Path(n1.__file__).resolve().parent.parent.parent
+
+
+# 固定 commit の内容は変わらないので、resolver（読んだ資産と計算した SHA-256 を保持する）を
+# (リポジトリ, commit) ごとにプロセス内で共有する。2 つ目以降のアプリやログインは git を呼ばず、
+# ハッシュも計算し直さない。照合（verify・approve）そのものは毎回行う。
+_RESOLVERS: dict[tuple[str, str], manifest.GitResolver] = {}
+_RESOLVERS_LOCK = threading.Lock()
+
+
+def _shared_resolver(repo_dir: Path, commit: str) -> manifest.GitResolver:
+    key = (str(Path(repo_dir).resolve()), commit)
+    with _RESOLVERS_LOCK:
+        resolver = _RESOLVERS.get(key)
+        if resolver is None:
+            resolver = manifest.GitResolver(repo_dir, commit)
+            resolver.preload()
+            _RESOLVERS[key] = resolver
+        return resolver
+
+
 class DemoMaterials:
     """固定 commit の資産を読む resolver と、登録用のマニフェスト本体を持つ。"""
 
-    def __init__(self, repo_dir: str | Path, commit: str = DEFAULT_MATERIALS_COMMIT):
+    def __init__(self, repo_dir: str | Path | None = None, commit: str = DEFAULT_MATERIALS_COMMIT):
+        repo_dir = default_repo() if repo_dir is None else Path(repo_dir)
         try:
-            self.resolver = manifest.GitResolver(repo_dir, commit)
-            self.resolver.preload()
+            self.resolver = _shared_resolver(repo_dir, commit)
         except ValueError as exc:
-            raise DemoMaterialsError(f"デモの教材を git から読めない（{repo_dir}、{commit}）: {exc}") from exc
+            raise DemoMaterialsError(
+                f"デモの教材を git から読めない（{repo_dir}、{commit}）: {exc}。"
+                " --materials-repo で教材のリポジトリを指定するか、--no-demo でデモを無効にする"
+            ) from exc
         data = self.resolver(manifest.ASSET_LIST_REF)
         if data is None:
             raise DemoMaterialsError(f"{commit} に {manifest.ASSET_LIST_REF} がない")

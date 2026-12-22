@@ -127,6 +127,7 @@ class GitResolver:
             raise ValueError(f"commit が見つからない: {commit}")
         self.commit = commit
         self._cache: dict[tuple[str, str], bytes | None] = {}
+        self._sha_cache: dict[tuple[str, str, str], str] = {}
 
     def _git(self, *args: str, input: bytes | None = None) -> bytes | None:  # noqa: A002
         env = os.environ.copy()
@@ -177,6 +178,23 @@ class GitResolver:
         if key not in self._cache:
             self._cache[key] = self._git("cat-file", "blob", f"{key[0]}:{path}")
         return self._cache[key]
+
+    def sha256_of(self, ref: str, basis: str) -> str | None:
+        """資産の SHA-256（x_hash_basis に従う）。欠落は None、読めない内容は ValueError。
+
+        commit の中身は変わらないので、計算した値を (commit, パス, 方式) ごとに保持する。
+        path: と、固定後の git:<同じ commit>: は同じ値を使う。
+        """
+        parsed = ref_path(ref)
+        if parsed is None:
+            return None
+        key = (parsed[0] or self.commit, parsed[1], basis)
+        if key not in self._sha_cache:
+            data = self(ref)
+            if data is None:
+                return None
+            self._sha_cache[key] = asset_sha256(data, basis)
+        return self._sha_cache[key]
 
     def pin(self, ref: str) -> str:
         parsed = ref_path(ref)
@@ -239,6 +257,15 @@ def public_view(manifest: Mapping) -> dict:
     out = {key: manifest[key] for key in _BODY_KEYS if key in manifest and key != "runner"}
     out["entries"] = [dict(e) for e in manifest.get("entries", []) if e.get("visibility") == Visibility.PUBLIC.value]
     return out
+
+
+def _resolved_sha256(resolver: Resolver, ref: str, basis: str) -> str | None:
+    """resolver が sha256_of（固定 commit の計算結果を保持する。GitResolver）を持てばそれを使う。"""
+    cached = getattr(resolver, "sha256_of", None)
+    if cached is not None:
+        return cached(ref, basis)
+    data = resolver(ref)
+    return None if data is None else asset_sha256(data, basis)
 
 
 def verify(
@@ -316,14 +343,13 @@ def verify(
             add("bad_sha", item_id, "sha256 が 64 桁の小文字 16 進ではない")
             continue
         if resolver is not None:
-            data = resolver(entry["immutable_ref"])
-            if data is None:
-                add("missing_asset", item_id, f"資産が見つからない: {entry['immutable_ref']}")
-                continue
             try:
-                actual = asset_sha256(data, basis)
+                actual = _resolved_sha256(resolver, entry["immutable_ref"], basis)
             except ValueError as exc:
                 add("bad_asset", item_id, str(exc))
+                continue
+            if actual is None:
+                add("missing_asset", item_id, f"資産が見つからない: {entry['immutable_ref']}")
                 continue
             if actual != entry["sha256"]:
                 add("sha_mismatch", item_id, f"実体の SHA-256（{basis}）が一致しない")

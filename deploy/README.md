@@ -49,6 +49,7 @@
 
 合成コースの ExamVersion は、L0 の資産（`materials/MANIFEST-ASSETS.json`）を固定 commit `97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788` から git で読み、そのコースのデモ教授が通常の承認（資産の実体とハッシュの検証）で承認したものを使う。
 
-- 教材は作業ディレクトリ（unit の `WorkingDirectory`）の git から読む。別の場所なら `--materials-repo <path>`、別の commit なら `--materials-commit <sha>` を付ける。作業ツリーの変更は読まない。
+- 教材は、既定では n1 パッケージのあるリポジトリ（`src/n1` の2つ上）の git から読む。別の場所なら `--materials-repo <path>`、別の commit なら `--materials-commit <sha>` を付ける（Config では `demo_materials_repo`・`demo_materials_commit`）。作業ツリーの変更は読まない。
 - 固定 commit を読めない、または資産一覧を検証できないときは、`DemoMaterialsError` で起動を止める。checkout 先に固定 commit がなければ `git fetch` してから起動し直す。
-- デモを使わない配備では `--no-demo` を付ける。このとき `/demo/login` と `/demo/switch` は 404 を返す。
+- 検証した資産の SHA-256 は、同じプロセスの中で教材リポジトリと commit ごとに使い回す。ログインのたびの承認でも照合はするが、実体のハッシュは計算し直さない。
+- デモを止めるのは `--no-demo`（Config では `demo_enabled=False`）を付けたときだけである。このとき `/demo/login` と `/demo/switch` は 404 を返す。
