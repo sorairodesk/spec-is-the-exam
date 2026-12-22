@@ -1,0 +1,10 @@
+"""L3 仕様ゲート（interfaces.md §7）。"""
+
+from .assets import AssetError, Assets, load as load_assets
+from .gate import GATE_LABEL, format_rate, run_gate
+from .spec import FIELD_NAMES, SpecDoc, parse
+
+__all__ = [
+    "AssetError", "Assets", "load_assets", "GATE_LABEL", "format_rate", "run_gate",
+    "FIELD_NAMES", "SpecDoc", "parse",
+]
