@@ -4,7 +4,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 
 ## 現在
 - 日：Day 1（2026-12-22 火）
-- 状態（12:1x 更新）：自動レビューの指摘への修正は、G1（v2 で封印し直し）・L0（`97bfbab`）・L1（`a27ad67`）が完了し、L2 は Opus 担当が作業中（下の「自動レビュー」）。修正が終わりしだい、Day 2 の層（L3・L4・L6）を前倒しで起動する（main `441d33d` の前倒しの指示）。以下は 10:00 時点の状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
+- 状態（12:1x 更新）：自動レビューの指摘への修正は、G1（v2 で封印し直し）・L0（`97bfbab`）・L1（`a27ad67`）が完了し、L2 は Opus 担当が作業中（下の「自動レビュー」）。12:2x に統合ブランチ `integration`（main＋L0 `97bfbab`＋L1 `a27ad67`、L1 の unittest 102件 OK をアセンブラが確認）を作り、Day 2 の L3（仕様ゲート・生成、`layer/L3-specgate`）・L4（変更公開と予測、`layer/L4-change`）・L6（最小 UI、`layer/L6-ui`）を前倒しで起動した（いずれも Opus の layer-implementer、`integration` が base）。L2 は修正の完了後に Day 2 分（公開契約への切替、F2P/P2P の隔離実行）へ進める。修正が終わりしだい、Day 2 の層（L3・L4・L6）を前倒しで起動する（main `441d33d` の前倒しの指示）。以下は 10:00 時点の状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
 
 ## ゲート
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
@@ -24,7 +24,10 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | L0 教材資産 | `layer/L0-materials` | #4（draft） | Day 1 分と自動レビューの修正を完了（`97bfbab`）。期待値は訂正版で固定済み（上表） | 依頼中（`review:astra`） |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
 | L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分と自動レビューの修正（13件）を完了。head `a27ad67`、unittest 102件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L1 の範囲内。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
-| L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
+| L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告）。自動レビューの修正中 | 依頼中（`review:astra`） |
+| L3 仕様ゲート・生成 | `layer/L3-specgate` | 未作成 | Day 2 分を前倒しで実装中（Opus） | — |
+| L4 変更・変異 | `layer/L4-change` | 未作成 | Day 2 分（公開と予測、M5）を前倒しで実装中（Opus） | — |
+| L6 UI | `layer/L6-ui` | 未作成 | Day 2 分（最小 UI）を前倒しで実装中（Opus） | — |
 
 ## 自動レビュー（codex、PR #1〜#4、11:38 に確認）への対応
 各 PR に自動レビュー（codex CLI、read-only）が付いた。アセンブラが設計と照合し、採否を決めて各層へ戻した。モデルは利用者の変更（main `441d33d`）に従い、全担当を Opus にした（前任の Sonnet は再開せず、新しい Opus を起動）。
