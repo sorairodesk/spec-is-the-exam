@@ -66,8 +66,9 @@ class EntriesTest(unittest.TestCase):
         self.assertEqual(sub["skipped"], sorted([".git/config", ".github/workflows/ci.py", "README.md",
                                                  "ops/__pycache__/loans.cpython-312.pyc"]))
         self.assertEqual(sub["code_files"]["ops/loans.py"], PROJECT["ops/loans.py"])
-        self.assertEqual(sub["source"], {"kind": "folder"})
-        self.assertEqual(from_entries(entries(PROJECT), source={"kind": "x"})["source"], {"kind": "x"})
+        no_just = {"justfile": False, "recipes": {"setup": False, "run": False}}  # justfile の静的な確認の結果
+        self.assertEqual(sub["source"], {"kind": "folder", **no_just})
+        self.assertEqual(from_entries(entries(PROJECT), source={"kind": "x"})["source"], {"kind": "x", **no_just})
 
     def test_top_folder_is_removed_only_when_shared(self):
         self.assertIn("library_submission.py", from_entries(entries(PROJECT, "a/"))["code_files"])
@@ -142,7 +143,8 @@ class ZipTest(unittest.TestCase):
         sub = from_zip(data)
         self.assertEqual(sorted(sub["code_files"]), ["library_submission.py", "ops/__init__.py", "ops/loans.py"])
         self.assertIn("tests/unit/check_more.py", sub["test_files"])
-        self.assertEqual(sub["source"], {"kind": "zip", "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertEqual(sub["source"], {"kind": "zip", "sha256": hashlib.sha256(data).hexdigest(),
+                                         "justfile": False, "recipes": {"setup": False, "run": False}})
 
     def test_traversal_and_absolute_names_are_rejected(self):
         for name in ("../evil.py", "proj/../../evil.py", "/abs.py", "C:/abs.py", "a\\..\\b.py"):
@@ -228,7 +230,8 @@ class GitHubTest(unittest.TestCase):
         sub = from_github("https://github.com/alice/lib.git/", "main", fetch=fetch)
         self.assertEqual(fetch.calls, list(routes))
         self.assertEqual(sub["source"], {"kind": "github", "repo": "alice/lib", "ref": "main", "commit_sha": SHA,
-                                         "zip_sha256": hashlib.sha256(data).hexdigest()})
+                                         "zip_sha256": hashlib.sha256(data).hexdigest(),
+                                         "justfile": False, "recipes": {"setup": False, "run": False}})
         self.assertEqual(sorted(sub["code_files"]), ["library_submission.py", "ops/__init__.py", "ops/loans.py"])
         self.assertIn(".git/config", sub["skipped"])
 

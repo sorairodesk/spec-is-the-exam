@@ -165,6 +165,39 @@ class RunsStepTest(Fixture):
         self.assertIn("Branch dev was submitted, not main", page)
         self.assertNotIn(">Checked<", page)
 
+    def _runs_page_with(self, source):
+        self.to_frozen()
+        with mock.patch.object(submit_steps, "p1_source", return_value=source):
+            return self.student.get(f"/ui/attempts/{self.aid}/runs").text
+
+    def test_justfile_found_with_both_recipes(self):
+        page = self._runs_page_with({"kind": "folder", "justfile": True, "recipes": {"setup": True, "run": True}})
+        self.assertIn("recipe setup", page)
+        self.assertIn(">Found<", page)
+        self.assertEqual(page.count(">Defined (static)<"), 2)
+        self.assertNotIn(">Missing<", page)
+        self.assertNotIn(">Checked<", page)  # just setup・just run は実行していない
+        self.assertGreaterEqual(page.count(">Not checked<"), 3)
+
+    def test_justfile_not_found_and_recipe_missing(self):
+        page = self._runs_page_with({"kind": "zip", "justfile": False, "recipes": {"setup": False, "run": False}})
+        self.assertIn(">Not found<", page)
+        self.assertEqual(page.count(">Missing<"), 2)
+        self.assertNotIn(">Defined (static)<", page)
+        page = self._runs_page_with({"kind": "zip", "justfile": True, "recipes": {"setup": True, "run": False}})
+        self.assertIn(">Found<", page)
+        self.assertEqual(page.count(">Defined (static)<"), 1)
+        self.assertEqual(page.count(">Missing<"), 1)
+
+    def test_justfile_not_inspected_is_not_checked(self):
+        page = self._runs_page_with({"kind": "folder", "justfile": True, "recipes": None})
+        self.assertIn(">Found<", page)
+        self.assertNotIn(">Defined (static)<", page)
+        self.assertNotIn(">Missing<", page)
+        page = self._runs_page_with({"kind": "github", "ref": "main"})  # 結果の鍵がない
+        self.assertNotIn(">Found<", page)
+        self.assertNotIn(">Not found<", page)
+
     def test_facts_pure_function(self):
         ok = {"status": "ok", "result_json": json.dumps({"runner": "podman"})}
         infra = {"status": "infra_error", "result_json": "{}"}

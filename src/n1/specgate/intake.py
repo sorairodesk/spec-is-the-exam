@@ -100,6 +100,37 @@ def _decode(path: str, data: bytes) -> str:
     return text[1:] if text.startswith("﻿") else text
 
 
+JUSTFILE_NAMES = ("justfile", "Justfile")
+JUSTFILE_BYTES = 64 * 1024          # justfile を読む上限（超えたら recipes は調べない）
+_RECIPES = ("setup", "run")
+
+
+def _recipe_pattern(name: str) -> re.Pattern:
+    # 行頭の recipe 定義。`name:`・`name *args:`・`name port="8000":`・`@name:`。`name := 値`（変数）は除く。
+    return re.compile(rf"^@?{name}(?!\s*:=)(?=[ \t:])[^\n]*?:(?!=)", re.MULTILINE)
+
+
+_RECIPE_PATTERNS = {name: _recipe_pattern(name) for name in _RECIPES}
+
+
+def inspect_justfile(items: list[tuple[list[str], bytes]]) -> dict:
+    """最上位の justfile を静的に調べる。読むだけで、実行も just の呼び出しもしない。
+
+    {"justfile": bool, "recipes": {"setup": bool, "run": bool} | None}。
+    recipes が None なのは、justfile はあるが大きすぎるか UTF-8 で読めず、調べていないとき。
+    """
+    for parts, data in items:
+        if len(parts) == 1 and parts[0] in JUSTFILE_NAMES:
+            if len(data) > JUSTFILE_BYTES:
+                return {"justfile": True, "recipes": None}
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                return {"justfile": True, "recipes": None}
+            return {"justfile": True, "recipes": {n: bool(p.search(text)) for n, p in _RECIPE_PATTERNS.items()}}
+    return {"justfile": False, "recipes": {n: False for n in _RECIPES}}
+
+
 def from_entries(entries: Iterable[tuple[str, bytes]], *, source: dict | None = None) -> dict:
     """フォルダのアップロードと ZIP の展開後の共通の入口。entries は (相対パス, 中身のバイト列)。
 
@@ -147,10 +178,12 @@ def from_entries(entries: Iterable[tuple[str, bytes]], *, source: dict | None = 
         raise IntakeError(f"テストのファイルが多すぎる（{len(tests)} 個。{FILE_LIMIT} 個まで）")
     if SUBMISSION_FILE not in code:
         raise IntakeError(f"最上位に {SUBMISSION_FILE} がない（採点の入口として必要）")
+    out_source = dict(source) if source is not None else {"kind": "folder"}
+    out_source.update(inspect_justfile(items))
     return {
         "code_files": code,
         "test_files": tests,
-        "source": dict(source) if source is not None else {"kind": "folder"},
+        "source": out_source,
         "skipped": skipped,
     }
 

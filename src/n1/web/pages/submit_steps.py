@@ -81,6 +81,14 @@ def run_row(label: str, status: str, detail: str = "") -> str:
     return f'<span class="submit-run-name">{e(label)}</span> {badge}{extra}'
 
 
+def static_row(label: str, found: bool | None, yes_key: str, no_key: str) -> str:
+    """justfile の静的な確認の 1 行。found が None なら確かめていない（Not checked）。実行した結果ではない。"""
+    if found is None:
+        return run_row(label, NOT_CHECKED)
+    kind, text = ("ok", t(yes_key)) if found else ("bad", t(no_key))
+    return f'<span class="submit-run-name">{e(label)}</span> {status_badge(kind, text)}'
+
+
 def runs_page(att: Any, facts: dict | None) -> str:
     """2 段階目。facts は runs_facts() の結果。None は P1 をまだ提出していない。"""
     head = f'<h1>{e(t("submit_runs_title"))}</h1>'
@@ -90,6 +98,11 @@ def runs_page(att: Any, facts: dict | None) -> str:
         return head + body
     rows = [
         run_row(t("submit_runs_branch"), facts["branch"], facts["branch_detail"]),
+        static_row(t("submit_runs_justfile"), facts.get("justfile"), "submit_runs_found", "submit_runs_not_found"),
+        static_row(t("submit_runs_recipe_setup"), facts.get("recipe_setup"),
+                   "submit_runs_defined_static", "submit_runs_missing"),
+        static_row(t("submit_runs_recipe_run"), facts.get("recipe_run"),
+                   "submit_runs_defined_static", "submit_runs_missing"),
         run_row(t("submit_runs_setup"), NOT_CHECKED),
         run_row(t("submit_runs_run"), NOT_CHECKED),
         run_row(t("submit_runs_contract"), facts["contract"], facts["contract_detail"]),
@@ -125,9 +138,18 @@ def runs_facts(source: dict | None, contract_run: Any) -> dict:
             contract, contract_detail = FAILED, t("submit_runs_infra")
         else:
             contract, contract_detail = FAILED, str(status)
-    return {"branch": branch, "branch_detail": branch_detail,
+    jf = source.get("justfile")
+    recipes = source.get("recipes")
+    recipes = recipes if isinstance(recipes, dict) else {}
+    return {"justfile": jf if isinstance(jf, bool) else None,
+            "recipe_setup": _flag(recipes.get("setup")), "recipe_run": _flag(recipes.get("run")),
+            "branch": branch, "branch_detail": branch_detail,
             "commit": short(commit, 40) if isinstance(commit, str) else "",
             "contract": contract, "contract_detail": contract_detail}
+
+
+def _flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
 def _runner_of(result_json: Any) -> str:
