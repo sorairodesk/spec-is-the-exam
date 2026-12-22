@@ -11,6 +11,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, choice, hidden, hint, panel, textarea, text_input
+from n1.web.display_en import student_text as en
 from n1.web.pages.student_change import MAX_REASON_CHARS
 from n1.web.services import get
 from n1.web.strings import t
@@ -50,22 +51,22 @@ def quick_inputs(problem: Any) -> str:
     slot = get(problem, "slot")
     prefix = f"p{slot}"
     q1, q2, q3, q4 = (get(problem, k) or {} for k in ("q1", "q2", "q3", "q4"))
-    parts = [f'<fieldset class="quick-q"><legend>{e(get(q1, "prompt"))}</legend>']
-    parts += [choice(str(c), name=f"{prefix}_q1", value=str(c)) for c in get(q1, "choices") or []]
+    parts = [f'<fieldset class="quick-q"><legend>{e(en(get(q1, "prompt")))}</legend>']
+    parts += [choice(str(en(c)), name=f"{prefix}_q1", value=str(c)) for c in get(q1, "choices") or []]
     parts.append("</fieldset>")
     items = get(get(q2, "format") or {}, "items") or []
-    parts.append(f'<fieldset class="quick-q"><legend>{e(get(q2, "prompt"))}</legend>')
+    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q2, "prompt")))}</legend>')
     for i, item in enumerate(items):
-        parts.append(f'<label class="field">{e(item)} {text_input(f"{prefix}_q2_{i}")}</label>')
+        parts.append(f'<label class="field">{e(en(item))} {text_input(f"{prefix}_q2_{i}")}</label>')
     parts.append("</fieldset>")
-    parts.append(f'<fieldset class="quick-q"><legend>{e(get(q3, "prompt"))}</legend>')
+    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q3, "prompt")))}</legend>')
     for o in get(q3, "options") or []:
         op = get(o, "op")
-        label = f'{get(o, "id")}  {op + "  " if op else ""}{get(o, "text") or ""}'
+        label = f'{get(o, "id")}  {op + "  " if op else ""}{en(get(o, "text")) or ""}'
         parts.append(choice(label, name=f"{prefix}_q3", value=str(get(o, "id"))))
     parts.append("</fieldset>")
-    parts.append(f'<fieldset class="quick-q"><legend>{e(get(q4, "prompt"))}</legend>'
-                 f'{textarea(f"{prefix}_q4", rows=4, maxlength=MAX_REASON_CHARS, aria_label=get(q4, "prompt") or "")}</fieldset>')
+    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q4, "prompt")))}</legend>'
+                 f'{textarea(f"{prefix}_q4", rows=4, maxlength=MAX_REASON_CHARS, aria_label=en(get(q4, "prompt")) or "")}</fieldset>')
     return "".join(parts)
 
 
