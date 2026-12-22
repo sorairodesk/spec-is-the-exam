@@ -1,0 +1,249 @@
+# 層間インタフェース v1（Opus アセンブラ、2026-12-22 Day 1）
+
+層の間で共有する形式を固定する。L1 は §1〜§6・§8 を `src/n1/contracts/` と `src/n1/core/schema.sql` にそのまま実装する。ほかの層はこの形式に従い、勝手に変えない。変更はアセンブラだけが行い、版を上げて `STATUS.md` のログに理由を書く。設計 v1.2.1 と食い違えば設計が優先する。
+
+表記：`str` などは Python の型。日付は `datetime.date`、保存と JSON では `YYYY-MM-DD`。時刻は UTC の ISO 8601（`...Z`）で保存し、表示だけ JST にする。ID はすべて空でない文字列。
+
+## 0. 版の識別子
+
+| 名前 | 値（Day 1） | 持ち主 |
+|---|---|---|
+| `spec_schema` | `n1.spec/v1` | 本書 §2 |
+| `case_schema` | `n1.case/v1` | 本書 §3 |
+| `run_schema` | `n1.run/v1` | 本書 §4 |
+| `ruleset_version` | `F-2026.12.22-1` | L0 が `materials/rules/ruleset.json` で定める |
+| `dictionary_version` | `D-2026.12.22-1` | L0 が `materials/rules/ambiguity-dict.json` で定める |
+| `answer_key_version` | `K-2026.12.22-1` | L0 |
+| `manifest_schema` | `n1.manifest/v1` | 本書 §5 |
+
+## 1. 正規 JSON（canonical JSON）
+
+マニフェスト、証拠、ハッシュの対象はすべて次の規則で直列化してから SHA-256 をとる（設計 §3.1）。
+
+- UTF-8、キーは Unicode コードポイント順に並べる、区切りは `,` と `:`（空白なし）、末尾に改行を付けない、文字列中の改行は LF。
+- 数は整数か、有理数を `{"num": <int>, "den": <int>}`（既約、den>0）で表す。浮動小数点数を書かない（float は正規 JSON に入れると `ValueError`）。
+- `None` は `null`。タプルは配列。`date` は `"YYYY-MM-DD"` の文字列。
+- 実装は `n1.core.canonical.dumps(obj) -> bytes` と `n1.core.canonical.sha256(obj) -> str`（16進小文字64桁）。L0 の資産ハッシュも同じ関数の仕様で計算する（L0 は `src/` を読まないため、`materials/tools/canonical.py` に同じ規則の小さな実装を置いてよい。L7 が両者の一致を検収する）。
+
+## 2. 仕様文書（学生の答案）`n1.spec/v1`
+
+学生の仕様は1つの JSON 文書（`spec.json`）として保存する。画面は5欄のエディタで、構造化した部分（要件・AC・用語・対応表）は欄の中の表として入力させる。G1 の holdout と L0 の開発 fixture もこの形式で書く。
+
+```json
+{
+  "schema": "n1.spec/v1",
+  "fields": {
+    "purpose": "目的の本文",
+    "io": "公開 I/O の本文",
+    "classes": "クラスと責務の本文",
+    "acceptance": "受け入れ条件の前置きの本文（空でよい）",
+    "tradeoffs": "トレードオフの本文"
+  },
+  "out_of_scope": ["作らない範囲の具体例（トレードオフ欄の一部。M11）"],
+  "requirements": [
+    {"id": "R3", "text": "...", "stability": "stable|volatile|unclassified", "ops": ["borrow", "due_date"]}
+  ],
+  "acceptance_criteria": [
+    {
+      "id": "A2",
+      "requirements": ["R3"],
+      "text": "WHEN 新規に貸し出す THE SYSTEM SHALL 期限を貸出日＋21日にする",
+      "form": "ears|free",
+      "op": "borrow|return_book|due_date|active_loans|init_library|null",
+      "io_ref": "io 欄で定義した I/O の ID か null",
+      "error_tag": "ZeroPeriod など例外名か null",
+      "given": {"自由な構造化前提": "..."},
+      "input": {"自由な構造化入力": "..."},
+      "expected": {"自由な構造化期待": "..."}
+    }
+  ],
+  "io_defs": [{"id": "IO-borrow", "op": "borrow", "types": "...", "range": "...", "boundary_examples": ["..."]}],
+  "terms": [{"id": "T-loan", "name": "貸出", "aliases": ["Loan"]}],
+  "classes_def": [{"id": "C-policy", "name": "LoanPolicy", "responsibility": "..."}],
+  "trace": [{"requirement": "R3", "ac": "A2", "symbol": "library_submission.due_date", "test_id": "T_due_new"}],
+  "tradeoff_items": [{"choice": "...", "alternatives": ["..."], "cost": "..."}],
+  "revision": {"parent_spec_sha": null, "note": ""}
+}
+```
+
+- 欄（`fields` の5キー）は増やさない（設計 §4）。`out_of_scope` と `tradeoff_items` はトレードオフ欄の中の表、`io_defs` は I/O 欄、`classes_def`・`terms` はクラスと責務の欄、`requirements`・`acceptance_criteria`・`trace` は受け入れ条件の欄の表として画面に出す。
+- 位置：`{"path": "fields.purpose" | "requirements[R3].text" | "acceptance_criteria[A2].text" | ..., "start": int, "end": int}`。`start`/`end` は元の文字列（正規化前）のコードポイント位置。F06 は NFKC・LF で照合し、位置は元の文へ戻す。
+- 文書の SHA は §1 の正規 JSON の SHA-256（`spec_sha`）。
+
+## 3. 契約ケースの台本 `n1.case/v1`
+
+F2P／P2P・G4・変異の YES/NO 入力は、すべてこの台本で書く。**台本（worker に渡す側）と期待値（監督側だけが持つ側）を別ファイルに分ける**（P2-2）。
+
+台本（`materials/cases/<suite>/<case_id>.case.json`）：
+
+```json
+{
+  "schema": "n1.case/v1",
+  "case_id": "C2-F2P-01",
+  "purpose": "F2P|P2P|G4|MUT_YES|MUT_NO|MUT_WITNESS",
+  "card": "C2|C1|C6|null",
+  "ac_ids": ["A2"],
+  "steps": [
+    {"call": "init_library", "args": {"copies": [{"copy_id": "B01", "period_days": null}], "borrowers": ["U1"], "initial_loans": []}, "bind": "S"},
+    {"call": "borrow", "args": {"state": "$S", "copy_id": "B01", "borrower_id": "U1", "on": "2026-12-01"}, "bind": "L1"},
+    {"call": "due_date", "args": {"state": "$S", "loan_id": "$L1.loan_id"}}
+  ]
+}
+```
+
+- `call` は §2.1 の5関数だけ。引数の `"YYYY-MM-DD"` は worker 内で `date` に、`copies` の要素は `CopySpec`、`initial_loans` の要素は `LoanRecord` に変換する（変換は台本の `args` の位置で決まり、推測しない）。
+- `"$X"` は前の step の `bind` の値、`"$X.field"` はその属性。ID をハードコードしない（設計 §2.1）。
+- 型の誤りを試す入力は `{"$raw": <JSON値>}` で包み、変換せずそのまま渡す（例：`{"$raw": "2026-12-01"}` を `on` に渡す）。
+
+期待値（`materials/expected/cases/<suite>/<case_id>.expected.json`、worker に渡さない）：
+
+```json
+{
+  "case_id": "C2-F2P-01",
+  "answer_key_version": "K-2026.12.22-1",
+  "steps": [
+    {"kind": "state"},
+    {"kind": "return", "value": {"type": "LoanRecord", "loan_id": "$new:L1", "copy_id": "B01", "borrower_id": "U1", "borrowed_on": "2026-12-01", "due_on": "2026-12-22"}},
+    {"kind": "return", "value": "2026-12-22"}
+  ]
+}
+```
+
+- `kind`：`state`（`LibraryState` を返した。中身は見ない）、`return`（正規化した戻り値が一致）、`raise`（`"exception": "ZeroPeriod"`。型だけ比較し、メッセージは比較しない）。
+- 戻り値の正規化：`LoanRecord`・`ReturnReceipt` は `{"type": ..., フィールド}`、`date` は文字列、タプルは配列。貸出 ID は `"$new:<bind>"`（この step で初めて出た新しい ID。既存の ID と衝突しないことも検査する）か `"$<bind>.loan_id"`（前に出た ID と同じ）で書く。
+- 状態の観測（「登録0件」など）は、台本に `active_loans` の step を足して表す。
+
+## 4. Run の構造化結果 `n1.run/v1`
+
+L2 の監督が返し、`runs`・`run_cases` 表に保存する。学生コードの stdout/stderr は観測値として別に保存し、判定に使わない（設計 §3.2）。
+
+```python
+@dataclass(frozen=True)
+class StepObservation:
+    index: int
+    kind: Literal["state", "return", "raise"]
+    value: Any | None          # §3 の正規化済み JSON。raise のときは None
+    exception: str | None      # 例外クラス名（library_contract の名前、それ以外は "OtherException:<名前>"）
+
+@dataclass(frozen=True)
+class CaseResult:
+    case_id: str
+    request_nonce: str         # 監督がケースごとに発行する一回限りの識別子
+    outcome: Literal["completed", "case_timeout", "case_memory", "case_output_limit", "malformed", "missing"]
+    steps: tuple[StepObservation, ...]
+    stdout_ref: str | None     # 上限まで切った生出力の保存先（判定には使わない）
+    stderr_ref: str | None
+    wall_ms: int
+
+@dataclass(frozen=True)
+class RunResult:
+    run_id: str
+    schema: str                # "n1.run/v1"
+    status: Literal["ok", "infra_error"]   # infra_error＝起動失敗・ホスト障害・監督の異常（P2-6）
+    infra_reason: str | None
+    image_digest: str
+    limits_id: str
+    cases: tuple[CaseResult, ...]
+    started_at_utc: str
+    ended_at_utc: str
+    supervisor_log_ref: str
+```
+
+- ケースごとの資源超過・時間切れは `outcome` で表し、`status` は `ok` のままにする。`infra_error` は worker 全体の起動失敗・ホスト障害・監督の異常のときだけ（P2-6 の推奨。§5.1 への追記は Day 3 に Duet の承認を得る）。
+- `malformed`：構造化チャネルの形式違反・nonce 不一致・重複。`missing`：結果が来なかった。どちらも判定は「無効」（不合格でも合格でもない）。
+- 比較（期待値との照合）は監督側の `n1.runner.compare(case_expected, case_result) -> CaseVerdict` で行う。`CaseVerdict = {"case_id", "verdict": "pass|fail|invalid", "diff": [...]}`。
+- F2P/P2P の分類：`n1.runner.classify(p1: CaseVerdict, p2: CaseVerdict, purpose) -> str`。F2P は `achieved`（fail→pass）、`already_satisfied`（pass→pass）、`not_achieved`（→fail）。P2P は `kept`（pass→pass）、`new_regression`（pass→fail）、`inherited_defect`（fail→fail）、`fixed_existing`（fail→pass）。どちらかが `invalid` なら `undetermined`（設計 §5）。
+
+## 5. マニフェスト `n1.manifest/v1`
+
+```json
+{
+  "manifest_schema": "n1.manifest/v1",
+  "entries": [
+    {"item_id": "contract/library_contract.py", "version": "1", "immutable_ref": "git:<commit>:materials/library_contract.py", "sha256": "...", "visibility": "public|staff"}
+  ],
+  "rules": {"ruleset_version": "...", "dictionary_version": "...", "m8_format_rule_ids": ["F01", "..."], "m8_threshold_points": 30, "delta_flag_low": -30, "delta_note_high": 20},
+  "m9": {"algorithm": "python-random.Random.sample", "python_version": "3.12", "min_k": 2, "rate": {"num": 1, "den": 20}, "order": "attempt_id_asc", "later_batch_rule": "P2-7 で確定"},
+  "grading": {"p1": 40, "p2": 60, "rounding": "display_half_up_2"},
+  "runner": {"image_digest": "...", "limits_id": "...", "scorer_commit": "..."}
+}
+```
+
+- `manifest_sha256` は `entries`・`rules`・`m9`・`grading`・`runner` を含む本体の正規 JSON の SHA。承認メタデータ（`approved_by`・`approved_at_utc`）は外枠で、ハッシュに入れない（設計 §3.1）。
+- `visibility: staff` の資産は、学生向けの API・HTML・生成プロンプトに出さない。低エントロピーの非公開鍵のハッシュも学生に渡さない。
+
+## 6. DB スキーマ（SQLite）
+
+L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attempts.state/revision` と現行ポインタだけ。それ以外は追記のみ（訂正は新しい行）。全表に `created_at_utc`。
+
+| 表 | 主な列 |
+|---|---|
+| `users` | `user_id` PK, `display_name`, `role`（student/professor）, `auth_kind`（demo/google） |
+| `courses` | `course_id` PK, `title`, `class_size_frozen` |
+| `enrollments` | `course_id`, `user_id`, `role` |
+| `exam_versions` | `exam_version_id` PK, `course_id`, `manifest_schema`, `manifest_sha256`, `manifest_json`, `approved_by`, `approved_at_utc`, `selected_card`（C2/C1/C6） |
+| `attempts` | `attempt_id` PK, `course_id`, `exam_version_id`, `student_id`, `state`, `revision`, `deadline_utc`, `accommodation_json`（非公開） |
+| `snapshots` | `snapshot_id` PK, `attempt_id`, `phase`（DRAFT0/P1/P2）, `spec_sha`, `code_sha`, `student_test_sha`, `parent_snapshot_id`, `git_ref` |
+| `decisions` | `decision_id` PK, `attempt_id`, `phase`, `reason`, `requirement_refs`, `rejected_alternative`, `cost`, `server_time_utc` |
+| `gate_runs` | `gate_run_id` PK, `attempt_id`, `snapshot_id`, `ruleset_version`, `dictionary_version`, `result_json`, `format_rate_num`, `format_rate_den` |
+| `generation_artifacts` | `artifact_id` PK, `attempt_id`, `snapshot_id`, `provider`（replay/…）, `artifact_sha`, `is_replay`, `request_id` |
+| `runs` | `run_id` PK, `exam_version_id`, `attempt_id`, `snapshot_id`, `contract_tests_sha`, `scorer_commit`, `image_digest`, `ruleset_version`, `dictionary_version`, `answer_key_version`, `fixture_id`, `limits_id`, `status`, `result_json` |
+| `run_cases` | `run_id`, `case_id`, `outcome`, `verdict`, `observation_json` |
+| `change_releases` | `change_release_id` PK, `exam_version_id`, `card`, `released_by`, `released_at_utc` |
+| `change_views` | `attempt_id`, `change_release_id`, `first_viewed_at_utc`（初回だけ） |
+| `predictions` | `prediction_id` PK, `attempt_id`, `change_release_id`, `change_set_json`, `keep_set_json`, `reasons_json`, `answer_key_version`, `submitted_at_utc` |
+| `change_tickets` | `ticket_id` PK, `attempt_id`, `change_release_id`, `parent_p1_sha`, `variant`, `invariant`, `affected_json`, `options_json`（3案）, `recommendation`, `cost`, `student_decision` |
+| `quizzes` | `quiz_id` PK, `attempt_id`, `p2_snapshot_id`, `slot`（1/2。YES/NO を学生に出さない）, `source`（student_revision/reference）, `fallback_reason`, `template_id`, `ac_id`, `problem_sha`, `original_run_id`, `mutant_run_id`, `key_ref`, `superseded_by` |
+| `quiz_keys` | `quiz_id`, `answer_key_json`（staff のみ） |
+| `quiz_answers` | `answer_id` PK, `quiz_id`, `q1`, `q2_json`, `q3_json`, `q4_text`, `submitted_at_utc` |
+| `quiz_scores` | `quiz_id`, `answer_id`, `q1`, `q2`, `q3`（0/1）, `q4_mech`, `q4_effect`（0/0.5/1 か pending）, `scored_by` |
+| `orals` | `oral_id` PK, `evidence_key_json`, `question_id`, `clause_id`, `question_variant_id`, `target_spec_sha`, `target_code_sha`, `target_student_test_sha`, `examiner_id`, `assessed_at_utc`, `score_num`, `score_den`, `note`, `mode` |
+| `grades` | `grade_id` PK, `attempt_id`, `evidence_key_json`, `p1_run_id`, `p2_run_id`, `answer_key_version`, `amendment_id`, `components_json`（枠ごとの有理数）, `state`, `finalized_by`, `finalized_at_utc` |
+| `rubric_amendments` | 設計 §3.1 の列すべて |
+| `m8_results` | `attempt_id`, `grade_id`, `format_gap_json`, `delta_json`, `source`, `fallback_reason` |
+| `m9_batches` | `batch_id` PK, `exam_version_id`, `cutoff_jst`, `seed_ref`, `population_json`, `selected_json` |
+| `m9_classifications` | `attempt_id`, `batch_id`, `category`（flag/sample_pool/excluded）, `reason`, `ready_at_utc` |
+| `m9_seeds` | `exam_version_id` PK, `seed`（初回締切後に一度だけ） |
+| `audit_events` | `event_id` PK, `actor_id`, `action`, `target`, `payload_json`, `server_time_utc` |
+| `idempotency` | `scope`（attempt_id）, `request_id`, `body_sha`, `response_json`（再送は同じ応答、本文違いは 409） |
+
+`EvidenceKey`（設計 §6.1）：`(course_id, exam_version_id, manifest_sha, attempt_id, p1_snapshot_id, p2_snapshot_id, change_release_id)`。`n1.contracts.EvidenceKey` として frozen dataclass で持つ。
+
+## 7. 内部 API（Python）
+
+層の境界は次の関数だけを通す。引数・戻り値は `n1.contracts` の型。DB 接続は `n1.core.db.connect()` が返すものを渡す。
+
+### L1 `n1.core`
+- `canonical.dumps(obj) -> bytes`、`canonical.sha256(obj) -> str`
+- `evidence.put_blob(data: bytes) -> str`、`evidence.put_tree(files: dict[str, bytes]) -> str`（tree SHA）、`evidence.commit(attempt_id, tree_sha, parent: str | None, message) -> str`、`evidence.read(ref, path) -> bytes`。index を使わない（`git hash-object -w`・`mktree`・`commit-tree`・`update-ref` で、ref は `refs/attempts/<attempt_id>/<phase>`）。
+- `attempts.transition(conn, attempt_id, *, to_state, expected_revision, request_id, body_sha, actor_id, effects) -> Attempt`。`effects` は同じ取引で書く行の一覧。状態違反 `StateConflict`（409）、版競合 `RevisionConflict`（409）、本文違いの再送 `IdempotencyConflict`（409）、非所有 `Forbidden`（403）、入力不正 `InvalidRequest`（422）。
+- 状態：`DRAFT, AUTHORING, FROZEN, CHANGE_OPEN, REVISING, PREDICTING, ORAL_PENDING, READY, FINAL`（設計 §3.2）。
+- `manifest.build(entries, rules, m9, grading, runner) -> dict`、`manifest.verify(manifest, resolver) -> list[Problem]`、`manifest.approve(conn, exam_version_id, approver) -> ExamVersion`。
+
+### L2 `n1.runner`
+- `run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_id: str, run_meta: RunMeta) -> RunResult`（worker 1つ＝Run 1つ、ケースごとに子プロセス）
+- `compare(expected: dict, result: CaseResult) -> CaseVerdict`、`classify(p1, p2, purpose) -> str`
+- `limits.get(limits_id) -> Limits`（Day 1 実測後に `L-2026.12.22-1` を固定）
+
+### L3 `n1.specgate`・`n1.generation`
+- `parse(spec_json: dict) -> SpecDoc`、`run_gate(spec: SpecDoc, *, phase, ruleset_version, dictionary_version) -> GateResult`
+- `GateResult = {"rules": [{"rule_id", "status": "pass|missing|flag|na", "locations", "evidence", "suggestion"}], "ruleset_version", "dictionary_version", "format_rate": {"num","den"} | null}`。総合評点は返さない（M7）。
+- `matrix(spec: SpecDoc, code_files, test_files, ledger) -> Matrix`（M3。セルは `linked|partial|missing_requirement|unspecified_implementation|unknown`）
+- `GenerationProvider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact`。Day 1〜の既定は `ReplayProvider`（保存済み生成物を返し、`is_replay=True` を画面に出す）。生成の許可は AUTHORING／REVISING だけ（M2）。
+
+### L4 `n1.change`・`n1.mutation`
+- `release(conn, exam_version_id, actor) -> ChangeRelease`、`record_view(conn, attempt_id)`
+- `score_prediction(selected_change, selected_keep, key_change, key_keep) -> (Fraction, Fraction)`（設計 §5 の Jaccard 式、各5点）
+- `build_quiz_pair(p2_code_files, template, *, runner) -> QuizPair | FallbackDecision`（ペア単位で採用か参照へ切替。`fallback_reason ∈ {p2_contract_fail, ast_unmatched, witness_fail}`。worker の `infra_error` は理由にせず準備保留）
+- AST 変換は4種：`boundary`（比較演算子・定数の境界）、`initial_value`（定数・既定値）、`order`（並べ替えの向き）、`exception`（例外の送出を成功に）（P2-4）。
+
+### L5 `n1.grading`
+- 枠の計算は `fractions.Fraction`。表示だけ小数第2位の half-up。
+- `m8(evidence_key) -> M8Result`、`m9_classify(conn, exam_version_id, at_utc)`、`m9_draw(conn, batch_id)`、`amend(conn, amendment) -> RecalcPlan`
+
+## 8. HTTP（L1 が土台、各層が自分のルーター）
+
+- フレームワーク：FastAPI ＋ Jinja2、`uvicorn` で起動。セッションは署名付き cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
+- `src/n1/api/app.py` は `ROUTERS = ["n1.api.routes_spec", "n1.api.routes_change", "n1.api.routes_grading", "n1.api.routes_ui"]` を、存在するものだけ読み込む。
+- 状態を変える要求は `X-Request-Id`（冪等キー）と `If-Match: <revision>` を必須にする。応答コード：未認証 401、非所有 403、状態違反・版競合・本文違いの再送 409、入力不正 422（設計 §3.2）。
+- 学生向けの応答に、未公開カード・期待値・鍵・他人の成績・YES/NO の区別を入れない。
