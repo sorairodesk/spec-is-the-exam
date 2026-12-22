@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from n1.change import prediction as prediction_mod
 from n1.change import publication as release_mod
@@ -68,6 +69,11 @@ class TempDirTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        # fixture には証拠の Git がないので、L3 の p1_trace は既定で「未接続」にしておく。
+        # P1-TRACE を確かめるテストは、この上から stub を差し込む（test_machine.P1TraceTest）。
+        patcher = mock.patch("n1.grading.machine.p1_trace_provider", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 def read_json(rel: str):
