@@ -46,7 +46,8 @@ class Request:
             return json.loads(
                 self.body.decode("utf-8"), parse_float=_reject_float, parse_constant=_reject_constant
             )
-        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        # ValueError: 4,300 桁を超える整数など（JSONDecodeError も ValueError の一種）
+        except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             raise InvalidRequest("本文が JSON として読めない") from exc
 
 

@@ -100,7 +100,20 @@ class ApiTest(TempDirTest):
         self.assertEqual(self.save(req="r2", rev="1").status, 409)  # AUTHORING から再保存は状態違反
 
     def test_draft_validation_422(self):
-        for doc in ({}, {"fields": {"purpose": "   "}}, [], "text", {"n": 0.5, "t": "x"}):
+        empty_fields = {k: "" for k in ("purpose", "io", "classes", "acceptance", "tradeoffs")}
+        for doc in (
+            {}, [], "text", {"n": 0.5, "t": "x"},
+            {"fields": {"purpose": "   "}},
+            {"schema": "n1.spec/v1", "fields": empty_fields},  # 5 欄すべて空（P0-2）
+            {"schema": "n1.spec/v1", "fields": dict(empty_fields, purpose=" \n\t　")},  # 空白だけ
+            {"schema": "n1.spec/v1", "fields": {}},
+            {"schema": "n1.spec/v1", "fields": {"other": "本文"}},  # 5 欄以外にだけ本文
+            {"schema": "n1.spec/v1", "title": "本文", "fields": empty_fields},  # fields の外にだけ本文
+            {"schema": "n1.spec/v1", "fields": "本文"},
+            {"schema": "n1.spec/v1", "fields": {"purpose": ["本文"]}},
+            {"schema": "n1.spec/v1", "fields": {"purpose": 1}},
+            {"schema": "n1.spec/v2", "fields": {"purpose": "本文"}},
+        ):
             r = self.save(doc=doc, req="v" + str(id(doc)))
             self.assertEqual(r.status, 422, (doc, r.text))
         self.assertEqual(self.save(headers={"If-Match": "0"}).status, 422)
@@ -109,10 +122,103 @@ class ApiTest(TempDirTest):
         bad = self.student.post(f"/attempts/{self.aid}/draft", body=b"{oops", headers={"X-Request-Id": "r9", "If-Match": "0"})
         self.assertEqual(bad.status, 422)
         self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["state"], "DRAFT")
+        # 1 欄でも本文があれば受け付ける
+        self.assertEqual(self.save(doc={"schema": "n1.spec/v1", "fields": dict(empty_fields, tradeoffs="速さ優先")}).status, 200)
 
     def test_float_in_json_text_is_422(self):
         r = self.student.post(f"/attempts/{self.aid}/draft", body=b'{"a":"x","n":1.5}', headers={"X-Request-Id": "rf", "If-Match": "0"})
         self.assertEqual(r.status, 422)
+
+    def test_huge_integer_in_json_is_422_not_500(self):
+        body = b'{"schema":"n1.spec/v1","fields":{"purpose":"x"},"n":' + b"9" * 5000 + b"}"
+        r = self.student.post(f"/attempts/{self.aid}/draft", body=body, headers={"X-Request-Id": "rh", "If-Match": "0"})
+        self.assertEqual(r.status, 422, r.text)
+
+    def test_if_match_and_request_id_are_bounded_422(self):
+        """If-Match は ASCII 数字 9 桁まで。変換の失敗は 500 でなく 422（P2-11）。"""
+        for rev in ("9" * 4301, "1" * 10, "１", "²", "-1", "+1", "1e3", " ", '""', "0x1", "1_0"):
+            self.assertEqual(self.save(rev=rev).status, 422, rev)
+        for rid in ("x" * 201, "日本語", "a\x01b"):
+            self.assertEqual(self.save(req=rid).status, 422, rid)
+        self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["revision"], 0)
+        self.assertEqual(self.save(rev='"0"').status, 200)  # 引用符付きの ETag の形は受け付ける
+
+    # -------------------------------------------------- 初稿保存の確定順序と再送（P1-4・P1-8）
+    def test_db_failure_leaves_no_ref_and_allows_different_resubmission(self):
+        from unittest import mock
+
+        from n1.core import attempts as attempts_module
+        from n1.core.evidence import ref_name
+
+        with mock.patch.object(attempts_module, "transition", side_effect=RuntimeError("db down")):
+            self.assertEqual(self.save(req="r1").status, 500)
+        store = self.app.ctx.evidence
+        self.assertIsNone(store.resolve(ref_name(self.aid, "DRAFT0")))  # ref は DB の確定後にだけ張る
+        other = {"schema": "n1.spec/v1", "fields": {"purpose": "別の内容"}}
+        r = self.save(doc=other, req="r1")
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(store.resolve(ref_name(self.aid, "DRAFT0")), r.json()["git_commit"])
+        self.assertEqual(store.read(r.json()["git_commit"], "spec.json"), canonical.dumps(other))
+
+    def test_ref_failure_after_commit_is_restored_on_read_and_replay(self):
+        from unittest import mock
+
+        from n1.core.evidence import EvidenceError, EvidenceStore, ref_name
+
+        store = self.app.ctx.evidence
+        ref = ref_name(self.aid, "DRAFT0")
+        with mock.patch.object(EvidenceStore, "publish_ref", side_effect=EvidenceError("update-ref 失敗")):
+            first = self.save()
+        self.assertEqual(first.status, 200, first.text)  # DB が正本なので成功
+        self.assertIsNone(store.resolve(ref))
+        # 再送で張り直す
+        again = self.save()
+        self.assertEqual(again.json(), first.json())
+        self.assertEqual(again.header("Idempotent-Replay"), "true")
+        self.assertEqual(store.resolve(ref), first.json()["git_commit"])
+
+        # 読み出しでも張り直す（別の Attempt で確かめる）
+        other = Client(self.app)
+        aid2 = other.get("/demo/login?role=student").json()["attempt_id"]
+        with mock.patch.object(EvidenceStore, "publish_ref", side_effect=EvidenceError("update-ref 失敗")):
+            saved = self.save(other, aid=aid2)
+        self.assertIsNone(store.resolve(ref_name(aid2, "DRAFT0")))
+        self.assertEqual(other.get(f"/attempts/{aid2}").status, 200)
+        self.assertEqual(store.resolve(ref_name(aid2, "DRAFT0")), saved.json()["git_commit"])
+
+    def test_concurrent_resend_returns_committed_response_to_both(self):
+        """同じ初稿を同時に再送しても、両方に取引で確定した同じ snapshot_id を返す（P1-4）。"""
+        import threading
+        from unittest import mock
+
+        from n1.core import attempts as attempts_module
+
+        real = attempts_module.transition
+        barrier = threading.Barrier(2, timeout=10)
+
+        def both_reach_transition(*args, **kwargs):
+            barrier.wait()  # 両方が取引の外の再送確認を通り過ぎてから進める
+            return real(*args, **kwargs)
+
+        results = []
+
+        def send():
+            c = Client(self.app)
+            c.cookies = dict(self.student.cookies)
+            results.append(self.save(c))
+
+        with mock.patch.object(attempts_module, "transition", side_effect=both_reach_transition):
+            threads = [threading.Thread(target=send) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual([r.status for r in results], [200, 200], [r.text for r in results])
+        a, b = (r.json() for r in results)
+        self.assertEqual(a, b)
+        got = self.student.get(f"/attempts/{self.aid}").json()
+        self.assertEqual([s["snapshot_id"] for s in got["snapshots"]], [a["snapshot_id"]])
+        self.assertEqual(sorted(r.header("Idempotent-Replay") or "" for r in results), ["", "true"])
 
     # -------------------------------------------------- 2 ロールの閲覧権限
     def test_other_student_forbidden(self):
@@ -122,9 +228,16 @@ class ApiTest(TempDirTest):
         self.assertEqual(self.save(other).status, 403)
         self.assertEqual(self.student.get(f"/attempts/{self.aid}").status, 200)
 
+    def switch(self, client, role):
+        return client.get(f"/demo/switch?role={role}")
+
     def test_professor_reads_own_course_only(self):
         prof = Client(self.app)
-        joined = prof.get(f"/demo/login?role=professor&course={self.info['course_id']}").json()
+        prof.cookies = dict(self.student.cookies)
+        joined = self.switch(prof, "professor")
+        self.assertEqual(joined.status, 200, joined.text)
+        joined = joined.json()
+        self.assertEqual(joined["course_id"], self.info["course_id"])
         self.assertIn(self.aid, joined["attempt_ids"])
         self.assertEqual(prof.get(f"/attempts/{self.aid}").status, 200)
         # 教授は学生の初稿を保存できない
@@ -134,6 +247,52 @@ class ApiTest(TempDirTest):
         stranger.get("/demo/login?role=professor")
         self.assertEqual(stranger.get(f"/attempts/{self.aid}").status, 403)
         self.assertEqual(prof.get("/attempts").json()["attempt_ids"], [self.aid])
+
+    def test_login_with_other_course_id_does_not_enter_it(self):
+        """他人の course_id を知っていても、ログインでそのコースに入れない（P0-1）。"""
+        victim = self.info["course_id"]
+        for role in ("professor", "student"):
+            c = Client(self.app)
+            r = c.get(f"/demo/login?role={role}&course={victim}")
+            self.assertEqual(r.status, 200)
+            self.assertNotEqual(r.json()["course_id"], victim)
+            self.assertNotIn(self.aid, r.json()["attempt_ids"])
+            self.assertEqual(c.get(f"/attempts/{self.aid}").status, 403)
+            # 切り替えに course を付けても、自分の合成コースのまま
+            s = c.get(f"/demo/switch?role=professor&course={victim}")
+            self.assertEqual(s.status, 200)
+            self.assertNotEqual(s.json()["course_id"], victim)
+            self.assertEqual(c.get(f"/attempts/{self.aid}").status, 403)
+            self.assertEqual(c.get("/attempts").json()["attempt_ids"], s.json()["attempt_ids"])
+
+    def test_switch_round_trip_within_own_course(self):
+        c = Client(self.app)
+        c.cookies = dict(self.student.cookies)
+        prof = self.switch(c, "professor").json()
+        self.assertEqual((prof["role"], prof["course_id"]), ("professor", self.info["course_id"]))
+        self.assertEqual(c.get("/me").json()["role"], "professor")
+        back = self.switch(c, "student").json()
+        self.assertEqual((back["user_id"], back["attempt_id"]), (self.info["user_id"], self.aid))
+        self.assertEqual(c.get("/me").json()["user_id"], self.info["user_id"])
+        self.assertEqual(self.switch(c, "student").json()["user_id"], self.info["user_id"])  # 同じロールへも可
+
+    def test_switch_requires_demo_login(self):
+        self.assertEqual(Client(self.app).get("/demo/switch?role=professor").status, 401)
+        self.assertEqual(self.switch(self.student, "admin").status, 422)
+        self.assertEqual(self.student.get("/demo/switch").status, 422)
+        # 合成デモでない利用者は切り替えられない
+        from n1.api.deps import sign_session
+
+        import contextlib
+
+        with contextlib.closing(self.app.ctx.connect()) as conn:
+            conn.execute("INSERT INTO users(user_id, display_name, role, auth_kind) VALUES ('g1','G','student','google')")
+            conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?, 'g1', 'student')", (self.info["course_id"],))
+        g = Client(self.app)
+        g.cookies["n1_session"] = sign_session(self.app.ctx.secret, "g1")
+        self.assertEqual(g.get("/me").status, 200)
+        self.assertEqual(self.switch(g, "professor").status, 403)
+        self.assertEqual(g.get("/me").json()["user_id"], "g1")
 
     def test_professor_standalone_login_has_readable_attempt(self):
         prof = Client(self.app)
@@ -199,6 +358,65 @@ class ApiTest(TempDirTest):
         r = self.student.get("/boom")
         self.assertEqual(r.status, 500)
         self.assertNotIn("secret detail", r.text)
+
+
+class SecretKeyTest(TempDirTest):
+    """署名鍵は 32 バイト以上・権限 0600・本人所有の通常ファイルでなければ起動しない（P1-9）。"""
+
+    def key_path(self, data_dir):
+        return data_dir / "secret.key"
+
+    def write_key(self, name, data, mode):
+        import os
+
+        data_dir = self.tmp / name
+        data_dir.mkdir(mode=0o700)
+        path = self.key_path(data_dir)
+        path.write_bytes(data)
+        os.chmod(path, mode)
+        return data_dir
+
+    def test_first_start_creates_0600_32_byte_key_and_reuses_it(self):
+        import os
+        import stat
+
+        data_dir = self.tmp / "fresh"
+        app = make_app(Config(data_dir=data_dir))
+        st = os.stat(self.key_path(data_dir))
+        self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
+        self.assertEqual(st.st_size, 32)
+        self.assertEqual(stat.S_IMODE(os.stat(data_dir).st_mode), 0o700)
+        self.assertEqual(make_app(Config(data_dir=data_dir)).ctx.secret, app.ctx.secret)
+        self.assertEqual([p.name for p in data_dir.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_bad_key_files_refuse_to_start(self):
+        import os
+
+        from n1.api.deps import SecretKeyError
+
+        cases = {
+            "empty": (b"", 0o600),
+            "short": (b"k" * 31, 0o600),
+            "world_readable": (b"k" * 32, 0o644),
+            "group_readable": (b"k" * 32, 0o640),
+            "executable": (b"k" * 32, 0o700),
+        }
+        for name, (data, mode) in cases.items():
+            with self.assertRaises(SecretKeyError, msg=name):
+                make_app(Config(data_dir=self.write_key(name, data, mode)))
+        # 鍵の場所がシンボリックリンク
+        target = self.write_key("target", b"k" * 32, 0o600)
+        link_dir = self.tmp / "link"
+        link_dir.mkdir(mode=0o700)
+        os.symlink(self.key_path(target), self.key_path(link_dir))
+        with self.assertRaises(SecretKeyError):
+            make_app(Config(data_dir=link_dir))
+        # 設定で渡す鍵も 32 バイト以上
+        with self.assertRaises(SecretKeyError):
+            make_app(Config(data_dir=self.tmp / "cfg", secret=b"short"))
+        # 正しい鍵は読める
+        good = make_app(Config(data_dir=self.write_key("good", b"g" * 40, 0o600)))
+        self.assertEqual(good.ctx.secret, b"g" * 40)
 
 
 class RenderTest(unittest.TestCase):

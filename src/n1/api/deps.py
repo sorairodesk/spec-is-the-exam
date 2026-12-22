@@ -8,8 +8,10 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
+import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,25 +49,78 @@ class User:
 class AppContext:
     def __init__(self, config: Config):
         self.config = config
-        config.data_dir.mkdir(parents=True, exist_ok=True)
+        config.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db_path = config.data_dir / "n1.sqlite3"
         self.evidence = EvidenceStore(config.data_dir / "evidence.git")
-        self.secret = config.secret or self._load_secret(config.data_dir / "secret.key")
+        if config.secret is not None:
+            self.secret = _check_secret(config.secret, "Config.secret")
+        else:
+            self.secret = self._load_secret(config.data_dir / "secret.key")
         with contextlib.closing(db.connect(self.db_path)):
             pass  # スキーマを先に適用しておく
 
     @staticmethod
     def _load_secret(path: Path) -> bytes:
-        if path.exists():
-            return path.read_bytes()
-        key = secrets.token_bytes(32)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(key)
-        return key
+        """署名鍵を読む。なければ一時ファイルに書き終えてから原子的に置く。
+
+        置くのは os.link（既存なら失敗する）で、同時起動で先に置かれた鍵を上書きしない。
+        既存の鍵が短い（32 バイト未満）か、権限が 0600 でなければ起動を拒否する（自動レビュー PR #3 P1）。
+        """
+        if not path.exists():
+            _create_secret(path)
+        return _read_secret(path)
 
     def connect(self) -> sqlite3.Connection:
         return db.connect(self.db_path)
+
+
+MIN_SECRET_BYTES = 32
+
+
+class SecretKeyError(RuntimeError):
+    """署名鍵ファイルが使えない（起動を止める）。"""
+
+
+def _check_secret(secret: bytes, where: str) -> bytes:
+    if not isinstance(secret, bytes) or len(secret) < MIN_SECRET_BYTES:
+        raise SecretKeyError(f"{where}: 署名鍵が {MIN_SECRET_BYTES} バイト未満")
+    return secret
+
+
+def _read_secret(path: Path) -> bytes:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise SecretKeyError(f"{path}: 通常のファイルではない")
+    if stat.S_IMODE(st.st_mode) != 0o600:
+        raise SecretKeyError(f"{path}: 権限が 0600 ではない（{oct(stat.S_IMODE(st.st_mode))}）")
+    if st.st_uid != os.getuid():
+        raise SecretKeyError(f"{path}: 所有者が実行ユーザーではない")
+    return _check_secret(path.read_bytes(), str(path))
+
+
+def _create_secret(path: Path) -> None:
+    key = secrets.token_bytes(MIN_SECRET_BYTES)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, 0o600)  # umask に左右されない
+        # 同時起動で先に置かれていれば、そちらを使う（上書きしない）
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            pass
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+    dir_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 # ---------------------------------------------------------------- 署名付き cookie
@@ -141,9 +196,18 @@ def open_db(req: Request):
 def mutation_headers(req: Request) -> tuple[str, int]:
     """(X-Request-Id, If-Match の revision)。欠落・不正は 422。"""
     request_id = (req.header("x-request-id") or "").strip()
-    if not request_id or len(request_id) > 200:
+    if not request_id or len(request_id) > 200 or not request_id.isascii() or not request_id.isprintable():
         raise InvalidRequest("X-Request-Id が必要")
-    raw = (req.header("if-match") or "").strip().strip('"')
-    if not raw.isdigit():
-        raise InvalidRequest("If-Match に revision（整数）が必要")
-    return request_id, int(raw)
+    raw = (req.header("if-match") or "").strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        raw = raw[1:-1]
+    # ASCII の数字だけ・9 桁まで（isdigit は全角数字や上付き数字も通し、長い桁は int() が失敗する）
+    if not _REVISION.fullmatch(raw):
+        raise InvalidRequest("If-Match に revision（9 桁までの整数）が必要")
+    try:
+        return request_id, int(raw)
+    except ValueError as exc:
+        raise InvalidRequest("If-Match の revision を整数にできない") from exc
+
+
+_REVISION = re.compile(r"[0-9]{1,9}")
