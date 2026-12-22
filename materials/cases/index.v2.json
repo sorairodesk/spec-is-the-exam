@@ -1,0 +1,629 @@
+{
+  "index_schema": "n1.case-index/v2",
+  "suites": {
+    "p1_contract": [
+      {
+        "case_id": "P1-INIT-01",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-02",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-03",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-04",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-05",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-06",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-07",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A9"
+        ]
+      },
+      {
+        "case_id": "P1-INIT-08",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-01",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-02",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-03",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-04",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A6"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-05",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A6"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-06",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A6"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-07",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A6"
+        ]
+      },
+      {
+        "case_id": "P1-BRW-08",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "P1-RET-01",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "P1-RET-02",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "P1-RET-03",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A3",
+          "A1"
+        ]
+      },
+      {
+        "case_id": "P1-RET-04",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "P1-RET-05",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "P1-RET-06",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "P1-RET-07",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "P1-DUE-01",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A8"
+        ]
+      },
+      {
+        "case_id": "P1-DUE-02",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A8"
+        ]
+      },
+      {
+        "case_id": "P1-DUE-03",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A8"
+        ]
+      },
+      {
+        "case_id": "P1-ACT-01",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "P1-ACT-02",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "P1-ACT-03",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "P1-ACT-04",
+        "purpose": "P2P",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      }
+    ],
+    "c2": [
+      {
+        "case_id": "C2-F2P-01",
+        "purpose": "F2P",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C2-F2P-02",
+        "purpose": "F2P",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C2-F2P-03",
+        "purpose": "F2P",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C2-P2P-01",
+        "purpose": "P2P",
+        "card": "C2",
+        "ac_ids": [
+          "A8",
+          "A9"
+        ]
+      },
+      {
+        "case_id": "C2-P2P-02",
+        "purpose": "P2P",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C2-P2P-03",
+        "purpose": "P2P",
+        "card": "C2",
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "C2-P2P-04",
+        "purpose": "P2P",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C2-P2P-05",
+        "purpose": "P2P",
+        "card": "C2",
+        "ac_ids": [
+          "A3"
+        ]
+      }
+    ],
+    "c1": [
+      {
+        "case_id": "C1-F2P-01",
+        "purpose": "F2P",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "C1-F2P-02",
+        "purpose": "F2P",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "C1-F2P-03",
+        "purpose": "F2P",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "C1-P2P-01",
+        "purpose": "P2P",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "C1-P2P-02",
+        "purpose": "P2P",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "C1-P2P-03",
+        "purpose": "P2P",
+        "card": "C1",
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "C1-P2P-04",
+        "purpose": "P2P",
+        "card": "C1",
+        "ac_ids": [
+          "A2",
+          "A8"
+        ]
+      },
+      {
+        "case_id": "C1-P2P-05",
+        "purpose": "P2P",
+        "card": "C1",
+        "ac_ids": [
+          "A7"
+        ]
+      }
+    ],
+    "c6": [
+      {
+        "case_id": "C6-F2P-01",
+        "purpose": "F2P",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "C6-F2P-02",
+        "purpose": "F2P",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "C6-P2P-01",
+        "purpose": "P2P",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "C6-P2P-02",
+        "purpose": "P2P",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "C6-P2P-03",
+        "purpose": "P2P",
+        "card": "C6",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "C6-P2P-04",
+        "purpose": "P2P",
+        "card": "C6",
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "C6-P2P-05",
+        "purpose": "P2P",
+        "card": "C6",
+        "ac_ids": [
+          "A2"
+        ]
+      }
+    ],
+    "mutation": [
+      {
+        "case_id": "MUT-C2-A2-01-YES",
+        "purpose": "MUT_YES",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "MUT-C2-A2-01-NO",
+        "purpose": "MUT_NO",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "MUT-C2-A2-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": "C2",
+        "ac_ids": [
+          "A2"
+        ]
+      },
+      {
+        "case_id": "MUT-C1-A3-01-YES",
+        "purpose": "MUT_YES",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "MUT-C1-A3-01-NO",
+        "purpose": "MUT_NO",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "MUT-C1-A3-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": "C1",
+        "ac_ids": [
+          "A3"
+        ]
+      },
+      {
+        "case_id": "MUT-C6-A4-01-YES",
+        "purpose": "MUT_YES",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "MUT-C6-A4-01-NO",
+        "purpose": "MUT_NO",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "MUT-C6-A4-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": "C6",
+        "ac_ids": [
+          "A4"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A5-01-YES",
+        "purpose": "MUT_YES",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A5-01-NO",
+        "purpose": "MUT_NO",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A5-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": null,
+        "ac_ids": [
+          "A5"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A1-01-YES",
+        "purpose": "MUT_YES",
+        "card": null,
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A1-01-NO",
+        "purpose": "MUT_NO",
+        "card": null,
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A1-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": null,
+        "ac_ids": [
+          "A1"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A7-01-YES",
+        "purpose": "MUT_YES",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A7-01-NO",
+        "purpose": "MUT_NO",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      },
+      {
+        "case_id": "MUT-SH-A7-01-WITNESS",
+        "purpose": "MUT_WITNESS",
+        "card": null,
+        "ac_ids": [
+          "A7"
+        ]
+      }
+    ]
+  },
+  "total": 71,
+  "p1_contract_denominator": 22,
+  "p1_contract_scored_ids": [
+    "P1-BRW-01",
+    "P1-BRW-02",
+    "P1-BRW-03",
+    "P1-BRW-04",
+    "P1-BRW-05",
+    "P1-BRW-06",
+    "P1-BRW-07",
+    "P1-BRW-08",
+    "P1-RET-01",
+    "P1-RET-02",
+    "P1-RET-03",
+    "P1-RET-04",
+    "P1-RET-05",
+    "P1-RET-06",
+    "P1-RET-07",
+    "P1-DUE-01",
+    "P1-DUE-02",
+    "P1-DUE-03",
+    "P1-ACT-01",
+    "P1-ACT-02",
+    "P1-ACT-03",
+    "P1-ACT-04"
+  ],
+  "p1_precondition_ids": [
+    "P1-INIT-01",
+    "P1-INIT-02",
+    "P1-INIT-03",
+    "P1-INIT-04",
+    "P1-INIT-05",
+    "P1-INIT-06",
+    "P1-INIT-07",
+    "P1-INIT-08"
+  ],
+  "p1_precondition_rule": "init_library は設計 §2.1 で「採点用、4操作に含めない」。前提検証8件は診断として示し、「P1 契約 10」の分子にも分母にも入れない。台本と期待値のファイルは K-2026.12.22-1 のまま。",
+  "contract_ids_ref": "public/library_contract.py#CONTRACT_TEST_IDS,PRECONDITION_TEST_IDS",
+  "x_supersedes": {
+    "path": "cases/index.json",
+    "sha256": "ef1f91cfb4396e49e81126d2551f8d072a033b1f2c6c8ab522f81fa3ca39b7d7",
+    "x_hash_basis": "file_bytes"
+  }
+}

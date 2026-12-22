@@ -1,0 +1,26 @@
+{
+  "card_id": "C1",
+  "visibility": "staff_until_release",
+  "order": 2,
+  "title": "延滞料の導入",
+  "variant": "期限を過ぎた日数1日につき100円の延滞料を返却時に返す。",
+  "invariant": "期限当日までの返却は0円のまま。貸出時の期限の計算と、再返却・貸出日より前の返却の拒否は変えない。公開APIとデータ型は変えない。",
+  "affected_acs": ["A3"],
+  "keep_acs": ["A2", "A7"],
+  "examples": [
+    {"input": "期限12/15の貸出を12/17に返却", "before": 0, "after": 200},
+    {"input": "期限12/15の貸出を12/15に返却", "before": 0, "after": 0}
+  ],
+  "options": [
+    {"id": "O1", "title": "延滞料の計算を担う方針クラスの単価を100円にする", "recommended": true, "cost": "料金の規則が1か所にあるぶん、その方針クラスが料金の変更の窓口になる"},
+    {"id": "O2", "title": "返却の処理に式を直接書き足す", "recommended": false, "cost": "貸出と返却の処理が太り、次の料金変更で複数か所を直す"},
+    {"id": "O3", "title": "延滞料を返さず貸出記録に未払いとして残す", "recommended": false, "cost": "ReturnReceipt の意味が変わり、公開の契約を壊す"}
+  ],
+  "eligibility": {
+    "i_in_announced_area": true,
+    "ii_ledger_edge": {"ok": true, "edges": ["R4", "A3"]},
+    "iii_public_api_kept_responsibilities": {"ok": true, "responsibilities": ["FeePolicy"], "count": 1},
+    "iv_keys_and_pairs": {"f2p": true, "p2p": true, "yes_no_pair": "MUT-C1-A3-01", "oral_variants": true},
+    "eligible": true
+  }
+}

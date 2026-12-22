@@ -1,0 +1,40 @@
+{
+  "schema": "n1.spec/v1",
+  "fields": {
+    "purpose": "貸出期間が0日の本は貸出できないようにする。なるべく簡単な仕組みにする。",
+    "io": "貸出は蔵書ID、利用者ID、貸出日を受け取る。期間は0以上の整数で、0日は貸出時に拒否する。",
+    "classes": "貸出方針が期間の検査を担い、C-fee が料金を担う。",
+    "acceptance": "条件は次の4件。",
+    "tradeoffs": "Ｕｓｕａｌｌｙ は貸出前に期間を検査する案を採る。初期化時に拒否する案は契約と合わないため採らない。"
+  },
+  "out_of_scope": ["予約機能", "料金の変更"],
+  "requirements": [
+    {"id": "R1", "text": "期間0日の本は貸出を拒否する。", "stability": "volatile", "ops": ["borrow"]},
+    {"id": "R2", "text": "期間1日の本は貸出できる。", "stability": "stable", "ops": ["borrow"]},
+    {"id": "R3", "text": "期限を貸出日から決める。", "stability": "stable", "ops": ["due_date"]}
+  ],
+  "acceptance_criteria": [
+    {"id": "A1", "requirements": ["R1"], "text": "WHEN 期間0日の本を貸し出す THE SYSTEM SHALL ZeroPeriod を送出し登録を0件にする", "form": "ears", "op": "borrow", "io_ref": "IO-borrow", "error_tag": "ZeroPeriod", "given": {"period_days": 0, "loaned": false}, "input": {"copy": "B01", "borrower": "U1"}, "expected": {"raises": "ZeroPeriod", "registered": 0}},
+    {"id": "A2", "requirements": ["R2"], "text": "WHEN 期間1日の本を貸し出す THE SYSTEM SHALL 貸出を登録する", "form": "ears", "op": "borrow", "io_ref": "IO-borrow", "error_tag": null, "given": {"period_days": 1, "loaned": false}, "input": {"copy": "B01", "borrower": "U1"}, "expected": {"result": "success", "registered": 1}},
+    {"id": "A3", "requirements": ["R1"], "text": "WHEN 期間0日の本を貸し出す THE SYSTEM SHALL 貸出を登録し期限を貸出日にする", "form": "ears", "op": "borrow", "io_ref": "IO-borrow", "error_tag": null, "given": {"period_days": 0, "loaned": false}, "input": {"copy": "B01", "borrower": "U1"}, "expected": {"result": "success", "registered": 1}},
+    {"id": "A4", "requirements": ["R9"], "text": "期限は素早く確認できる", "form": "free", "op": "due_date", "io_ref": "IO-due2", "error_tag": null, "given": {}, "input": {"loan": "L1"}, "expected": {"due": "borrowed_on+period"}}
+  ],
+  "io_defs": [
+    {"id": "IO-borrow", "op": "borrow", "types": "state, str, str, date", "range": "期間は0以上の整数", "boundary_examples": ["期間0日", "期間1日"]},
+    {"id": "IO-due", "op": "due_date", "types": "state, str", "range": "既知の貸出ID", "boundary_examples": []}
+  ],
+  "terms": [
+    {"id": "T-period", "name": "期間", "aliases": ["period_days"]}
+  ],
+  "classes_def": [
+    {"id": "C-policy", "name": "LoanPolicy", "responsibility": "期間の検査と期限の計算"}
+  ],
+  "trace": [
+    {"requirement": "R1", "ac": "A1", "symbol": "library_submission.borrow", "test_id": "T_borrow_zero"}
+  ],
+  "tradeoff_items": [
+    {"choice": "貸出時に期間0日を拒否する", "alternatives": ["初期化時に拒否する"], "cost": "貸出のたびに検査が走る"},
+    {"choice": "期限を貸出日から計算する", "alternatives": ["返却時に計算する"], "cost": ""}
+  ],
+  "revision": {"parent_spec_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "note": "0日の扱いを追加した"}
+}

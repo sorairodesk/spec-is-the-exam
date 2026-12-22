@@ -1,0 +1,419 @@
+{
+  "template_schema": "n1.mutation-template/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "visibility": "staff",
+  "template_id": "MUT-SH-A5-01",
+  "ac_id": "A5",
+  "card": null,
+  "target_op": "active_loans",
+  "ast_transform": {
+    "kind": "order",
+    "from": "key=lambda l: (l.copy_id, l.loan_id))",
+    "to": "key=lambda l: (l.copy_id, l.loan_id), reverse=True)"
+  },
+  "position_match": {
+    "location": "LoanRegister.active",
+    "anchor": "key=lambda l: (l.copy_id, l.loan_id))",
+    "must_match_exactly_once": true,
+    "checked_references": [
+      "reference/p1/library_submission.py",
+      "reference/c2/library_submission.py",
+      "reference/c1/library_submission.py",
+      "reference/c6/library_submission.py"
+    ]
+  },
+  "pair_unit": {
+    "unit": "pair",
+    "mutations_per_template": 1,
+    "scripts": [
+      "yes",
+      "no",
+      "witness"
+    ],
+    "fallback_unit": "pair",
+    "fallback_reasons": [
+      "p2_contract_fail",
+      "ast_unmatched",
+      "witness_fail"
+    ],
+    "rule": "YES と NO は同じ変異の対で、1組として採用か参照問題への切替を決める。片方だけ学生版にしない。"
+  },
+  "scripts": {
+    "yes": {
+      "case_id": "MUT-SH-A5-01-YES",
+      "script": "cases/mutation/MUT-SH-A5-01-YES.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A5-01-YES.expected.json"
+    },
+    "no": {
+      "case_id": "MUT-SH-A5-01-NO",
+      "script": "cases/mutation/MUT-SH-A5-01-NO.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A5-01-NO.expected.json"
+    },
+    "witness": {
+      "case_id": "MUT-SH-A5-01-WITNESS",
+      "script": "cases/mutation/MUT-SH-A5-01-WITNESS.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A5-01-WITNESS.expected.json"
+    }
+  },
+  "expectations": {
+    "yes": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            }
+          ]
+        }
+      ]
+    },
+    "no": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ]
+    },
+    "witness": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B03",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L3",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-03",
+            "due_on": "2026-12-10"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L3.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-03",
+              "due_on": "2026-12-10"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B03",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B03",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L3",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-03",
+            "due_on": "2026-12-10"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B03",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L3.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-03",
+              "due_on": "2026-12-10"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "q2": {
+    "projection": {
+      "kind": "copy_ids",
+      "step": -1
+    },
+    "yes_key": [
+      "B02",
+      "B01"
+    ],
+    "no_key": [
+      "B01"
+    ],
+    "prompt": "変異版の出力は何か（両問とも同じ文面）"
+  },
+  "q3": {
+    "condition_id": "COND-SH-A5-01",
+    "pool_ref": "mutation/q3-pool.json",
+    "accepted": {
+      "yes": [
+        "O7"
+      ],
+      "no": [
+        "O7",
+        "O8"
+      ]
+    }
+  },
+  "q4_scale": {
+    "levels": [
+      0,
+      0.5,
+      1
+    ],
+    "parts": {
+      "yes": [
+        "mechanism",
+        "effect"
+      ],
+      "no": [
+        "invariance",
+        "contrast"
+      ]
+    },
+    "keys": {
+      "yes": {
+        "mechanism": "並べ替えの向きが昇順から降順に変わった。",
+        "effect": "B02、B01の順に登録しても、一覧は B02、B01 になり、元の B01、B02 と逆になる。"
+      },
+      "no": {
+        "invariance": "貸出中が1件だけなので、昇順でも降順でも並びが同じになる。",
+        "contrast": "2件以上を貸し出すと、元は copy_id の昇順、変異は降順で差が出る。"
+      }
+    },
+    "scorer": "professor"
+  },
+  "priority": 2,
+  "reference_pair": {
+    "base_card": "C2",
+    "base_reference": "reference/c2/library_submission.py",
+    "base_sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b",
+    "find": "key=lambda l: (l.copy_id, l.loan_id))",
+    "replace": "key=lambda l: (l.copy_id, l.loan_id), reverse=True)",
+    "mutant_sha256": "ca3dc9144b5874e5b3f77b5b9b1dd4f7fd8f58ed26d52cbf6622847a24b62f13",
+    "same_ac_pair": true
+  }
+}
