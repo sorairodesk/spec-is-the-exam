@@ -1,0 +1,26 @@
+{
+  "schema": "n1.spec/v1",
+  "fields": {
+    "purpose": "図書館の貸出を作る。",
+    "io": "",
+    "classes": "貸出のクラスを作る。",
+    "acceptance": "",
+    "tradeoffs": ""
+  },
+  "out_of_scope": [],
+  "requirements": [
+    {"id": "R1", "text": "貸出ができる。", "stability": "unclassified", "ops": []},
+    {"id": "R2", "text": "必要に応じて返却を処理する。", "stability": "unclassified", "ops": []},
+    {"id": "R3", "text": "それを一覧で見られる。", "stability": "unclassified", "ops": []}
+  ],
+  "acceptance_criteria": [
+    {"id": "A1", "requirements": ["R1"], "text": "貸出できること", "form": "free", "op": null, "io_ref": null, "error_tag": null, "given": {}, "input": {}, "expected": {}},
+    {"id": "A2", "requirements": ["R1"], "text": "返却できること", "form": "free", "op": null, "io_ref": null, "error_tag": null, "given": {}, "input": {}, "expected": {}}
+  ],
+  "io_defs": [],
+  "terms": [],
+  "classes_def": [],
+  "trace": [],
+  "tradeoff_items": [],
+  "revision": {"parent_spec_sha": null, "note": ""}
+}
