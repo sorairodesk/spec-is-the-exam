@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "design_intent",
+  "answer_sha256": "62387afe490ff04d1159a19c395fb3a084325f2189b6b34962a6b048c302f01b",
+  "suggestion": "wrong",
+  "rationale": "No design decision is stated. The reason says only that the specification was followed, the alternative is \"none\", and the cost is \"nothing in particular\". Every design choice has an alternative and a cost, so these answers show that no decision was weighed.",
+  "correct_example": "State one choice (for example, where the due date is decided), one concrete rejected alternative, and what the choice makes harder.",
+  "wrong_example": "Followed the specification. No alternative. No cost.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/decision-3.json"
+}

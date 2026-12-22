@@ -1,0 +1,520 @@
+{
+  "rubric_schema": "n1.rubric/v2",
+  "rubric_version": "3",
+  "x_name": "rubric v2 (interfaces.md §9.9, amendment-2026-12-22)",
+  "x_extends": {
+    "path": "staff/rubric-internal.json",
+    "sha256_canonical_json": "d6d33e058d48b0a6847b3f8c804568dc7e9e8b6ee9901d00ed028955db1fe5b9",
+    "note": "v1（rubric_version 2）は書き換えない。この版は別ファイルとして足す。"
+  },
+  "grading": {
+    "p1": 40,
+    "p2": 60,
+    "rounding": "display_half_up_2",
+    "computation": "有理数で計算し、表示だけ小数第2位の half-up。分母0・欠測は未判定で0点とは別"
+  },
+  "totals": {
+    "p1": 40,
+    "p2": 60,
+    "sum": 100
+  },
+  "no_adjustment": [
+    "速度",
+    "書式の合否",
+    "語数",
+    "AI執筆の推定"
+  ],
+  "visibility": "staff",
+  "answer_key_version": "K-2026.12.22-3",
+  "items": [
+    {
+      "id": "behavior",
+      "label": "Behavior",
+      "default_points": 20,
+      "subs": ["p1_contract", "p2_revision.f2p", "p2_revision.p2p"],
+      "mode": "machine"
+    },
+    {
+      "id": "spec",
+      "label": "Spec",
+      "default_points": 15,
+      "subs": ["p1_trace", "p2_revision.spec_revision"],
+      "mode": "machine+professor"
+    },
+    {
+      "id": "written",
+      "label": "Written answers",
+      "default_points": 20,
+      "subs": ["p1_judgment.stack_rationale", "p1_judgment.design_intent"],
+      "mode": "professor_with_ai_suggestion"
+    },
+    {
+      "id": "change",
+      "label": "Change handling",
+      "default_points": 15,
+      "subs": ["p2_predict.change_set", "p2_predict.keep_set", "p2_turn_decision"],
+      "mode": "machine+professor"
+    },
+    {
+      "id": "quick_check",
+      "label": "Quick check",
+      "default_points": 10,
+      "subs": ["p2_mutation.quiz_slot_1", "p2_mutation.quiz_slot_2"],
+      "mode": "machine+professor"
+    },
+    {
+      "id": "slides",
+      "label": "Slides",
+      "default_points": 10,
+      "subs": ["p2_presentation.craft", "p2_presentation.delivery"],
+      "mode": "professor"
+    },
+    {
+      "id": "oral",
+      "label": "Oral",
+      "default_points": 10,
+      "subs": ["p2_oral.q1", "p2_oral.q2"],
+      "mode": "professor"
+    }
+  ],
+  "sub_to_item": {
+    "p1_contract": "behavior",
+    "p2_revision.f2p": "behavior",
+    "p2_revision.p2p": "behavior",
+    "p1_trace": "spec",
+    "p2_revision.spec_revision": "spec",
+    "p1_judgment.stack_rationale": "written",
+    "p1_judgment.design_intent": "written",
+    "p2_predict.change_set": "change",
+    "p2_predict.keep_set": "change",
+    "p2_turn_decision": "change",
+    "p2_mutation.quiz_slot_1": "quick_check",
+    "p2_mutation.quiz_slot_2": "quick_check",
+    "p2_presentation.craft": "slides",
+    "p2_presentation.delivery": "slides",
+    "p2_oral.q1": "oral",
+    "p2_oral.q2": "oral"
+  },
+  "point_scaling": {
+    "rule": "項目の点 W を変えたら、その項目に入る sub の満点を「既定の満点 × W ÷ 項目の既定の点」にする（有理数のまま）。P1・P2 の満点は sub の満点の和。",
+    "default_exam_points": {
+      "behavior": 20,
+      "spec": 15,
+      "written": 20,
+      "change": 15,
+      "quick_check": 10,
+      "slides": 10,
+      "oral": 10
+    },
+    "total_must_equal": 100
+  },
+  "grading_modes": {
+    "machine": "コードを動かした結果だけで決める。",
+    "professor": "教授が段階を選ぶ。AI の提案は出さない。",
+    "professor_with_ai_suggestion": "再生データの AI の提案（根拠と正誤の例つき）を教授が見て、right／partly／wrong を選ぶ。提案だけでは点にならない。教授の選択がない sub は Pending。",
+    "choice_to_points": {
+      "right": "満点",
+      "partly": "満点の半分",
+      "wrong": "0"
+    }
+  },
+  "slots": [
+    {
+      "slot_id": "P1-CONTRACT",
+      "part": "p1",
+      "points": 10,
+      "item": "behavior",
+      "mode": "machine",
+      "scorer": "machine",
+      "sub": [
+        {
+          "id": "p1_contract",
+          "key": "p1_contract",
+          "points": 10,
+          "mode": "machine"
+        }
+      ],
+      "formula": "公開4操作（borrow・return_book・due_date・active_loans）の契約テスト22件の合格数 / 22 × 10。学生のテストで分母を変えない。初期化（init_library）の前提検証8件は診断として示し、分子にも分母にも入れない。",
+      "denominator": 22,
+      "denominator_ref": "public/library_contract.py#CONTRACT_TEST_IDS",
+      "precondition_ref": "public/library_contract.py#PRECONDITION_TEST_IDS",
+      "design_ref": "§2.1, §6",
+      "case_index_ref": "cases/index.v2.json#p1_contract_scored_ids,p1_precondition_ids"
+    },
+    {
+      "slot_id": "P1-TRACE",
+      "part": "p1",
+      "points": 10,
+      "item": "spec",
+      "mode": "machine",
+      "scorer": "machine+professor",
+      "sub": [
+        {
+          "id": "p1_trace",
+          "key": "p1_trace",
+          "points": 10,
+          "mode": "machine"
+        }
+      ],
+      "formula": "教員基準の必須 R→AC→公開操作→テストのうち、P1凍結の ID と実在する対応を確認できた比率 × 10。本体が空のテストは対応ありに数えない。F01–F14 の形式充足率ではない。",
+      "design_ref": "§6",
+      "denominator_ref": "ledger/teacher-ledger.json",
+      "empty_test_rule_ref": "rules/m8-rules.json#empty_test_rule"
+    },
+    {
+      "slot_id": "P1-JUDGMENT",
+      "part": "p1",
+      "points": 20,
+      "item": "written",
+      "mode": "professor_with_ai_suggestion",
+      "scorer": "professor",
+      "sub": [
+        {
+          "id": "stack_rationale",
+          "key": "p1_judgment.stack_rationale",
+          "points": 10,
+          "mode": "professor_with_ai_suggestion",
+          "levels": [0, 5, 10],
+          "answer_source": "written_answers.stack_rationale（学生の3画面目 Why Flask? の本文）",
+          "ui": {
+            "title": "Technology choice",
+            "question": "Why did you choose this framework or stack for your app?",
+            "criteria": {
+              "right": "Gives a concrete reason tied to this project (size, deadline, team skill, the library-lending domain) and names at least one specific alternative that was rejected, with why.",
+              "partly": "Gives a reason, but it is generic (popular, easy, recommended) or names no real alternative.",
+              "wrong": "Gives no reason, repeats the framework name, or the reason is wrong or unrelated to the project."
+            }
+          }
+        },
+        {
+          "id": "design_intent",
+          "key": "p1_judgment.design_intent",
+          "points": 10,
+          "mode": "professor_with_ai_suggestion",
+          "levels": [0, 5, 10],
+          "answer_source": "decisions（M1 の判断ログ）の reason・rejected_alternative・cost を、design_intent_body の規則で1本の本文にしたもの",
+          "ui": {
+            "title": "Design intent",
+            "question": "Which design decision did you make, what did you reject, and what does it cost?",
+            "criteria": {
+              "right": "States the decision and why it fits the requirements, names a concrete rejected alternative, and states a real cost or responsibility that the choice creates.",
+              "partly": "States the decision, but the reason, the alternative, or the cost is vague or missing.",
+              "wrong": "No decision is stated, the alternative is not concrete, or the cost is wrong or empty."
+            }
+          }
+        }
+      ],
+      "design_intent_body": {
+        "source": "decisions の行のうち、P1 の凍結より前に書かれたもの（server_time_utc の昇順）。",
+        "per_decision": "reason、rejected_alternative、cost の順に、各値の前後の空白を除き、CRLF と CR を LF に直し、改行1つ（LF）で連結する。ラベルは付けない。requirement_refs は本文に入れない。",
+        "multiple_decisions": "判断が複数あるときは、各判断の本文を空行（LF 2つ）で連結する。末尾に改行を付けない。",
+        "answer_sha256": "上の本文の UTF-8 バイト列の SHA-256（16進、小文字）。再生データの answer_sha256 と比べる。",
+        "example_ref": "grading/proposals/design_intent-demo.json"
+      },
+      "scope": "P1凍結時点の決定カード・仕様・判断ログと、凍結前に書いた選定理由だけ。口頭・P2・M8 を見て遡及しない。",
+      "design_ref": "§6, amendment-2026-12-22"
+    },
+    {
+      "slot_id": "P2-PREDICT",
+      "part": "p2",
+      "points": 10,
+      "item": "change",
+      "mode": "machine",
+      "scorer": "machine",
+      "sub": [
+        {
+          "id": "change_set",
+          "key": "p2_predict.change_set",
+          "points": 5,
+          "mode": "machine"
+        },
+        {
+          "id": "keep_set",
+          "key": "p2_predict.keep_set",
+          "points": 5,
+          "mode": "machine"
+        }
+      ],
+      "formula": "各5 × |S∩K| / |S∪K|（双方空なら満点、片方だけ空は0）",
+      "design_ref": "§5, §6",
+      "key_ref": "ledger/teacher-ledger.json#cards"
+    },
+    {
+      "slot_id": "P2-REVISION",
+      "part": "p2",
+      "points": 15,
+      "item": "behavior+spec",
+      "mode": "machine+professor",
+      "scorer": "machine+professor",
+      "sub": [
+        {
+          "id": "f2p",
+          "key": "p2_revision.f2p",
+          "points": 5,
+          "item": "behavior",
+          "mode": "machine",
+          "scorer": "machine",
+          "formula": "F2P の充足（失敗→成功と、元から成功）/ 固定分母 × 5"
+        },
+        {
+          "id": "p2p",
+          "key": "p2_revision.p2p",
+          "points": 5,
+          "item": "behavior",
+          "mode": "machine",
+          "scorer": "machine",
+          "formula": "P2P の P2 充足 / 固定分母 × 5。P1 由来の欠陥を新規回帰として二重減点しない。"
+        },
+        {
+          "id": "spec_revision",
+          "key": "p2_revision.spec_revision",
+          "points": 5,
+          "item": "spec",
+          "mode": "professor",
+          "scorer": "professor",
+          "formula": "カードに固定した変更／不変の AC と検証可能な期待値の充足",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ]
+        }
+      ],
+      "design_ref": "§5, §6",
+      "denominators_ref": "cases/index.v2.json"
+    },
+    {
+      "slot_id": "P2-MUTATION",
+      "part": "p2",
+      "points": 10,
+      "item": "quick_check",
+      "mode": "machine+professor",
+      "scorer": "machine+professor",
+      "sub": [
+        {
+          "id": "quiz_slot_1",
+          "key": "p2_mutation.quiz_slot_1",
+          "points": 5
+        },
+        {
+          "id": "quiz_slot_2",
+          "key": "p2_mutation.quiz_slot_2",
+          "points": 5
+        }
+      ],
+      "per_quiz": {
+        "q1": {
+          "points": 1,
+          "scorer": "machine",
+          "axis": "指定入力で、元の版と変異版の観測出力が変わるか"
+        },
+        "q2": {
+          "points": 1,
+          "scorer": "machine",
+          "axis": "変異版の出力は何か（例外型と状態を含む）"
+        },
+        "q3": {
+          "points": 1,
+          "scorer": "machine",
+          "axis": "指定入力に対する結果の根拠となる操作と条件を選ぶ"
+        },
+        "q4": {
+          "points": 2,
+          "scorer": "professor",
+          "prompt": "変異が指定入力にどう働くか、結果と根拠を説明せよ。結果が同じなら、差が出る別入力も示せ。",
+          "parts": [
+            {
+              "id": "q4_a",
+              "points": 1,
+              "axis": "変異の働き（指定入力で結果がどうなるかの根拠）"
+            },
+            {
+              "id": "q4_b",
+              "points": 1,
+              "axis": "結果とその因果（結果が同じなら、差が出る別入力とその結果）"
+            }
+          ],
+          "levels": [
+            {
+              "points": 0,
+              "anchor": "誤り、または欠落"
+            },
+            {
+              "points": {
+                "num": 1,
+                "den": 2
+              },
+              "anchor": "関連するが因果が不十分"
+            },
+            {
+              "points": 1,
+              "anchor": "具体的で整合している"
+            }
+          ]
+        }
+      },
+      "notes": "v1 と同じ。Q1–Q3 は機械の 0/1。Q4 は教員が2つの部分にそれぞれ 0、1/2、1 を付ける。未採点は pending。Q1 が誤りでも Q2–Q4 を連鎖して減点しない。Q4 は AI の提案を出さない。",
+      "design_ref": "§5.1, §6"
+    },
+    {
+      "slot_id": "P2-TURN-DECISION",
+      "part": "p2",
+      "points": 5,
+      "item": "change",
+      "mode": "professor",
+      "scorer": "professor",
+      "sub": [
+        {
+          "id": "p2_turn_decision",
+          "key": "p2_turn_decision",
+          "points": 5,
+          "mode": "professor",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ]
+        }
+      ],
+      "scope": "変更票の修正理由・比較した案・採った代償のみ。口頭とは独立。",
+      "x_changed_from_v1": "10 点を 5 点にした（0/5/10 を 0/2.5/5 にした）",
+      "design_ref": "§6"
+    },
+    {
+      "slot_id": "P2-PRESENTATION",
+      "part": "p2",
+      "points": 10,
+      "item": "slides",
+      "mode": "professor",
+      "scorer": "professor",
+      "sub": [
+        {
+          "id": "craft",
+          "key": "p2_presentation.craft",
+          "points": 5,
+          "mode": "professor",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ],
+          "axis": "工夫",
+          "ui": {
+            "title": "Craft",
+            "question": "How much of the student's own work and choices does the deck show?",
+            "criteria": {
+              "right": "Points to specific parts the student made their own (a visual choice, a feature, a design decision) and explains why; the deck matches the submitted code.",
+              "partly": "Mentions own touches, but they are generic or not tied to the submitted code.",
+              "wrong": "No own work is shown, or the deck does not match the submitted code."
+            }
+          }
+        },
+        {
+          "id": "delivery",
+          "key": "p2_presentation.delivery",
+          "points": 5,
+          "mode": "professor",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ],
+          "axis": "見せ方",
+          "ui": {
+            "title": "Delivery",
+            "question": "How clearly does the deck show the work?",
+            "criteria": {
+              "right": "Clear order, readable slides, one idea per slide, and the key point is easy to find within the 5-minute slot.",
+              "partly": "Understandable, but cluttered, out of order, or too long or short for 5 minutes.",
+              "wrong": "Hard to follow, unreadable, or empty."
+            }
+          }
+        }
+      ],
+      "notes": "PDF（refs/attempts/<id>/SLIDES）を教授が見て段階を選ぶ。AI の提案は出さない。中身は機械では読まない。",
+      "design_ref": "amendment-2026-12-22"
+    },
+    {
+      "slot_id": "P2-ORAL",
+      "part": "p2",
+      "points": 10,
+      "item": "oral",
+      "mode": "professor",
+      "scorer": "professor",
+      "sub": [
+        {
+          "id": "q1",
+          "key": "p2_oral.q1",
+          "points": 5,
+          "mode": "professor",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ],
+          "axis": "自分の答案に即した変更箇所・理由・影響"
+        },
+        {
+          "id": "q2",
+          "key": "p2_oral.q2",
+          "points": 5,
+          "mode": "professor",
+          "levels": [
+            0,
+            {
+              "num": 5,
+              "den": 2
+            },
+            5
+          ],
+          "axis": "別入力の結果と、その結果の根拠"
+        }
+      ],
+      "x_changed_from_v1": "15 点を 10 点にした。v1 の q2_result と q2_basis（各5）を q2（5）に1つにまとめ、2問×5 とした。",
+      "design_ref": "§6",
+      "bank_ref": "oral/oral-bank.v2.json"
+    }
+  ],
+  "mutation_composition": {
+    "slots": {
+      "quiz_slot_1": "YES と NO のどちらかを事前固定の順で割り当てる",
+      "quiz_slot_2": "残りの一方"
+    },
+    "composition": "全員に YES 1問・NO 1問（設計 §5.1）。どちらがどの枠かは fixtures/quiz の order とテンプレートで決まる。学生には出さない。",
+    "q4_parts": {
+      "yes": {
+        "q4_a": "mechanism",
+        "q4_b": "effect"
+      },
+      "no": {
+        "q4_a": "invariance",
+        "q4_b": "contrast"
+      }
+    },
+    "templates_ref": "mutation/templates/*.v2.json",
+    "q3_pool_ref": "mutation/q3-pool.v2.json"
+  },
+  "x_changes": [
+    "7項目（behavior 20、spec 15、written 20、change 15、quick_check 10、slides 10、oral 10）と sub→項目の対応を足した（§9.9）",
+    "P1-JUDGMENT を stack_rationale 10 と design_intent 10 に分けた。AI の提案を教授が見て選ぶ（提案だけでは点にならない）",
+    "P2-TURN-DECISION を 10 から 5 にした",
+    "P2-PRESENTATION（工夫5、見せ方5）を新設した",
+    "P2-ORAL を 15 から 10（2問×5）にした",
+    "P1 40 と P2 60 の合計は変えない"
+  ]
+}

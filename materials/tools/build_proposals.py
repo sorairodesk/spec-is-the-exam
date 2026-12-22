@@ -1,0 +1,208 @@
+"""記述の AI の提案（再生データ）を、本文の SHA-256 つきで materials/grading/proposals/ に書く。
+
+提案の文（suggestion・rationale・correct_example・wrong_example）は、
+materials/grading/proposal-prompt.md の方法で Claude が 2026-12-22 に1度作ったもの。
+このスクリプトは文を作らない。本文の読み込みと SHA-256 の計算、JSON の書き出しだけを行う。
+製品は生成も API の呼び出しもしない（interfaces.md §9.9）。
+
+使い方: python3 materials/tools/build_proposals.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "grading" / "proposals"
+
+GENERATED_BY = (
+    "Claude (interactive session, subscription login; no API call, no pay-per-use key) "
+    "created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. "
+    "Stored as replay data; the product never generates or regenerates it."
+)
+
+
+def decision_body(decision: dict) -> str:
+    """staff/rubric-internal-v2.json の design_intent_body の規則（1件の判断）。"""
+    parts = []
+    for key in ("reason", "rejected_alternative", "cost"):
+        value = decision[key].replace("\r\n", "\n").replace("\r", "\n").strip()
+        parts.append(value)
+    return "\n".join(parts)
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def load_decision(rel: str) -> str:
+    data = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+    return decision_body(data["decision"])
+
+
+def load_text(rel: str) -> str:
+    return (ROOT / rel).read_bytes().decode("utf-8")
+
+
+PROPOSALS = [
+    {
+        "file": "design_intent-demo.json",
+        "item_id": "design_intent",
+        "source": "fixtures/demo/decision-demo.json",
+        "kind": "decision",
+        "suggestion": "partly",
+        "rationale": (
+            "The decision is clear: the due date is fixed and stored at borrow time. A concrete "
+            "alternative is named (recompute at return with the current rules) and a real cost is "
+            "stated (an existing loan's due date cannot be fixed later). What is missing is the "
+            "reason: the text restates the decision instead of saying why it is better, for "
+            "example that a rule change must not move the due dates of loans already made. The "
+            "cost also stops at the limitation and does not say who handles an exceptional "
+            "extension."
+        ),
+        "correct_example": (
+            "Fixed at borrow time because a rule change must not silently move the due date of a "
+            "loan a member already holds; the cost is that extending one loan needs a separate "
+            "correction step, which we own."
+        ),
+        "wrong_example": "Due dates are stored. Recomputing is not used. It is a limit.",
+    },
+    {
+        "file": "design_intent-dev-1.json",
+        "item_id": "design_intent",
+        "source": "fixtures/dev/decision-1.json",
+        "kind": "decision",
+        "suggestion": "right",
+        "rationale": (
+            "The reason is tied to the requirement (R3 may change, and a rule change must not move "
+            "the due date of a loan already made). The rejected alternative is concrete: keep only "
+            "the borrow date and compute the due date at each lookup, with its trade-off stated. "
+            "The cost is real and names responsibility: existing loans keep their due date, a "
+            "separate correction operation is needed, and it is outside the current scope."
+        ),
+        "correct_example": (
+            "Fixed at borrow time so a rule change cannot move the due date of a loan already "
+            "made; rejected recomputing at lookup; cost: individual corrections need a separate "
+            "operation that we own."
+        ),
+        "wrong_example": "Fixed at borrow time because it is simpler. The alternative is worse.",
+    },
+    {
+        "file": "design_intent-dev-2.json",
+        "item_id": "design_intent",
+        "source": "fixtures/dev/decision-2.json",
+        "kind": "decision",
+        "suggestion": "partly",
+        "rationale": (
+            "A decision is stated (the late fee is calculated at return), but the reason only "
+            "repeats it and does not connect to a requirement. The rejected alternative is only "
+            "\"another calculation method\", which is not concrete. The cost (the return step gets "
+            "a little longer) is minor and does not name a consequence or a responsibility."
+        ),
+        "correct_example": (
+            "The late fee is calculated at return because the return date is only known then; "
+            "rejected: charging a fee at lookup time from an estimated return date; cost: the fee "
+            "cannot be shown before the book is returned."
+        ),
+        "wrong_example": "The fee is calculated at return. Another method exists. It is a bit slower.",
+    },
+    {
+        "file": "design_intent-dev-3.json",
+        "item_id": "design_intent",
+        "source": "fixtures/dev/decision-3.json",
+        "kind": "decision",
+        "suggestion": "wrong",
+        "rationale": (
+            "No design decision is stated. The reason says only that the specification was "
+            "followed, the alternative is \"none\", and the cost is \"nothing in particular\". Every "
+            "design choice has an alternative and a cost, so these answers show that no decision "
+            "was weighed."
+        ),
+        "correct_example": (
+            "State one choice (for example, where the due date is decided), one concrete rejected "
+            "alternative, and what the choice makes harder."
+        ),
+        "wrong_example": "Followed the specification. No alternative. No cost.",
+    },
+    {
+        "file": "stack_rationale-dev-1.json",
+        "item_id": "stack_rationale",
+        "source": "fixtures/dev/stack-rationale-1.txt",
+        "kind": "text",
+        "suggestion": "right",
+        "rationale": (
+            "The reasons are specific to this project: four operations, in-memory state, a short "
+            "deadline, and the student's own experience. Two real alternatives are named with why "
+            "each was rejected (Django adds an ORM, admin and a database that the setup rule makes "
+            "harder; the standard library would mean writing routing by hand). The cost is stated "
+            "(no built-in structure) together with how it is handled and when the choice would be "
+            "revisited."
+        ),
+        "correct_example": (
+            "Flask, because the service has four operations and no storage, and Django's ORM and "
+            "admin would go unused; the cost is no built-in structure, so rules stay in plain classes."
+        ),
+        "wrong_example": "Flask, because it is popular and easy.",
+    },
+    {
+        "file": "stack_rationale-dev-2.json",
+        "item_id": "stack_rationale",
+        "source": "fixtures/dev/stack-rationale-2.txt",
+        "kind": "text",
+        "suggestion": "partly",
+        "rationale": (
+            "Gives reasons (lightweight, easy to learn, popular), but all of them are generic and "
+            "would apply to any small project. No alternative is named and no cost or limitation "
+            "is mentioned, so it does not show that the choice was weighed against this project."
+        ),
+        "correct_example": (
+            "Flask, because the service is small and I know it; I rejected Django because its ORM "
+            "and admin would be unused here."
+        ),
+        "wrong_example": "Flask is lightweight and popular.",
+    },
+    {
+        "file": "stack_rationale-dev-3.json",
+        "item_id": "stack_rationale",
+        "source": "fixtures/dev/stack-rationale-3.txt",
+        "kind": "text",
+        "suggestion": "wrong",
+        "rationale": (
+            "No reason tied to the project is given. The claims are unsupported and partly "
+            "incorrect: \"Flask is the best\" is an opinion, and \"Django is too slow\" is not a "
+            "reason that applies to a four-operation in-memory service. \"It was recommended to "
+            "me\" is not a technical reason."
+        ),
+        "correct_example": (
+            "Flask, because routing and request parsing are all this service needs, and I rejected "
+            "Django because its ORM would go unused."
+        ),
+        "wrong_example": "Flask is the best. It was recommended.",
+    },
+]
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    for p in PROPOSALS:
+        body = load_decision(p["source"]) if p["kind"] == "decision" else load_text(p["source"])
+        data = {
+            "schema": "n1.proposal/v1",
+            "item_id": p["item_id"],
+            "answer_sha256": sha(body),
+            "suggestion": p["suggestion"],
+            "rationale": p["rationale"],
+            "correct_example": p["correct_example"],
+            "wrong_example": p["wrong_example"],
+            "generated_by": GENERATED_BY,
+            "x_source": p["source"],
+        }
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        (OUT / p["file"]).write_text(text, encoding="utf-8")
+        print(p["file"], data["answer_sha256"])
+
+
+if __name__ == "__main__":
+    main()
