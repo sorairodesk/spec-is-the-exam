@@ -1,0 +1,7 @@
+/* 提出の画面（学生の 1・2・5 段階目） */
+.submit-deadline { margin: 0 0 var(--space-4); color: var(--ink-muted); }
+.submit-deadline strong { color: var(--ink); }
+.submit-run-name { font-weight: var(--weight-strong); margin-right: var(--space-3); }
+.submit-detail { color: var(--ink-muted); margin-left: var(--space-2); }
+.card input[type="file"] { display: block; margin-top: var(--space-2); max-width: 100%; }
+.card form .input { width: 100%; max-width: 32rem; box-sizing: border-box; }

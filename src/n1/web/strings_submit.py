@@ -1,0 +1,52 @@
+"""提出の画面（学生の 1・2・5 段階目）の文言。鍵はすべて submit_ で始める。"""
+
+from __future__ import annotations
+
+EN: dict[str, str] = {
+    "submit_deadline": "Deadline",
+    "submit_no_deadline": "Not set",
+    "submit_step_link": "Open the step view",
+    # ---- 1. Submit your repo
+    "submit_repo_title": "Submit your repo",
+    "submit_repo_url": "GitHub repository URL",
+    "submit_repo_branch": "Branch",
+    "submit_repo_or": "Or upload",
+    "submit_repo_folder": "Folder",
+    "submit_repo_zip": "ZIP",
+    "submit_repo_button": "Submit",
+    "submit_repo_done": "Submitted",
+    "submit_repo_not_open": "Not open yet",
+    "submit_repo_what": "Code submission (freeze)",
+    "submit_repo_see_runs": "See the result",
+    "submit_repo_back": "Back to the attempt",
+    # ---- 2. It runs
+    "submit_runs_title": "It runs",
+    "submit_runs_branch": "Branch main",
+    "submit_runs_setup": "just setup",
+    "submit_runs_run": "just run",
+    "submit_runs_commit": "Commit",
+    "submit_runs_contract": "Contract run",
+    "submit_runs_ok": "Checked",
+    "submit_runs_not_checked": "Not checked",
+    "submit_runs_failed": "Failed",
+    "submit_runs_infra": "Could not run",
+    "submit_runs_fake": "Fake run, not executed",
+    "submit_runs_other_branch": "Branch {ref} was submitted, not main",
+    "submit_runs_not_submitted": "Not submitted yet",
+    "submit_runs_go_submit": "Go to the submission",
+    "submit_runs_run_status": "{status} ({runner})",
+    # ---- 5. Submit again
+    "submit_again_title": "Submit again",
+    "submit_again_code": "Code on main",
+    "submit_again_slides": "Slides (PDF)",
+    "submit_again_code_button": "Submit the code again",
+    "submit_again_slides_button": "Upload the slides",
+    "submit_again_slides_file": "PDF file",
+    "submit_again_slides_done": "Uploaded {when}, {size} bytes",
+    "submit_again_slides_sha": "SHA-256",
+    "submit_again_slides_none": "No slides yet",
+    "submit_again_slides_closed": "Closed",
+    "submit_again_slides_missing": "Choose exactly one PDF file in the slides field.",
+    "submit_again_slides_what": "Slides upload",
+    "submit_again_code_state": "Opens after the change card is released and your prediction is sent",
+}
