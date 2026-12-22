@@ -1,0 +1,20 @@
+/* 学生の画面（L6-U1-student）。値は tokens.css の変数だけを使う。 */
+.rule-headline { text-align: center; padding: var(--space-6) 0; }
+.rule-numbers {
+  margin: 0;
+  font-size: var(--text-change);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.rule-numbers .rule-before { color: var(--ink-subtle); }
+.rule-numbers .rule-arrow { margin: 0 var(--space-6); color: var(--ink-subtle); }
+.rule-numbers .rule-after { color: var(--accent); }
+.rule-variant { margin: var(--space-5) 0 0; font-size: var(--text-xl); }
+.student-answer {
+  white-space: pre-wrap;
+  background: var(--surface-sunken);
+  border: var(--border-hair) solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--space-5);
+}
