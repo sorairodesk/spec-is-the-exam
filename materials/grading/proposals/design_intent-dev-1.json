@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "design_intent",
+  "answer_sha256": "4ce0df217ddd2e8926a7d0f5370d5ea6d2a3ddf70c90e1b635ca2fe7b8cbb573",
+  "suggestion": "right",
+  "rationale": "The reason is tied to the requirement (R3 may change, and a rule change must not move the due date of a loan already made). The rejected alternative is concrete: keep only the borrow date and compute the due date at each lookup, with its trade-off stated. The cost is real and names responsibility: existing loans keep their due date, a separate correction operation is needed, and it is outside the current scope.",
+  "correct_example": "Fixed at borrow time so a rule change cannot move the due date of a loan already made; rejected recomputing at lookup; cost: individual corrections need a separate operation that we own.",
+  "wrong_example": "Fixed at borrow time because it is simpler. The alternative is worse.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/decision-1.json"
+}

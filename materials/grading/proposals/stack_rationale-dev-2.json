@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "stack_rationale",
+  "answer_sha256": "76c8288762b9f308ae70899f423c2a6519d8ffab7a484e35bbd6bdb8505a7e57",
+  "suggestion": "partly",
+  "rationale": "Gives reasons (lightweight, easy to learn, popular), but all of them are generic and would apply to any small project. No alternative is named and no cost or limitation is mentioned, so it does not show that the choice was weighed against this project.",
+  "correct_example": "Flask, because the service is small and I know it; I rejected Django because its ORM and admin would be unused here.",
+  "wrong_example": "Flask is lightweight and popular.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/stack-rationale-2.txt"
+}

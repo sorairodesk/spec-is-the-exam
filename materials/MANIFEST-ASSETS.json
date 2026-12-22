@@ -2256,6 +2256,17 @@
       "x_issued_in_key": "K-2026.12.22-1"
     },
     {
+      "item_id": "fixtures/demo/decision-demo.json",
+      "version": "1",
+      "path": "fixtures/demo/decision-demo.json",
+      "immutable_ref": "path:materials/fixtures/demo/decision-demo.json",
+      "sha256": "eed00647e37edd117ae01473cd82a03ea5b6b0170b4bd917f3609255af327d94",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
       "item_id": "fixtures/demo/spec-c2-p2.json",
       "version": "1",
       "path": "fixtures/demo/spec-c2-p2.json",
@@ -2264,6 +2275,39 @@
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
+    },
+    {
+      "item_id": "fixtures/dev/decision-1.json",
+      "version": "1",
+      "path": "fixtures/dev/decision-1.json",
+      "immutable_ref": "path:materials/fixtures/dev/decision-1.json",
+      "sha256": "6178797b3b738349d52b3ceb24a0dbc97fee02a64c1ba9fb4310e794f116d0cd",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "fixtures/dev/decision-2.json",
+      "version": "1",
+      "path": "fixtures/dev/decision-2.json",
+      "immutable_ref": "path:materials/fixtures/dev/decision-2.json",
+      "sha256": "7e3c4435ef3a49c988a5d52098a1e13c64dc8aa455fc5bca870994b19b163257",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "fixtures/dev/decision-3.json",
+      "version": "1",
+      "path": "fixtures/dev/decision-3.json",
+      "immutable_ref": "path:materials/fixtures/dev/decision-3.json",
+      "sha256": "b581103c24c03266fe822eaf1c9d870ebc6adffcc804cc2ac364c676731ed2a8",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "fixtures/dev/spec-1.json",
@@ -2294,6 +2338,39 @@
       "x_hash_basis": "canonical_json",
       "visibility": "public",
       "x_visibility": "public"
+    },
+    {
+      "item_id": "fixtures/dev/stack-rationale-1.txt",
+      "version": "1",
+      "path": "fixtures/dev/stack-rationale-1.txt",
+      "immutable_ref": "path:materials/fixtures/dev/stack-rationale-1.txt",
+      "sha256": "3ec80f502fe1e8ed2a0bbfffc5f3dc97ec1c02af58f20658758bd23232e77fd8",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "fixtures/dev/stack-rationale-2.txt",
+      "version": "1",
+      "path": "fixtures/dev/stack-rationale-2.txt",
+      "immutable_ref": "path:materials/fixtures/dev/stack-rationale-2.txt",
+      "sha256": "76c8288762b9f308ae70899f423c2a6519d8ffab7a484e35bbd6bdb8505a7e57",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "fixtures/dev/stack-rationale-3.txt",
+      "version": "1",
+      "path": "fixtures/dev/stack-rationale-3.txt",
+      "immutable_ref": "path:materials/fixtures/dev/stack-rationale-3.txt",
+      "sha256": "e8bc067832619a4d05c558ae54a1574a1e9d924712d4ae1e7f8e57b4e27fcb2c",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "fixtures/quiz/quiz-1.json",
@@ -2366,6 +2443,94 @@
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
+    },
+    {
+      "item_id": "grading/proposal-prompt.md",
+      "version": "1",
+      "path": "grading/proposal-prompt.md",
+      "immutable_ref": "path:materials/grading/proposal-prompt.md",
+      "sha256": "7d96e76ae4a80b4f22498c37e6e94e39ebc4f331b5257b46d76b12d2650fdd90",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/design_intent-demo.json",
+      "version": "1",
+      "path": "grading/proposals/design_intent-demo.json",
+      "immutable_ref": "path:materials/grading/proposals/design_intent-demo.json",
+      "sha256": "6125a4700262f6dcba9a4e99f3b3ac65cc753b394ef122e7a970383023ef2a8b",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/design_intent-dev-1.json",
+      "version": "1",
+      "path": "grading/proposals/design_intent-dev-1.json",
+      "immutable_ref": "path:materials/grading/proposals/design_intent-dev-1.json",
+      "sha256": "5b6057c60f8c08426805e11ba764fc438248e66a48bdfd469fa761ffb32b23e5",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/design_intent-dev-2.json",
+      "version": "1",
+      "path": "grading/proposals/design_intent-dev-2.json",
+      "immutable_ref": "path:materials/grading/proposals/design_intent-dev-2.json",
+      "sha256": "01fbbe97efd300452059d63a3d3864c56025d3964807d4a0ba9271ad6bd57f36",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/design_intent-dev-3.json",
+      "version": "1",
+      "path": "grading/proposals/design_intent-dev-3.json",
+      "immutable_ref": "path:materials/grading/proposals/design_intent-dev-3.json",
+      "sha256": "30ee7fbdae2c9cf0f53bfd95d9bc72ae1c606ab7658e2bfc3b41f90a5dfc8395",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/stack_rationale-dev-1.json",
+      "version": "1",
+      "path": "grading/proposals/stack_rationale-dev-1.json",
+      "immutable_ref": "path:materials/grading/proposals/stack_rationale-dev-1.json",
+      "sha256": "8a5495619ff7fd70433c0c2bb0890cdab31a426623408ee962a18bf6ee5eb731",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/stack_rationale-dev-2.json",
+      "version": "1",
+      "path": "grading/proposals/stack_rationale-dev-2.json",
+      "immutable_ref": "path:materials/grading/proposals/stack_rationale-dev-2.json",
+      "sha256": "59227a2c18ef78baed4e742ac5dcc74465fbce2eb57f43fdf4ff78e94baac4e4",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
+      "item_id": "grading/proposals/stack_rationale-dev-3.json",
+      "version": "1",
+      "path": "grading/proposals/stack_rationale-dev-3.json",
+      "immutable_ref": "path:materials/grading/proposals/stack_rationale-dev-3.json",
+      "sha256": "6acae190bd03e547accf2f95b6bbe6ccbed4d471f3200b1234b2438551115cd4",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "ledger/teacher-ledger.json",
@@ -2607,6 +2772,17 @@
       "x_visibility": "public"
     },
     {
+      "item_id": "staff/rubric-internal-v2.json",
+      "version": "3",
+      "path": "staff/rubric-internal-v2.json",
+      "immutable_ref": "path:materials/staff/rubric-internal-v2.json",
+      "sha256": "1c2490396f56bafd20aad95c4386305a210681efc864cbaf63929745e753d42e",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
+    },
+    {
       "item_id": "staff/rubric-internal.json",
       "version": "2",
       "path": "staff/rubric-internal.json",
@@ -2629,6 +2805,17 @@
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
+    },
+    {
+      "item_id": "tools/build_proposals.py",
+      "version": "1",
+      "path": "tools/build_proposals.py",
+      "immutable_ref": "path:materials/tools/build_proposals.py",
+      "sha256": "9c51cbc960d7501e5aa6036bb32dee7f748ebb6e7812a49ade2c4271d6b1f34a",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.22-3"
     },
     {
       "item_id": "tools/build_v2.py",
