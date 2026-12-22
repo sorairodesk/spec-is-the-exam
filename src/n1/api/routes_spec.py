@@ -23,7 +23,7 @@ from n1.generation import (
 from n1.specgate import GATE_LABEL, parse, run_gate
 from n1.specgate import assets as gate_assets
 from n1.specgate import decisions as m1
-from n1.specgate import service
+from n1.specgate import m3, service
 
 router = Router()
 
@@ -62,9 +62,11 @@ _append_without_transition = service.append_without_transition
 
 
 def _provider(req: Request) -> GenerationProvider:
+    """ctx.generation_provider があればそれを使う。なければ再生データの置き場所を
+    ctx.replay_dir → 環境変数 N1_REPLAY_DIR → 既定の順に決めて作る（データがなければ生成は 503）。"""
     provider = getattr(req.ctx, "generation_provider", None)
     if provider is None:
-        provider = default_provider()
+        provider = default_provider(getattr(req.ctx, "replay_dir", None))
         req.ctx.generation_provider = provider
     return provider
 
@@ -319,3 +321,44 @@ def get_spec(req: Request) -> Response:
         spec = service.latest_spec(conn, att.attempt_id)
         return Response.json({"attempt_id": att.attempt_id, "spec": spec,
                               "spec_sha": canonical.sha256(spec) if spec is not None else None})
+
+
+# ---------------------------------------------------------------- M3 行列と traceability.md（凍結した版から）
+
+def _ledger(req: Request) -> dict | None:
+    return getattr(req.ctx, "ledger", None)
+
+
+@router.get("/attempts/{attempt_id}/matrix")
+def get_matrix(req: Request) -> Response:
+    """凍結した版（?phase=P1|P2、省くと最新）の M3 行列。読める人だけ。学生コードは AST で読むだけ。
+
+    根拠（evidence）の file は同じ commit の中のパスで、/matrix/source で同じ版の本文を開ける。
+    """
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        snap, m = m3.snapshot_matrix(conn, req.ctx.evidence, att.attempt_id, phase=req.query_one("phase"),
+                                     ledger=_ledger(req))
+        return Response.json({"attempt_id": att.attempt_id, "snapshot": snap.to_dict(), **m.to_dict()})
+
+
+@router.get("/attempts/{attempt_id}/matrix/source")
+def get_matrix_source(req: Request) -> Response:
+    """根拠の表示用：同じ凍結版の spec.json・code/…・tests/… の本文。"""
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        path = req.query_one("path")
+        snap, text = m3.snapshot_source(conn, req.ctx.evidence, att.attempt_id, path or "",
+                                        phase=req.query_one("phase"))
+        return Response.json({"attempt_id": att.attempt_id, "snapshot": snap.to_dict(), "path": path, "text": text})
+
+
+@router.get("/attempts/{attempt_id}/traceability.md")
+def get_traceability(req: Request) -> Response:
+    """traceability.md を凍結した版と判断ログから再生成して返す（保存しない。同じ入力で同じバイト列）。"""
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        snap, text = m3.traceability(conn, req.ctx.evidence, att.attempt_id, phase=req.query_one("phase"),
+                                     ledger=_ledger(req))
+    return Response(200, text.encode("utf-8"), "text/markdown; charset=utf-8",
+                    [("X-Snapshot-Commit", snap.git_commit)])

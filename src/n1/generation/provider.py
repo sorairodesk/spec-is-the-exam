@@ -14,6 +14,7 @@ GenerationUnavailable（生成失敗は採点しない。設計 §3.2）。
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -24,6 +25,21 @@ from n1.core import canonical
 REPLAY_SCHEMA = "n1.replay/v1"
 # 本番の再生データの置き場所の案（L0 の管理下）。まだ L0 の資産にはない。
 DEFAULT_REPLAY_DIR = Path(__file__).resolve().parents[3] / "materials" / "generation" / "replay"
+# 置き場所を差し替える環境変数（L0 の判断で場所が変わっても、コードを変えずに読み替える）。
+REPLAY_DIR_ENV = "N1_REPLAY_DIR"
+
+
+def resolve_replay_dir(replay_dir: Path | str | None = None) -> Path:
+    """再生データの置き場所。引数 → 環境変数 N1_REPLAY_DIR → DEFAULT_REPLAY_DIR の順に決める。
+
+    空文字の環境変数は設定なしとみなす。場所にデータがなくても誤りにしない（generate が 503 を返す）。
+    """
+    if replay_dir is not None:
+        return Path(replay_dir)
+    configured = os.environ.get(REPLAY_DIR_ENV, "").strip()
+    if configured:
+        return Path(configured)
+    return DEFAULT_REPLAY_DIR
 
 
 class GenerationUnavailable(N1Error):
@@ -91,7 +107,7 @@ class ReplayProvider:
     name = "replay"
 
     def __init__(self, replay_dir: Path | str | None = None):
-        self.replay_dir = Path(replay_dir) if replay_dir is not None else DEFAULT_REPLAY_DIR
+        self.replay_dir = resolve_replay_dir(replay_dir)
         self._by_sha: dict = {}
         self._default: dict | None = None
         if self.replay_dir.is_dir():
@@ -136,7 +152,7 @@ class ReplayProvider:
 
 
 def default_provider(replay_dir: Path | str | None = None) -> ReplayProvider:
-    """既定の提供者（保存済み生成物の再生）。置き場所の既定は DEFAULT_REPLAY_DIR。
+    """既定の提供者（保存済み生成物の再生）。置き場所は resolve_replay_dir で決める。
 
     置き場所に再生データがなければ、generate は GenerationUnavailable（503）を返す。
     """
