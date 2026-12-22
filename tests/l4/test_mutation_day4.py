@@ -209,6 +209,7 @@ class Day4WorkerTest(unittest.TestCase):
         _, p2 = self.make_attempt(ev, "a1", base_files(approved_template(TARGET)))
         run = self.runner_for("a1", p2)
         matched, total, mismatches, run_ids = 0, 0, [], set()
+        executed = set()  # 実行を頼んだ（コードの木, 台本のケースの組）
         for tid in TEMPLATE_IDS:
             t = approved_template(tid)
             files = base_files(t)
@@ -219,9 +220,15 @@ class Day4WorkerTest(unittest.TestCase):
                 "steps": run(code_files=files, case_scripts=scripts, limits_id=LID),
                 "x_mutant_steps": run(code_files=mutant_files, case_scripts=scripts, limits_id=LID),
             }
+            script_ids = tuple(sorted(s["case_id"] for s in scripts))
             for key, res in results.items():
                 run_ids.add(res.run_id)
+                code = files if key == "steps" else mutant_files
+                executed.add((tuple(sorted((n, hashlib.sha256(b).hexdigest()) for n, b in code.items())),
+                              script_ids))
                 by_id = {c.case_id: c for c in res.cases}
+                # Run は台本に書いたケースだけを動かす（変異集合の全件は動かさない）
+                self.assertEqual(tuple(sorted(by_id)), script_ids)
                 for script in scripts:
                     cid = script["case_id"]
                     doc = expected_doc(cid)  # 事前に固定した期待値のファイルそのもの
@@ -238,8 +245,11 @@ class Day4WorkerTest(unittest.TestCase):
         print("\n変異ケースと事前期待値の照合（隔離 worker）: %d/%d 一致、Run %d 件、image=%s、limits=%s、不一致=%s" % (
             matched, total, len(run_ids), IMAGE_ID[:19], LID, json.dumps(mismatches, ensure_ascii=False)))
         self.assertEqual((matched, total), (36, 36))
-        # 原版は c1・c2・c6 の 3 つ、変異版は 6 つ（同じコードの Run は 1 つにまとまる）
-        self.assertEqual(len(run_ids), 9)
+        # Run は（コードの木, 台本のケースの組）ごとに 1 つできる。同じ組を頼めば同じ Run にまとまり、
+        # 組が違えば別の Run になる。テンプレートごとに台本の組が違うので、原版を共有するテンプレート
+        # （SH-* と C2-A2 はどれも c2）でも原版の Run は別になる。
+        self.assertEqual(len(run_ids), len(executed))
+        self.assertEqual(len({ids for _, ids in executed}), len(TEMPLATE_IDS))
 
     # ------------------------------------------------------------ 参照代替と P3-3
 
