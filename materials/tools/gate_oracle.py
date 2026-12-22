@@ -35,13 +35,49 @@ def text_slots(spec):
         yield "acceptance_criteria[%s].text" % a["id"], a["text"]
 
 
+def _nfkc_lf(text):
+    return unicodedata.normalize("NFKC", text).replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _segments(text):
+    """NFKC を区間ごとにかけても全文にかけた結果と同じになる区間 [s, e) に分ける。
+
+    区切ってよいのは、次の文字が結合文字でなく（combining == 0）、その文字を前の区間に
+    つないでも正規化の結果が「前の区間の結果 + その文字の結果」と変わらない位置だけ。
+    結合濁点（U+3099）のような後続の結合文字や、合成し合う starter の並びは同じ区間に入る。
+    CR LF も1つの区間にする（LF 1文字に直すため）。
+    """
+    segs, start = [], 0
+    for i in range(1, len(text)):
+        ch = text[i]
+        if text[i - 1] == "\r" and ch == "\n":
+            continue
+        if unicodedata.combining(ch) != 0:
+            continue
+        if _nfkc_lf(text[start:i + 1]) != _nfkc_lf(text[start:i]) + _nfkc_lf(ch):
+            continue
+        segs.append((start, i))
+        start = i
+    if text:
+        segs.append((start, len(text)))
+    return segs
+
+
 def normalize_with_map(text):
-    chars, index = [], []
-    for i, ch in enumerate(text):
-        for n in unicodedata.normalize("NFKC", ch).replace("\r\n", "\n").replace("\r", "\n"):
+    """文字列全体を NFKC・LF に正規化し、正規化後の各文字に元の区間 [s, e) を対応させる。
+
+    戻り値は (正規化後の文字列, 開始位置の表, 終了位置の表)。正規化後の位置 p..q-1 の一致は、
+    元の文字列の starts[p]..ends[q-1] に戻す。
+    """
+    chars, starts, ends = [], [], []
+    for s, e in _segments(text):
+        for n in _nfkc_lf(text[s:e]):
             chars.append(n)
-            index.append(i)
-    return "".join(chars), index
+            starts.append(s)
+            ends.append(e)
+    norm = "".join(chars)
+    assert norm == _nfkc_lf(text), "区間ごとの正規化が全文の正規化と一致しない"
+    return norm, starts, ends
 
 
 def _is_word(ch):
@@ -50,7 +86,7 @@ def _is_word(ch):
 
 def scan_terms(text, entries):
     """辞書語を最長一致・重複なしで探し、元の文字列の位置で返す。"""
-    norm, index = normalize_with_map(text)
+    norm, starts, ends = normalize_with_map(text)
     folded = norm.casefold()
     if len(folded) != len(norm):
         folded = norm  # 長さが変わる文字は教材の fixture に無い
@@ -85,7 +121,7 @@ def scan_terms(text, entries):
         used.update(range(p, q))
         taken.append((p, q, e))
     taken.sort()
-    return [(index[p], index[q - 1] + 1, e) for p, q, e in taken]
+    return [(starts[p], ends[q - 1], e) for p, q, e in taken]
 
 
 def _sentences(text):

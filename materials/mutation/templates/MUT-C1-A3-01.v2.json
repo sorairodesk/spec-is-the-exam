@@ -1,0 +1,289 @@
+{
+  "template_schema": "n1.mutation-template/v1",
+  "answer_key_version": "K-2026.12.22-2",
+  "visibility": "staff",
+  "template_id": "MUT-C1-A3-01",
+  "ac_id": "A3",
+  "card": "C1",
+  "target_op": "return_book",
+  "ast_transform": {
+    "kind": "boundary",
+    "from": "if overdue > 0:",
+    "to": "if overdue > 1:"
+  },
+  "position_match": {
+    "location": "FeePolicy.fee_yen",
+    "anchor": "if overdue > 0:",
+    "must_match_exactly_once": true,
+    "checked_references": [
+      "reference/c1/library_submission.py"
+    ]
+  },
+  "pair_unit": {
+    "unit": "pair",
+    "mutations_per_template": 1,
+    "scripts": [
+      "yes",
+      "no",
+      "witness"
+    ],
+    "fallback_unit": "pair",
+    "fallback_reasons": [
+      "p2_contract_fail",
+      "ast_unmatched",
+      "witness_fail"
+    ],
+    "rule": "YES と NO は同じ変異の対で、1組として採用か参照問題への切替を決める。片方だけ学生版にしない。"
+  },
+  "scripts": {
+    "yes": {
+      "case_id": "MUT-C1-A3-01-YES",
+      "script": "cases/mutation/MUT-C1-A3-01-YES.case.json",
+      "expected": "expected/cases/mutation/MUT-C1-A3-01-YES.expected.json"
+    },
+    "no": {
+      "case_id": "MUT-C1-A3-01-NO",
+      "script": "cases/mutation/MUT-C1-A3-01-NO.case.json",
+      "expected": "expected/cases/mutation/MUT-C1-A3-01-NO.expected.json"
+    },
+    "witness": {
+      "case_id": "MUT-C1-A3-01-WITNESS",
+      "script": "cases/mutation/MUT-C1-A3-01-WITNESS.case.json",
+      "expected": "expected/cases/mutation/MUT-C1-A3-01-WITNESS.expected.json"
+    }
+  },
+  "expectations": {
+    "yes": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-16",
+            "fee_yen": 100
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-16",
+            "fee_yen": 0
+          }
+        }
+      ]
+    },
+    "no": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-15",
+            "fee_yen": 0
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-15",
+            "fee_yen": 0
+          }
+        }
+      ]
+    },
+    "witness": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-03",
+            "due_on": "2026-12-17"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-18",
+            "fee_yen": 100
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-03",
+            "due_on": "2026-12-17"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-18",
+            "fee_yen": 0
+          }
+        }
+      ]
+    }
+  },
+  "q2": {
+    "projection": {
+      "kind": "field",
+      "step": 2,
+      "field": "fee_yen"
+    },
+    "yes_key": [
+      0
+    ],
+    "no_key": [
+      0
+    ],
+    "prompt": "変異版の出力は何か（両問とも同じ文面）"
+  },
+  "q3": {
+    "condition_id": "COND-C1-A3-01",
+    "pool_ref": "mutation/q3-pool.v2.json",
+    "accepted": {
+      "yes": [
+        "O5"
+      ],
+      "no": [
+        "O5"
+      ]
+    }
+  },
+  "q4_scale": {
+    "levels": [
+      0,
+      {
+        "num": 1,
+        "den": 2
+      },
+      1
+    ],
+    "parts": {
+      "yes": [
+        "mechanism",
+        "effect"
+      ],
+      "no": [
+        "invariance",
+        "contrast"
+      ]
+    },
+    "keys": {
+      "yes": {
+        "mechanism": "有料になる条件が超過日数>0から>1に変わった。",
+        "effect": "1日だけ遅れた返却（12/15期限、12/16返却）が無料になり、元の100円が0円になる。"
+      },
+      "no": {
+        "invariance": "期限当日の返却は超過日数が0で、>0 でも >1 でも有料の分岐に入らない。",
+        "contrast": "12/16に返却すると元は100円、変異は0円で差が出る。"
+      }
+    },
+    "scorer": "professor"
+  },
+  "priority": 1,
+  "reference_pair": {
+    "base_card": "C1",
+    "base_reference": "reference/c1/library_submission.py",
+    "base_sha256": "2960bd5478d69def3043bef36cab0c545e5b534be828ac50d8edc61e86303218",
+    "find": "if overdue > 0:",
+    "replace": "if overdue > 1:",
+    "mutant_sha256": "095e97aa8696327be5434339e362501ed116511a4629c09cb17bd9cfb691c77a",
+    "same_ac_pair": true
+  },
+  "x_supersedes": {
+    "path": "mutation/templates/MUT-C1-A3-01.json",
+    "sha256": "6b7f18c9927a551578f6c8e2a232b4ef5eaf7a10fc8803e9a1954f14bec0d224",
+    "x_hash_basis": "file_bytes"
+  },
+  "x_changes": [
+    "浮動小数点数を有理数 {num,den} に直した（q4_scale.levels）",
+    "q3.pool_ref を q3-pool.v2.json に"
+  ]
+}

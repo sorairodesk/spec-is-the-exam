@@ -1,8 +1,13 @@
-"""L0 教材資産の生成器。`python3 materials/tools/build_assets.py` で materials/ の生成物をすべて作り直す。
+"""L0 教材資産の生成器（鍵の版 K-2026.12.22-1）。
 
 生成物: reference/{c2,c1,c6}、cases/、expected/cases/、mutation/templates/、
 fixtures/quiz/、expected/g2/（57件）、expected/g4/g4.json。
 参照実装は読み書きするだけで import / exec しない。
+
+書き込みは write_frozen を通す。既にあるファイルと同じ内容なら何もせず、違えば
+FrozenAssetError で止まる。したがってこのスクリプトを今走らせると、固定済みの
+K-2026.12.22-1 の資産が1バイトも変わらずに再現できることの検査になる。
+訂正は build_v2.py が新しい版のファイル（*.v2.json など）として足す。
 """
 
 from __future__ import annotations
@@ -31,13 +36,35 @@ def path(*p):
     return os.path.join(MAT, *p)
 
 
-def write_json(rel, obj):
+class FrozenAssetError(RuntimeError):
+    """既にある資産ファイルへ、異なる内容を書こうとした。"""
+
+
+def write_frozen(rel, data: bytes):
+    """資産を書く。同じ内容なら何もしない。既にあって内容が違えば拒否する。
+
+    固定した版（K-2026.12.22-1 など）は上書きしない（docs/plan/layers.md、設計 §3.1）。
+    直すときは新しい版のファイル（*.v2.json など）を足す。
+    """
     full = path(*rel.split("/"))
+    if os.path.exists(full):
+        with open(full, "rb") as f:
+            old = f.read()
+        if old == data:
+            return rel
+        raise FrozenAssetError("%s は既にあり、内容が違う。固定した版は上書きしない。新しい版のファイルを足すこと。" % rel)
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    with open(full, "wb") as f:
+        f.write(data)
     return rel
+
+
+def json_bytes(obj):
+    return (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def write_json(rel, obj):
+    return write_frozen(rel, json_bytes(obj))
 
 
 def read_text(rel):
@@ -46,10 +73,7 @@ def read_text(rel):
 
 
 def write_text(rel, text):
-    full = path(*rel.split("/"))
-    os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    return write_frozen(rel, text.encode("utf-8"))
 
 
 def read_json(rel):

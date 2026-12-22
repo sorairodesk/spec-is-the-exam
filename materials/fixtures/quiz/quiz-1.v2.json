@@ -1,0 +1,61 @@
+{
+  "fixture_schema": "n1.quiz-fixture/v1",
+  "visibility": "staff",
+  "quiz_id": "quiz-1",
+  "card": "C2",
+  "ac_id": "A2",
+  "template_id": "MUT-C2-A2-01",
+  "template_ref": "mutation/templates/MUT-C2-A2-01.v2.json",
+  "answer_key_version": "K-2026.12.22-2",
+  "order": [
+    "YES",
+    "NO"
+  ],
+  "problems": [
+    {
+      "slot": 1,
+      "kind": "YES",
+      "case_id": "MUT-C2-A2-01-YES",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          "2026-12-15"
+        ],
+        "q3": "O1",
+        "q4": "標準日数の定数が21から14に変わったので、12/01に貸すと期限が12/15になる。",
+        "q4_points": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "slot": 2,
+      "kind": "NO",
+      "case_id": "MUT-C2-A2-01-NO",
+      "mock_answer": {
+        "q1": "NO",
+        "q2": [
+          "2026-12-08"
+        ],
+        "q3": "O2",
+        "q4": "期間を7日と明示した本は標準日数を使わない。標準期間の本なら差が出る。",
+        "q4_points": [
+          1,
+          {
+            "num": 1,
+            "den": 2
+          }
+        ]
+      }
+    }
+  ],
+  "x_supersedes": {
+    "path": "fixtures/quiz/quiz-1.json",
+    "sha256": "8c15ed04c811b2d49f9fd31eaf0d35280c7a56905ece51b33bc5f19e1cd53a3e",
+    "x_hash_basis": "file_bytes"
+  },
+  "x_changes": [
+    "浮動小数点数を有理数 {num,den} に直した"
+  ]
+}

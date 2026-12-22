@@ -23,8 +23,8 @@ Opus 最終レビューの P2-1（YES/NO ペアの構成とフォールバック
 | `scripts` | YES・NO・witness の台本と期待値ファイルの場所 |
 | `expectations` | 3本それぞれの元版・変異版の期待値（例外型と状態を含む）を埋め込む |
 | `q2` | 変異版の出力を正規化する射影、YES と NO の正解 |
-| `q3` | 条件 ID と、YES・NO それぞれの許容する選択肢（`q3-pool.json` の O1〜O8） |
-| `q4_scale` | 0 / 0.5 / 1 の2部（YES は機構と効果、NO は不変の理由と対照入力） |
+| `q3` | 条件 ID と、YES・NO それぞれの許容する選択肢（v2 は `q3-pool.v2.json` の O1〜O9、v1 は `q3-pool.json` の O1〜O8） |
+| `q4_scale` | 0、1/2、1 の2部（YES は機構と効果、NO は不変の理由と対照入力）。v2 は 1/2 を `{"num":1,"den":2}` で書く |
 | `priority` | 小さいほど先に使う |
 | `reference_pair` | 参照実装の基底、置換前後、変異版の SHA-256 |
 
@@ -42,3 +42,12 @@ Opus 最終レビューの P2-1（YES/NO ペアの構成とフォールバック
 | `MUT-SH-A7-01` | A7 | `boundary` | `on < borrowed_on` → `on <= borrowed_on`（予備） |
 
 このうち先頭5本が G4 の5行に対応する（`expected/g4/g4.json`）。
+
+## 鍵の版
+
+現行は K-2026.12.22-2 の `templates/<ID>.v2.json` と `q3-pool.v2.json` である。K-2026.12.22-1 の `templates/<ID>.json` と `q3-pool.json` は固定の記録として残し、内容を変えない。v2 で変えたのは次の2点だけで、台本・期待値・Q2 の鍵・変異の中身は v1 と同じである。
+
+- `q4_scale.levels` の 0.5 を有理数 `{"num":1,"den":2}` に直した（正準 JSON は浮動小数点数を禁じる）。
+- MUT-SH-A5-01 の NO 問題の Q3 の許容を O7・O8 から O7・O9 に直した。NO の入力は貸出中が1件だけで、並べ替えの向きを変えても一覧は変わらない。不変の根拠は「件数が1件以下なら並びは一つに決まる」（O9）であり、利用者による絞り込み（O8）は関係しない。
+
+変更の一覧と理由は `materials/CHANGELOG.md` にある。
