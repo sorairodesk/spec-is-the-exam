@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import json
 import os
 import re
@@ -226,8 +227,14 @@ def _serve_conn(conn: socket.socket, slots: threading.Semaphore, run) -> None:
 
 
 def serve(path: str, *, max_parallel: int = MAX_PARALLEL, run=None, ready: threading.Event | None = None,
-          stop: threading.Event | None = None) -> None:
-    """path に Unix ソケットを作って待ち受ける。ソケットは所有者だけが使える（0600）。"""
+          stop: threading.Event | None = None, data_dir: str | None = None) -> None:
+    """path に Unix ソケットを作って待ち受ける。ソケットは所有者だけが使える（0600）。
+
+    監督記録の置き場所は実行器の側で決める（web からは受け取らない）。data_dir（--data）を渡すと
+    その下の runs/ に置く。環境変数 N1_DATA_DIR があればそちらが優先（supervisor.resolve_data_dir）。
+    """
+    if run is None and data_dir is not None:
+        run = functools.partial(supervisor.run_cases, data_dir=data_dir)
     if os.path.lexists(path):
         os.unlink(path)
     slots = threading.Semaphore(max_parallel)
@@ -254,9 +261,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="契約 Run の実行器（Unix ソケットで web から受ける）")
     ap.add_argument("--socket", required=True)
     ap.add_argument("--max-parallel", type=int, default=MAX_PARALLEL)
+    ap.add_argument("--data", default=None,
+                    help="監督記録を置くデータディレクトリ（runs/ を作る）。環境変数 N1_DATA_DIR があればそちらが優先")
     a = ap.parse_args(argv)
     print("n1 runner: listening on %s" % a.socket, file=sys.stderr, flush=True)
-    serve(a.socket, max_parallel=a.max_parallel)
+    serve(a.socket, max_parallel=a.max_parallel, data_dir=a.data)
     return 0
 
 
