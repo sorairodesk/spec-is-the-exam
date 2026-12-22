@@ -411,8 +411,9 @@ class IsolationTest(unittest.TestCase):
 
     # ------------------------------------------------------------ P1-10 予期しない非ゼロ終了
     def test_p1_10_unexpected_exit_is_infra(self):
+        # main.py が受け取らない名前（ハイフン）で終了 2 にする。サブフォルダは §9.8 で受け取るようになった
         res = run("p110", "", [script("K-x", "fine")],
-                  code_files={"bad/name.py": b"x = 1\n", "library_submission.py": b"def fine(**k):\n    return 1\n"})
+                  code_files={"bad-name/x.py": b"x = 1\n", "library_submission.py": b"def fine(**k):\n    return 1\n"})
         rec = record(res)
         self.assertEqual(res.status, "infra_error")
         self.assertEqual(rec["cause"], "infra")
