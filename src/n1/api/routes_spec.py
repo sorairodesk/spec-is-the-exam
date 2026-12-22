@@ -23,7 +23,7 @@ from n1.generation import (
 from n1.specgate import GATE_LABEL, parse, run_gate
 from n1.specgate import assets as gate_assets
 from n1.specgate import decisions as m1
-from n1.specgate import m3, service
+from n1.specgate import m3, service, slides
 
 router = Router()
 
@@ -312,6 +312,36 @@ def freeze_p1(req: Request) -> Response:
 def _runner_mode(req: Request) -> str | None:
     """契約実行の方式（Config.runner_mode）。設定がなければ None（L2 の configure の既定に従う）。"""
     return getattr(getattr(req.ctx, "config", None), "runner_mode", None)
+
+
+# ---------------------------------------------------------------- 発表用スライドの PDF（interfaces §9.9）
+
+@router.post("/attempts/{attempt_id}/slides")
+def upload_slides(req: Request) -> Response:
+    """PDF（multipart の欄 slides）を証拠の Git に置く。本人だけ。P1 の凍結のあとから P2 の凍結の前まで。"""
+    with open_db(req) as conn:
+        user, att = _load_attempt_for_owner(req, conn)
+        request_id, revision = mutation_headers(req)
+        files = [p for p in req.multipart() if p.name == "slides" and p.filename is not None]
+        if len(files) != 1:
+            raise InvalidRequest("multipart の欄 slides にファイルを1つ付ける")
+        result, replayed = slides.upload_slides(
+            conn, att.attempt_id, files[0].data, actor_id=user.user_id, request_id=request_id,
+            expected_revision=revision, store=req.ctx.evidence,
+        )
+        return _json_response(result, replayed=replayed, status=200)
+
+
+@router.get("/attempts/{attempt_id}/slides")
+def get_slides(req: Request) -> Response:
+    """提出済みの PDF を返す（本人と教授）。中身は変換せず、attachment で返す。"""
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        _, data = slides.read_slides(conn, att.attempt_id, store=req.ctx.evidence)
+    return Response(200, data, "application/pdf", [
+        ("Content-Disposition", 'attachment; filename="slides.pdf"'),
+        ("X-Content-Type-Options", "nosniff"),
+    ])
 
 
 # ---------------------------------------------------------------- 作業中の仕様の一時保存
