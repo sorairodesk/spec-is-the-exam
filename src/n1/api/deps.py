@@ -15,6 +15,7 @@ import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Callable
 
 from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterials
 from n1.api.router import Request
@@ -22,6 +23,9 @@ from n1.contracts import RUNNER_MODES, InvalidRequest, Unauthenticated
 from n1.core import db
 from n1.core.evidence import EvidenceStore
 from n1.runner import service as runner_service
+
+if TYPE_CHECKING:
+    from n1.api.auth_google import GoogleConfig
 
 COOKIE_NAME = "n1_session"
 SESSION_TTL_SECONDS = 12 * 3600
@@ -45,6 +49,11 @@ class Config:
     # 契約 Run の実行方式（interfaces §9.6）。テストで Podman を要らないよう、ここの既定は fake。
     # 本番の起動（serve.py）の既定は podman。
     runner_mode: str = "fake"
+    # Google ログイン（n1.api.auth_google）。None なら無効で、デモログインだけが動く。
+    # 環境変数からの読み込みは serve.py が load_google_config() で行う（テストが環境に左右されないように）。
+    google: "GoogleConfig | None" = None
+    # トークン交換の関数 (GoogleConfig, code) -> 応答の dict。None なら本物の Google へ通信する。テストで差し替える。
+    google_exchange: "Callable[[GoogleConfig, str], dict] | None" = None
 
     def __post_init__(self) -> None:
         if self.runner_mode not in RUNNER_MODES:
@@ -64,6 +73,7 @@ class User:
 class AppContext:
     def __init__(self, config: Config):
         self.config = config
+        self.google = config.google
         config.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db_path = config.data_dir / "n1.sqlite3"
         self.evidence = EvidenceStore(config.data_dir / "evidence.git")

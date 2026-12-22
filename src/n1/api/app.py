@@ -14,6 +14,7 @@ import logging
 from typing import Any, Callable
 
 from n1.api import deps
+from n1.api.auth_google import router as google_router
 from n1.api.demo import DemoMaterials
 from n1.api.deps import AppContext, Config, ROUTERS, mutation_headers, open_db, require_user
 from n1.api.errors import error_response
@@ -97,8 +98,8 @@ def _create_demo_course(conn, demo: DemoMaterials) -> str:
 
     def register() -> tuple[str, str]:
         conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES (?,?,?)", (course_id, "合成デモコース", 1))
-        professor = _new_user(conn, "professor", "デモ教授")
-        student = _new_user(conn, "student", "デモ学生")
+        professor = _new_user(conn, "professor", "Demo Professor")
+        student = _new_user(conn, "student", "Demo Student")
         conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'professor')", (course_id, professor))
         conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'student')", (course_id, student))
         manifest.register(
@@ -342,7 +343,8 @@ def load_routers(names: list[str]) -> list[Router]:
 class App:
     def __init__(self, config: Config):
         self.ctx = AppContext(config)
-        self.routers = [core, *load_routers(config.routers)]
+        # Google ログインの経路は ROUTERS（層ごとの公開済みの一覧）に足さず、土台が直接持つ。設定がなければ 404。
+        self.routers = [core, google_router, *load_routers(config.routers)]
 
     def handle(self, req: Request) -> Response:
         allowed: set[str] = set()

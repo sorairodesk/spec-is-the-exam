@@ -27,6 +27,7 @@ EN: dict[str, str] = {
     "common_login_professor_heading": "Professor entrance",
     "common_login_student": "Log in as a student",
     "common_login_professor": "Log in as a professor",
+    "common_login_google": "Sign in with Google",
     # ---------------------------------------------------------------- error
     "error_title_401": "Login required",
     "error_title_403": "You do not have permission for this action",
