@@ -21,6 +21,15 @@ contract_run が必ず "runner": "fake" を入れる。画面はこれを見て�
     # 4) アプリ全体の既定を fake にする（Config.runner_mode="fake" の起動時に呼ぶ）
     service.configure("fake")
 
+    # 5) 変異の Run（L4）。code_files が必須。run_cases と同じ呼び方の adapter もある
+    rec = service.contract_run(conn, attempt_id=a, snapshot_id=p2, purpose="mutation", runner="fake",
+                               code_files={"library_submission.py": mutant_bytes})
+    run = service.mutation_runner(conn, attempt_id=a, snapshot_id=p2, runner=FakeRunner())
+
+    # 6) 点の材料（L5）
+    service.run_score(rec)                  # RunScore（採点対象・合格・前提の件数）
+    service.contract_scores(conn, a)        # {"p1_contract": {"passed", "denominator"}, "f2p": ..., ...}
+
 runner.calls に呼び出しごとの (run_id, ケース ID の一覧, コードのファイル名の一覧) を残す。
 判定 "pass"・"fail" は outcome=completed、"invalid" は outcome=missing として記録する。
 """
