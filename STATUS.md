@@ -9,7 +9,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 ## ゲート
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
 |---|---|---|
-| Day 1 隔離PoC（強制終了・回収） | 未評価（L2 実施中） | |
+| Day 1 隔離PoC（強制終了・回収） | PASS（但し書きつき：上限超過の**原因**は推定を含む。下記ログ） | PR #2（`layer/L2-isolation`）。監督記録 `~/n1-data/runs/poc-20261222T091050-{cpu,memory,memory-cgroup}/supervisor.json` をアセンブラが直接確認。イメージ digest `sha256:8742017639728845d54fc9389d4e0a38fa127ac7ace4a761dd9a9b6aa84af522`、上限 `L-2026.12.22-1` |
 | G2/G4 期待値の実装前固定 | 未評価（L0 実施中） | |
 | G1 封印 | PASS（Day 1 の封印記録として。G1 そのものの判定は Day 5） | 台帳 commit `c6af3b46b5db4d01b0765cafb56df7c7bf23f2d6`（PR #1）。封印 2026-12-22T09:07:47+09:00、まとめのハッシュ `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`、14ファイル、6仕様×14規則＝84判定（陽性27・陰性54・na 3）。F01–F14 すべてに陽性・陰性あり |
 | Day 2 状態ごとの受入 | 未評価 | |
@@ -23,7 +23,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | L0 教材資産 | `layer/L0-materials` | — | 実施中（materials-author） | — |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
 | L1 基盤 | `layer/L1-foundation` | — | 実施中（layer-implementer） | — |
-| L2 隔離実行 | `layer/L2-isolation` | — | 実施中（layer-implementer） | — |
+| L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
 
 ## 判断が必要なこと
 - **12:00 の承認依頼（Duet）**：`docs/plan/layers.md`（層・排他パス・Day ごとの割当）と `docs/plan/interfaces.md`（正規 JSON、仕様文書 `n1.spec/v1`、契約ケースの台本と期待値の分離 `n1.case/v1`、Run 結果 `n1.run/v1`、マニフェスト、DB スキーマ、内部 API、HTTP）。重なりと依存の確認をお願いしたい。
@@ -38,4 +38,10 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 - 09:0x L0（materials-author）と G1（holdout-sealer）を先に起動し、続けて L1（基盤の土台）と L2（隔離 PoC）を起動。L1・L2 には G2/G4 の期待値に依存しない作業だけを渡し、`materials/` を読まないよう指示した。L0 は最初の Bash がヘッドレスの許可で拒否されたため、1コマンドずつ・許可済みコマンドだけで再開させた。
 - 09:0x **interfaces v1.1**：L1 が「`uv`・`pip` がこのPCにない」と報告。venv の pip はヘッドレスの許可外で拒否された（回り道はしない）。外部依存（FastAPI など）をやめ、標準ライブラリ（wsgiref・string.Template・hmac・unittest）だけで作るよう §8 を改訂した。6日の工程では依存なしの方が配備と再現が単純なので、このまま進める。
 - 09:07 G1 封印（上表）。担当の報告では、陽性が1件だけの規則が F01・F08・F14 の3つあり、Day 5 の適合率・再現率の分母が小さい。封印後に追加すると「封印後の後出し」になるので、追加しない。
+- 09:1x **Day 1 隔離 PoC を PASS（但し書きつき）と判定**。担当の報告を使わず、監督記録を直接読んだ。
+  - CPU 超過（`while True: pass`、`--cpus=1`、`--ulimit cpu=2:3`）：終了 137、壁時計 3370 ms、`--rm` で回収済み。原因 `cpu`、上限、開始・終了時刻（UTC と JST）、イメージ digest が記録されている。
+  - メモリ超過（96 MiB 上限で 8 MiB ずつ確保）：終了 137、223 ms、回収済み。項目は CPU と同じくそろっている。
+  - 但し書き：rootless podman 4.9.3 では `OOMKilled` が常に false で、原因は「137＋監督は kill していない＋壁時計」からの推定（記録の `note` に推定と明記）。container 内の `memory.events` で `oom_kill=1` になることは別試験で確認済み。
+  - Day 2 の L2 の受け入れ条件に次を加える。ハーネスが Run の終わりに `memory.events` と子の CPU 時間（rusage）を構造化チャネルへ出し、監督記録の原因を推定から実測に替える。
+  - 範囲外の書き込み：`tests/__init__.py`（空）だけ。L1 の範囲とみなし、L1 と同じ空ファイルなので統合時の衝突はない。
 - 09:10 G1 担当が holdout の文面を含む生成スクリプトを `/tmp/g1gen/` に残していた。実装担当が読める場所なので、アセンブラが中身を開かずに `~/sealed/n1-g1-gen/`（台帳のハッシュ対象外、`go-rwx`）へ移した。実装担当の誰かがそれ以前に `/tmp/g1gen/` を読んだ形跡は、Day 5 の検収でサブエージェントの記録から確かめる。
