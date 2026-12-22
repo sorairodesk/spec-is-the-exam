@@ -74,7 +74,8 @@ class SubmissionFormTest(UiTest):
             self.assertIn(f'name="test_body_{i}"', page)
         self.assertIn(f'value="{views.DEFAULT_TEST_FILE}"', page)
         self.assertIn(views.SUBMISSION_CODE_FILE, page)
-        self.assertIn("64 KiB", page)
+        self.assertIn(f"1 ファイル {views.MAX_SUBMISSION_FILE_BYTES // 1024} KiB", page)
+        self.assertIn(f"合計 {views.MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB", page)
 
     def test_code_and_tests_are_passed_to_l3(self):
         r = self.post(test_name_2="test_more.py", test_body_2="def test_more():\r\n    assert 1\r\n")

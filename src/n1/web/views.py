@@ -415,20 +415,41 @@ def _artifact_block(artifact: Any, heading: str) -> str:
     )
 
 
-# 提出するコードとテスト（P1 の凍結）。上限は UI で先に検め、L3 の _text_files（件数・型）にも通す。
-# フォームは application/x-www-form-urlencoded で送るので、本文の上限（Config.max_body_bytes、既定 1 MiB）を
-# 符号化で超えないよう、1 ファイルと合計の上限を小さめにしている。
+# 提出するコードとテスト（P1・P2 の凍結）。提出の方法は、貼り付け、フォルダか ZIP のアップロード、
+# GitHub の 3 つで、同時に使えるのは 1 つ（interfaces §9.8）。
+# 貼り付けの上限は UI で先に検め、L3 の _text_files（件数・型）にも通す。1 ファイルの上限は intake の
+# 1 ファイルの上限（256 KiB）にそろえる。合計は 4 欄（コード 1・テスト 3）のうち 3 欄分の 768 KiB にする。
+# アップロードがつながっていないとフォームは application/x-www-form-urlencoded で送り、非 ASCII の文字は
+# 1 バイトが 3 文字（%XX）に膨らむ。最悪でも 4 欄 × 256 KiB × 3 = 3 MiB で、本文の上限（L1 の
+# Config.max_body_bytes、既定 12 MiB）に収まる。
+# アップロードと GitHub の上限と検査は L3 の intake が持つ（UI は理由をそのまま見せる）。
 SUBMISSION_CODE_FILE = "library_submission.py"
 DEFAULT_TEST_FILE = "test_library_submission.py"
 SUBMISSION_TEST_SLOTS = 3
-MAX_SUBMISSION_FILE_BYTES = 64 * 1024
-MAX_SUBMISSION_TOTAL_BYTES = 192 * 1024
+MAX_SUBMISSION_FILE_BYTES = 256 * 1024
+MAX_SUBMISSION_TOTAL_BYTES = 768 * 1024
 
 
-def freeze_form(att: Any, request_id: str, *, connected: bool) -> Raw:
-    """Part 1 の提出。仕様と判断ログは保存済みのものを使い、コードとテストはここで貼り付けて渡す。"""
+def freeze_form(att: Any, request_id: str, *, connected: bool, upload_connected: bool = False,
+                github_connected: bool = False) -> Raw:
+    """Part 1 の提出。仕様と判断ログは保存済みのものを使い、コードとテストはここで渡す。"""
     if not connected:
         return not_connected("Part 1 提出（凍結、L3）")
+    return submission_form(
+        att, request_id, action=f"/ui/attempts/{att.attempt_id}/freeze",
+        intro="保存済みの仕様・判断ログと、ここで出したコード・テストの版を確定します。戻せません。",
+        button="Part 1 を提出して凍結する",
+        upload_connected=upload_connected, github_connected=github_connected,
+    )
+
+
+def submission_form(att: Any, request_id: str, *, action: str, intro: str, button: str,
+                    upload_connected: bool, github_connected: bool) -> Raw:
+    """P1・P2 共通の提出フォーム。貼り付け、フォルダか ZIP、GitHub のうち 1 つを使う（§9.8）。
+
+    アップロードがつながっていれば multipart/form-data で送る。つながっていなければ urlencoded のままにし、
+    アップロードの欄は「未接続」と出す（L1 の multipart がないと本文を読めないため）。
+    """
     kib = MAX_SUBMISSION_FILE_BYTES // 1024
     tests = []
     for i in range(1, SUBMISSION_TEST_SLOTS + 1):
@@ -439,19 +460,86 @@ def freeze_form(att: Any, request_id: str, *, connected: bool) -> Raw:
             f'<textarea name="test_body_{i}" rows="{8 if i == 1 else 3}" class="mono" '
             f'aria-label="テストファイル {i} の本文"></textarea></p>'
         )
-    return Raw(
-        f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/freeze">'
-        f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
-        '<p class="hint">保存済みの仕様・判断ログと、下に貼り付けたコード・テストの版を確定します。戻せません。</p>'
+    paste = (
+        '<fieldset><legend>方法 1：貼り付け（1 ファイルのコード）</legend>'
         f'<p class="hint">コードは <span class="mono">{SUBMISSION_CODE_FILE}</span> として、テストは '
         f'<span class="mono">test_</span> で始まる <span class="mono">.py</span> の名前で固定します。'
-        f'1 ファイル {kib} KiB、合計 {MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB まで。'
-        'コードとテストをどちらも空のまま提出すると、保存済みの生成物のコードとテストで固定します。</p>'
+        f'1 ファイル {kib} KiB、合計 {MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB まで。</p>'
         f'<p><label>コード（<span class="mono">{SUBMISSION_CODE_FILE}</span>）<br>'
         '<textarea name="code" rows="12" class="mono"></textarea></label></p>'
-        + "".join(tests) +
-        '<button type="submit">Part 1 を提出して凍結する</button></form>'
+        + "".join(tests) + '</fieldset>'
     )
+    if upload_connected:
+        upload = (
+            '<fieldset><legend>方法 2：フォルダか ZIP のアップロード</legend>'
+            f'<p class="hint">最上位に <span class="mono">{SUBMISSION_CODE_FILE}</span> が要ります。'
+            '<span class="mono">tests</span> フォルダの下と <span class="mono">test_*.py</span>・'
+            '<span class="mono">*_test.py</span> をテスト、ほかの <span class="mono">.py</span> をコードとして固定します。'
+            '<span class="mono">.py</span> 以外と隠しフォルダは取り込みません。フォルダと ZIP は、どちらか一方だけを選んでください。</p>'
+            '<p><label>フォルダ <input type="file" name="folder" multiple webkitdirectory></label></p>'
+            '<p><label>ZIP <input type="file" name="zip" accept=".zip,application/zip"></label></p>'
+            '</fieldset>'
+        )
+    else:
+        upload = ('<fieldset><legend>方法 2：フォルダか ZIP のアップロード</legend>'
+                  f'{not_connected("アップロードの取り込み（L1・L3）")}</fieldset>')
+    if github_connected:
+        github = (
+            '<fieldset><legend>方法 3：GitHub の公開リポジトリ</legend>'
+            '<p class="hint">公開リポジトリだけを受け付けます。取得した時点のコミットの版で固定し、'
+            'そのあとに push しても提出した版は変わりません。トークンやパスワードは入力しないでください。</p>'
+            '<p><label>リポジトリの URL <input type="url" name="github_url" size="48" maxlength="200" '
+            'placeholder="https://github.com/owner/repo"></label></p>'
+            '<p><label>ブランチ・タグ・コミット <input type="text" name="github_ref" size="40" maxlength="200" '
+            'placeholder="main"></label></p>'
+            '</fieldset>'
+        )
+    else:
+        github = ('<fieldset><legend>方法 3：GitHub の公開リポジトリ</legend>'
+                  f'{not_connected("GitHub からの取り込み（L3）")}</fieldset>')
+    enctype = ' enctype="multipart/form-data"' if upload_connected else ""
+    return Raw(
+        f'<form method="post" action="{e(action)}"{enctype}>'
+        f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+        f'<p class="hint">{e(intro)}</p>'
+        '<p class="hint"><strong>同時に使える提出方法は 1 つだけです。</strong>'
+        'どの方法も使わずに提出すると、保存済みの生成物のコードとテストで固定します。</p>'
+        + paste + upload + github +
+        f'<button type="submit">{e(button)}</button></form>'
+    )
+
+
+def intake_result(heading_phase: str, submission: Any) -> Raw:
+    """取り込みの結果（§9.8）。コードとテストのファイルの一覧、skipped、取り込み元（GitHub の SHA など）。
+
+    ファイルの本文は出さず、パスだけを出す。
+    """
+    code = sorted(get(submission, "code_files") or {})
+    tests = sorted(get(submission, "test_files") or {})
+    skipped = list(get(submission, "skipped") or [])
+    source = get(submission, "source") or {}
+    kind = get(source, "kind")
+    rows = [f'<tr><th>取り込み元</th><td>{e(SOURCE_KINDS.get(kind, kind or "—"))}</td></tr>']
+    if kind == "github":
+        rows.append(f'<tr><th>リポジトリ</th><td class="mono">{e(get(source, "repo"))}</td></tr>')
+        rows.append(f'<tr><th>指定した ref</th><td class="mono">{e(get(source, "ref"))}</td></tr>')
+        rows.append(f'<tr><th>コミット SHA</th><td class="mono">{e(get(source, "commit_sha"))}</td></tr>')
+        rows.append(f'<tr><th>ZIP の SHA-256</th><td class="mono">{e(get(source, "zip_sha256"))}</td></tr>')
+    elif kind == "zip":
+        rows.append(f'<tr><th>ZIP の SHA-256</th><td class="mono">{e(get(source, "sha256"))}</td></tr>')
+
+    def listing(paths: list[str]) -> str:
+        if not paths:
+            return "—"
+        return "<ul>" + "".join(f'<li class="mono">{e(p)}</li>' for p in paths) + "</ul>"
+
+    rows.append(f'<tr><th>コード（{len(code)} 件）</th><td>{listing(code)}</td></tr>')
+    rows.append(f'<tr><th>テスト（{len(tests)} 件）</th><td>{listing(tests)}</td></tr>')
+    rows.append(f'<tr><th>取り込まなかったもの（{len(skipped)} 件）</th><td>{listing([str(p) for p in skipped])}</td></tr>')
+    return Raw(f'<p>{e(heading_phase)} は、次のファイルで凍結しました。</p><table>' + "".join(rows) + '</table>')
+
+
+SOURCE_KINDS = {"folder": "フォルダのアップロード", "zip": "ZIP のアップロード", "github": "GitHub"}
 
 
 # 学生に見せてよいカードの項目。L4 の card_for_attempt（STUDENT_CARD_FIELDS）と同じ。
@@ -543,12 +631,16 @@ def post_button(action: str, request_id: str, revision: Any, label: str, hint: s
     )
 
 
-def freeze_p2_form(att: Any, request_id: str, *, connected: bool) -> Raw:
+def freeze_p2_form(att: Any, request_id: str, *, connected: bool, upload_connected: bool = False,
+                   github_connected: bool = False) -> Raw:
     if not connected:
         return not_connected("Part 2 提出（凍結、L3）")
-    return post_button(f"/ui/attempts/{att.attempt_id}/freeze_p2", request_id, att.revision,
-                       "改訂を提出して Part 2 を凍結する",
-                       "保存済みの改訂（仕様・コード・テスト）の版を確定し、変異の問題へ進みます。戻せません。")
+    return submission_form(
+        att, request_id, action=f"/ui/attempts/{att.attempt_id}/freeze_p2",
+        intro="保存済みの改訂した仕様と、ここで出したコード・テストの版を確定し、変異の問題へ進みます。戻せません。",
+        button="改訂を提出して Part 2 を凍結する",
+        upload_connected=upload_connected, github_connected=github_connected,
+    )
 
 
 # ---------------------------------------------------------------- 実行の記録（Run）
