@@ -52,8 +52,9 @@ PURPOSES = RUN_PURPOSES
 CODE_ROLES = ("original", "mutant")
 CONTRACT_ITEM = "public/library_contract.py"
 INDEX_ITEM = "cases/index.json"
-# worker が受け取れるファイル名（runner/harness/main.py の FILE_RE と同じ）
-_CODE_FILE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
+# worker が受け取れるパス（runner/harness/main.py の FILE_RE と同じ）。/ 区切りの相対パスで、
+# フォルダもファイルも import できる名前。フォルダは 8 段まで（interfaces §9.8）
+_CODE_FILE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]{0,63}/){0,8}[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _HEX64 = re.compile(r"^(sha256:)?([0-9a-f]{64})$")
 
@@ -427,7 +428,11 @@ def _git(store: EvidenceStore, *args: str, data: bytes | None = None) -> bytes:
 
 
 def read_code_tree(store: EvidenceStore, tree_sha: str) -> tuple[dict[str, bytes], list[str]]:
-    """code の tree の最上位の .py を読む。worker が受け取れない名前は渡さず、名前を返す。"""
+    """code の tree の .py を、サブフォルダのものも相対パスのまま読む（interfaces §9.8）。
+
+    worker が受け取れないパス（import できない名前、.py 以外）と、最上位の library_contract.py
+    （公式の契約で置き換えるもの）は渡さず、skipped に返す。
+    """
     if not isinstance(tree_sha, str) or not _HEX40.match(tree_sha):
         raise InvalidRequest("snapshot の code_sha が tree の SHA ではない")
     if _git(store, "cat-file", "-t", tree_sha).strip() != b"tree":
@@ -440,7 +445,7 @@ def read_code_tree(store: EvidenceStore, tree_sha: str) -> tuple[dict[str, bytes
         meta, raw = rec.split(b"\t", 1)
         _mode, kind, oid = meta.split()
         path = raw.decode("utf-8", "surrogateescape")
-        if kind != b"blob" or "/" in path or not _CODE_FILE.match(path) or path == supervisor.CONTRACT_NAME:
+        if kind != b"blob" or not _CODE_FILE.match(path) or path == supervisor.CONTRACT_NAME:
             skipped.append(path)
             continue
         files[path] = _git(store, "cat-file", "blob", oid.decode("ascii"))

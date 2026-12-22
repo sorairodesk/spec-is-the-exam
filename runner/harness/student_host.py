@@ -6,7 +6,7 @@ container の PID 1）が 1 手順ずつ「呼び出し名と符号化した引�
 状態などの束縛はこのプロセスの中に番号（handle）で置き、親は番号だけを持つ。
 
 argv : <要求パイプの fd> <応答パイプの fd>
-要求 : 1 行 1 JSON。{"t": トークン, "op": "load", "files": {名前: base64}} の後に
+要求 : 1 行 1 JSON。{"t": トークン, "op": "load", "files": {/ 区切りの相対パス: base64}} の後に
        {"t": トークン, "op": "call", "fn": 名前, "args": {名前: 符号化した値}, "bind": 番号か null}、
        最後に {"t": トークン, "op": "end"}
 応答 : 1 行 1 JSON。必ず要求と同じ "t" を付ける。
@@ -14,7 +14,8 @@ argv : <要求パイプの fd> <応答パイプの fd>
        {"t", "kind": "state"|"return"|"raise", "value", "exception"} / {"t", "fatal": "memory"}
 
 提出コードはファイルに置かず、受け取ったバイト列からメモリ上で import する。学生コードが
-提出ファイルを書き換えて後続のケースに影響させる経路をなくすため（P0-3）。
+提出ファイルを書き換えて後続のケースに影響させる経路をなくすため（P0-3）。サブフォルダの .py は
+パッケージ（__init__.py のあるフォルダ）か名前空間パッケージ（ないフォルダ）として import できる。
 """
 import base64
 import dataclasses
@@ -29,24 +30,87 @@ CONTRACT = "library_contract"
 SUBMISSION = "library_submission"
 
 
+ROOT = "<submission>"
+
+
+def module_table(files):
+    """提出のパス（/ 区切りの相対パス）→ バイト列 から、import できる名前の表を作る（interfaces §9.8）。
+
+    返り値は 完全名 → (種類, パス)。種類は次の 3 つ。
+      "module"    : a/b.py を a.b として
+      "package"   : a/__init__.py を a として（通常のパッケージ）
+      "namespace" : __init__.py のないフォルダ a を a として（名前空間パッケージ。中身のコードはない）
+    同じ名前に複数が当たるときは、通常の Python のディレクトリの探索と同じく
+    package、module、namespace の順に優先する。
+    契約と採点の入口（library_contract・library_submission）は最上位の .py だけを使い、
+    同じ名前のフォルダの下のファイルは import させない（公式の契約を差し替えられないように）。
+    """
+    rank = {"package": 0, "module": 1, "namespace": 2}
+    table = {}
+
+    def put(name, kind, path):
+        old = table.get(name)
+        if old is None or rank[kind] < rank[old[0]]:
+            table[name] = (kind, path)
+
+    for path in files:
+        parts = path[:-3].split("/")
+        if len(parts) > 1 and parts[0] in (CONTRACT, SUBMISSION):
+            continue
+        for i in range(1, len(parts)):
+            put(".".join(parts[:i]), "namespace", "/".join(parts[:i]))
+        if parts[-1] == "__init__" and len(parts) > 1:
+            put(".".join(parts[:-1]), "package", path)
+        else:
+            put(".".join(parts), "module", path)
+    return table
+
+
 class _MemoryFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """受け取ったソースだけを最上位モジュールとして提供する。"""
+    """受け取ったソースだけを、モジュール・パッケージ・名前空間パッケージとして提供する。
+
+    sources は 提出のパス → バイト列。ファイルには置かず、メモリから compile して exec する。
+    """
 
     def __init__(self, sources):
         self.sources = sources
+        self.table = module_table(sources)
 
     def find_spec(self, fullname, path=None, target=None):
-        if path is None and fullname in self.sources:
-            return importlib.util.spec_from_loader(fullname, self, origin="<submission>/%s.py" % fullname)
-        return None
+        entry = self.table.get(fullname)
+        if entry is None:
+            return None
+        kind, rel = entry
+        if kind == "namespace" and self._found_elsewhere(fullname, path, target):
+            # 通常の Python と同じく、名前空間パッケージはほかに見つかる通常のモジュールに負ける
+            return None
+        if kind == "module":
+            return importlib.util.spec_from_loader(fullname, self, origin="%s/%s" % (ROOT, rel))
+        spec = importlib.util.spec_from_loader(fullname, self, origin="%s/%s" % (ROOT, rel), is_package=True)
+        folder = rel[:-len("/__init__.py")] if kind == "package" else rel
+        spec.submodule_search_locations = ["%s/%s" % (ROOT, folder)]
+        if kind == "namespace":
+            spec.origin = None
+        return spec
+
+    def _found_elsewhere(self, fullname, path, target):
+        for finder in sys.meta_path:
+            if finder is self or not hasattr(finder, "find_spec"):
+                continue
+            spec = finder.find_spec(fullname, path, target)
+            if spec is not None and spec.loader is not None:
+                return True
+        return False
 
     def create_module(self, spec):
         return None
 
     def exec_module(self, module):
-        name = module.__name__
-        module.__file__ = "<submission>/%s.py" % name
-        code = compile(self.sources[name], module.__file__, "exec", dont_inherit=True)
+        kind, rel = self.table[module.__name__]
+        if kind == "namespace":
+            return
+        module.__file__ = "%s/%s" % (ROOT, rel)
+        code = compile(self.sources[rel], module.__file__, "exec", dont_inherit=True)
         exec(code, module.__dict__)
 
 
@@ -193,11 +257,11 @@ def main():
     first = readline()
     if first is None or first.get("op") != "load":
         os._exit(3)
-    sources = {name[:-3]: base64.b64decode(b64) for name, b64 in first["files"].items()}
+    sources = {path: base64.b64decode(b64) for path, b64 in first["files"].items()}
     sys.meta_path.insert(0, _MemoryFinder(sources))
     contract_exc = {}
     try:
-        if CONTRACT in sources:
+        if CONTRACT + ".py" in sources:
             lc = importlib.import_module(CONTRACT)
             contract_exc = _contract_exceptions(lc)
             _CONTRACT_TYPES.update(_contract_types(lc))

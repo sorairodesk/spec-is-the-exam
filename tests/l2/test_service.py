@@ -50,6 +50,51 @@ def submission(version):
     return {"library_submission.py": (REF / version / "library_submission.py").read_bytes()}
 
 
+def _cut(src, start, end):
+    """src の start の行から end の行の手前までを切り出す（どちらも行の先頭の文字列）。"""
+    i = src.index("\n" + start) + 1
+    j = src.index("\n" + end, i) + 1
+    return src[i:j], src[:i] + src[j:]
+
+
+def split_reference(version):
+    """参照実装を、サブフォルダとパッケージに分けた提出に組み替える（§9.8 の実行の試験用）。
+
+    文字列として切り貼りするだけで、ホストでは import も exec もしない。分け方は次のとおり。
+      domain/model.py          BookCopy・Borrower・Loan（__init__.py のない名前空間パッケージ）
+      pkg/__init__.py          from .policies import ...（通常のパッケージ。相対 import）
+      pkg/policies.py          LoanPolicy・FeePolicy
+      pkg/sub/__init__.py      空
+      pkg/sub/register.py      LoanRegister（from domain.model import Loan）
+      helpers.py               _check_id・_check_date・_check_period（最上位のモジュール）
+      library_submission.py    残り。import helpers、from pkg.sub.register import ... などで組み立てる
+    """
+    src = (REF / version / "library_submission.py").read_text(encoding="utf-8")
+    head_end = src.index("\n)\n", src.index("from library_contract import")) + 3
+    head = src[src.index("from __future__"):head_end]
+    model, src = _cut(src, "@dataclass(frozen=True)\nclass BookCopy", "class LoanPolicy")
+    policies, src = _cut(src, "class LoanPolicy", "class LoanRegister")
+    register, src = _cut(src, "class LoanRegister", "class LibraryService")
+    checks, src = _cut(src, "def _check_id", "def init_library")
+    imports = ("import helpers\n"
+               "from domain.model import BookCopy, Borrower, Loan\n"
+               "from pkg import FeePolicy, LoanPolicy\n"
+               "from pkg.sub.register import LoanRegister\n"
+               "from helpers import _check_date, _check_id, _check_period\n")
+    main = src[:head_end] + "\n" + imports + src[head_end:]
+    assert "class LoanRegister" not in main and "def _check_id" not in main and "class BookCopy" not in main
+    assert "import helpers\n" in main
+    return {
+        "library_submission.py": main.encode(),
+        "helpers.py": (head + "\n\n" + checks).encode(),
+        "domain/model.py": (head + "\n\n" + model).encode(),
+        "pkg/__init__.py": b"from .policies import FeePolicy, LoanPolicy\n",
+        "pkg/policies.py": (head + "\nfrom domain.model import BookCopy\n\n\n" + policies).encode(),
+        "pkg/sub/__init__.py": b"",
+        "pkg/sub/register.py": (head + "\nfrom domain.model import Loan\n\n\n" + register).encode(),
+    }
+
+
 class ServiceTestBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -243,14 +288,47 @@ class FakeServiceTest(ServiceTestBase):
         self.assertEqual(rec.status, "ok")
 
     def test_code_tree_skips_files_worker_cannot_take(self):
+        """サブフォルダの .py は相対パスのまま渡し、import できない名前と .py 以外は渡さない（§9.8）。"""
         files = dict(submission("p1"))
         files["library_contract.py"] = b"# forged\n"
         files["pkg/helper.py"] = b"x = 1\n"
+        files["pkg/__init__.py"] = b""
+        files["ns/deep/mod.py"] = b"y = 2\n"
         files["notes.txt"] = b"hi\n"
+        files["pkg/data.json"] = b"{}\n"
+        files["bad-name/x.py"] = b"z = 3\n"
+        files["1pkg/x.py"] = b"z = 4\n"
         tree = self.store.put_tree(files)
         code, skipped = service.read_code_tree(self.store, tree)
-        self.assertEqual(sorted(code), ["library_submission.py"])
-        self.assertEqual(sorted(skipped), ["library_contract.py", "notes.txt", "pkg/helper.py"])
+        self.assertEqual(sorted(code), ["library_submission.py", "ns/deep/mod.py", "pkg/__init__.py",
+                                        "pkg/helper.py"])
+        self.assertEqual(code["ns/deep/mod.py"], b"y = 2\n")
+        self.assertEqual(sorted(skipped), ["1pkg/x.py", "bad-name/x.py", "library_contract.py", "notes.txt",
+                                           "pkg/data.json"])
+
+    def test_code_tree_path_rule_matches_worker(self):
+        """read_code_tree が渡すパスの規則は、worker のハーネス（main.py の FILE_RE）と同じ。"""
+        src = (REPO / "runner" / "harness" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("FILE_RE = re.compile(r\"%s\")" % service._CODE_FILE.pattern, src)
+        ok = ["a.py", "_x.py", "pkg/__init__.py", "a/b/c/d/e/f/g/h/i.py"]
+        bad = ["/a.py", "../a.py", "a/../b.py", "a//b.py", "a/b", "a-b.py", "a/.b.py", "a/b/c/d/e/f/g/h/i/j.py",
+               "a\\b.py", "a.b.py"]
+        for p in ok:
+            self.assertRegex(p, service._CODE_FILE)
+        for p in bad:
+            self.assertIsNone(service._CODE_FILE.match(p), p)
+
+    def test_fake_runner_gets_subfolder_files(self):
+        ev = self.make_exam()
+        a = self.make_attempt(ev)
+        files = dict(split_reference("p1"))
+        s = self.make_snapshot(a, "P1", files)
+        runner = FakeRunner()
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner=runner,
+                                   store=self.store)
+        self.assertEqual(rec.status, "ok")
+        self.assertEqual(rec.result["code_files"], sorted(files))
+        self.assertEqual(runner.calls[0][2], sorted(files))
 
     def test_runs_rows_are_append_only(self):
         a, s = self.setup_p1()
@@ -586,6 +664,27 @@ class PodmanServiceTest(ServiceTestBase):
         again = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
                                      store=self.store)
         self.assertEqual(again.run_id, rec.run_id)
+
+    def test_p1_contract_on_reference_split_into_packages(self):
+        """サブフォルダ・パッケージ・名前空間パッケージに分けた参照実装でも、P1 契約は 22/22・8/8（§9.8）。"""
+        ev = self.make_exam()
+        a = self.make_attempt(ev)
+        files = split_reference("p1")
+        s = self.make_snapshot(a, "P1", files)
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
+                                   store=self.store)
+        self.assertEqual(rec.status, "ok", rec.infra_reason)
+        self.assertEqual(rec.image_digest, IMAGE_ID)
+        self.assertEqual(rec.result["code_files"], sorted(files))
+        sc = service.run_score(rec)
+        bad = {c.case_id: (c.verdict, c.observation.get("diff"), c.observation.get("steps"))
+               for c in rec.cases if c.verdict != "pass"}
+        print("\nSERVICE p1_contract on p1 split into packages (podman): scored %d/%d, precondition %d/%d, "
+              "files=%s, mismatches=%s" % (sc.scored_pass, sc.scored_total, sc.precondition_pass,
+                                           sc.precondition_total, sorted(files), json.dumps(bad, ensure_ascii=False)))
+        self.assertEqual((sc.scored_pass, sc.scored_total, sc.precondition_pass, sc.precondition_total),
+                         (22, 22, 8, 8))
+        self.assertEqual(len(rec.cases), 30)
 
     def test_mutation_runner_with_build_quiz_pair(self):
         """参照実装を学生の P2 として、L4 の build_quiz_pair を mutation_runner で動かす。"""

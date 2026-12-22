@@ -45,7 +45,9 @@ IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 KWARG = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 REF_RE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z][A-Za-z0-9_]*))?$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-FILE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
+# 提出のパス。/ 区切りの相対パスで、フォルダもファイルも import できる名前（フォルダは 8 段まで）。
+# 絶対パス・".."・空の要素はこの形に合わないので通らない（src/n1/runner/service.py の _CODE_FILE と同じ）
+FILE_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]{0,63}/){0,8}[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
 EXC_RE = re.compile(r"^(OtherException:)?[A-Za-z_][A-Za-z0-9_]{0,127}$")
 TYPED_ARGS = {"copies": "CopySpec", "initial_loans": "LoanRecord"}
 
