@@ -18,7 +18,6 @@ from n1.generation import (
     GenerationProvider,
     check_allowed_in,
     default_provider,
-    phase_for_state,
     require_part2_open,
 )
 from n1.specgate import GATE_LABEL, parse, run_gate
@@ -29,7 +28,7 @@ from n1.specgate import service
 router = Router()
 
 OP_DECISION = "spec.decision"
-OP_GENERATE = "spec.generate"
+OP_GENERATE = service.OP_GENERATE
 REPLAY_LABEL = "Replayed artifact (saved output, not generated now)"
 
 
@@ -247,35 +246,19 @@ def generate(req: Request) -> Response:
         check_allowed_in(conn, att, user.user_id)  # 本文を読む前に 403／409（REVISING は予測の確定も）
         request_id, revision = mutation_headers(req)
         body = _body_object(req)
-        spec_json = body.get("spec")
-        spec = parse(spec_json)
-        body_sha = _sha(body)
-        provider = _provider(req)
-
-        def check(current: Attempt) -> None:
-            check_allowed_in(conn, current, user.user_id)
-
-        def build(current: Attempt):
-            phase = phase_for_state(current.state)
-            artifact = provider.generate(spec_json, attempt_id=current.attempt_id, phase=phase, request_id=request_id)
-            artifact_id = new_id("gen_")
-            effect = (
-                "INSERT INTO generation_artifacts(artifact_id, attempt_id, snapshot_id, provider, artifact_sha,"
-                " is_replay, request_id) VALUES (?,?,?,?,?,?,?)",
-                (artifact_id, current.attempt_id, None, artifact.provider, artifact.artifact_sha,
-                 1 if artifact.is_replay else 0, request_id),
-            )
-            response = {
-                "artifact_id": artifact_id, "attempt_id": current.attempt_id, "phase": phase,
-                "spec_sha": spec.spec_sha, **artifact.to_dict(),
-                "label": REPLAY_LABEL if artifact.is_replay else "Generated",
-            }
-            return [effect], response
-
-        response, replayed = _append_without_transition(
-            conn, att.attempt_id, user_id=user.user_id, request_id=request_id, revision=revision,
-            body_sha=body_sha, operation=OP_GENERATE, check=check, build=build,
+        if body.get("spec") is None:
+            raise InvalidRequest("spec が要る")
+        artifact = service.generate(
+            conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, spec_json=body["spec"],
+            expected_revision=revision, provider=_provider(req),
         )
+        meta = artifact.meta
+        response = {
+            "artifact_id": meta["artifact_id"], "attempt_id": meta["attempt_id"], "phase": meta["phase"],
+            "spec_sha": meta["spec_sha"], **artifact.to_dict(),
+            "label": REPLAY_LABEL if artifact.is_replay else "Generated",
+        }
+        replayed = meta["replayed"]
         return _json_response(response, replayed=replayed, status=200 if replayed else 201)
 
 
