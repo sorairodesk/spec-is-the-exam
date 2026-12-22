@@ -1,0 +1,205 @@
+"""画面の共通の部品（L6）。ページの枠は layout.py。色と文字の変数は static/tokens.css、部品の CSS は static/app.css。
+
+値はすべて escape を通す。組み立て済みの断片だけを Raw にする。文言は strings.py の t() で引く。
+U1 の担当は、ここに部品を足すだけにする（既存の部品の書き換えはアセンブラに報告する）。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterable, Sequence
+
+from n1.api.render import Raw, escape as e, join_raw
+from n1.web.format import STATE_ORDER
+from n1.web.services import NOT_CONNECTED
+from n1.web.strings import t
+
+STUDENT_STAGES = 8  # 学生の画面の段階の数（ui.md §4）
+
+
+# ---------------------------------------------------------------- フォームの小物
+
+def hidden(name: str, value: Any) -> str:
+    return f'<input type="hidden" name="{e(name)}" value="{e(value)}">'
+
+
+def not_connected(what: str) -> Raw:
+    return Raw(f'<p class="not-connected">{e(what)}: {e(NOT_CONNECTED)}</p>')
+
+
+def hint(text: str) -> str:
+    return f'<p class="hint">{e(text)}</p>'
+
+
+# ---------------------------------------------------------------- ボタン
+
+def button(label: str, *, formaction: str | None = None, disabled: bool = False, kind: str = "submit") -> str:
+    """通常のボタン（塗りの面、角丸 6px、縁は透明）。"""
+    action = f' formaction="{e(formaction)}"' if formaction else ""
+    return f'<button type="{e(kind)}" class="btn"{action}{" disabled" if disabled else ""}>{e(label)}</button>'
+
+
+def advance_button(label: str, *, formaction: str | None = None, disabled: bool = False) -> str:
+    """進むボタン。画面の中で次へ進む操作だけに使う。押せないときは薄くなる。"""
+    action = f' formaction="{e(formaction)}"' if formaction else ""
+    return f'<button type="submit" class="btn btn-advance"{action}{" disabled" if disabled else ""}>{e(label)}</button>'
+
+
+def link_button(label: str, href: str) -> str:
+    return f'<a class="btn" href="{e(href)}">{e(label)}</a>'
+
+
+# ---------------------------------------------------------------- 入力欄
+
+def field_label(label: str, for_id: str, extra: str = "") -> str:
+    return f'<label class="field" for="{e(for_id)}">{e(label)}{extra}</label>'
+
+
+def text_input(name: str, *, value: str = "", size: int | None = None, maxlength: int | None = None,
+               kind: str = "text", placeholder: str = "", aria_label: str = "") -> str:
+    attrs = f' size="{size}"' if size else ""
+    attrs += f' maxlength="{maxlength}"' if maxlength else ""
+    attrs += f' placeholder="{e(placeholder)}"' if placeholder else ""
+    attrs += f' aria-label="{e(aria_label)}"' if aria_label else ""
+    return f'<input class="input" type="{e(kind)}" name="{e(name)}" value="{e(value)}"{attrs}>'
+
+
+def textarea(name: str, *, value: str = "", rows: int = 3, field_id: str = "", mono: bool = False,
+             maxlength: int | None = None, aria_label: str = "") -> str:
+    attrs = f' id="{e(field_id)}"' if field_id else ""
+    attrs += f' maxlength="{maxlength}"' if maxlength else ""
+    attrs += f' aria-label="{e(aria_label)}"' if aria_label else ""
+    cls = "input mono" if mono else "input"
+    return f'<textarea class="{cls}" name="{e(name)}" rows="{rows}"{attrs}>{e(value)}</textarea>'
+
+
+def select(name: str, levels: Iterable[tuple[str, str]], *, blank: str | None = None) -> str:
+    opts = [f'<option value="">{e(blank)}</option>'] if blank is not None else []
+    opts += [f'<option value="{e(v)}">{e(label)}</option>' for v, label in levels]
+    return f'<select class="input" name="{e(name)}">' + "".join(opts) + "</select>"
+
+
+def choice(label: str, *, name: str, value: str, input_type: str = "radio", checked: bool = False,
+           extra: str = "") -> str:
+    """選択肢。選んだものはアクセントの縁、太字、先頭に ✓（CSS の :has(input:checked) で出す）。"""
+    return (f'<label class="choice"><input type="{e(input_type)}" name="{e(name)}" value="{e(value)}"'
+            f'{" checked" if checked else ""}><span class="choice-label">{e(label)}</span>{extra}</label>')
+
+
+def choice_static(label: str, *, selected: bool) -> str:
+    """入力ではなく、選択の結果を見せるだけの選択肢。"""
+    return (f'<span class="choice{" is-selected" if selected else ""}"><span class="choice-label">{e(label)}</span></span>')
+
+
+# ---------------------------------------------------------------- カードと見出し
+
+def panel(heading: str, body: Any) -> str:
+    """見出しつきのカード（角丸 8px）。"""
+    return f'<section class="panel card"><h2>{e(heading)}</h2>{body}</section>'
+
+
+def card(body: Any, *, cls: str = "") -> str:
+    extra = f" {e(cls)}" if cls else ""
+    return f'<section class="card{extra}">{body}</section>'
+
+
+def card_rows(rows: Sequence[Any]) -> str:
+    """カードの中の行。行の間は細い線で区切る。"""
+    return '<div class="rows">' + "".join(f'<div class="row">{r}</div>' for r in rows) + "</div>"
+
+
+def kv_table(rows: Iterable[tuple[str, Any]]) -> Raw:
+    """見出しと値の 2 列の表。値は呼び出し側で escape 済み（Raw か e() を通した文字列）にする。"""
+    return Raw("<table>" + "".join(f"<tr><th>{e(k)}</th><td>{v}</td></tr>" for k, v in rows) + "</table>")
+
+
+def post_button(action: str, request_id: str, revision: Any, label: str, hint_text: str = "") -> Raw:
+    """状態を変えるだけのボタン（本文なし）。要求 ID と revision を隠し欄で持つ。"""
+    return Raw(
+        f'<form method="post" action="{e(action)}">{hidden("request_id", request_id)}{hidden("revision", revision)}'
+        + (hint(hint_text) if hint_text else "")
+        + f'{advance_button(label)}</form>'
+    )
+
+
+# ---------------------------------------------------------------- 状態の表示
+
+STATUS_CLASSES = {"ok": "status-pass", "warn": "status-flag", "bad": "status-missing", "na": "status-na"}
+
+
+def status_badge(kind: str, label: str) -> str:
+    """色だけに頼らず、必ず文字を付ける状態の表示。kind は ok・warn・bad・na。"""
+    css = STATUS_CLASSES.get(kind, "status-na")
+    return f'<span class="badge {css}">{e(label)}</span>'
+
+
+def check_mark() -> str:
+    """表で確認が要る行に付ける小さな印。"""
+    return f'<span class="check-mark">{e(t("common_check"))}</span>'
+
+
+def state_steps(state: str) -> Raw:
+    """Attempt の状態を 9 個の札で示す（教授と学生の詳細で使う）。"""
+    index = STATE_ORDER.index(state) if state in STATE_ORDER else -1
+    items = []
+    for i, name in enumerate(STATE_ORDER):
+        if i == index:
+            items.append(f'<li class="current" aria-current="step">▶ {e(name)} {e(t("state_current"))}</li>')
+        elif i < index:
+            items.append(f'<li class="done">✓ {e(name)}</li>')
+        else:
+            items.append(f'<li>{e(name)}</li>')
+    return Raw(f'<ol class="steps" aria-label="{e(t("state_steps_label"))}">' + "".join(items) + "</ol>")
+
+
+def stage_bar(current: int, total: int = STUDENT_STAGES) -> Raw:
+    """学生の画面の上に置く、段階を示す細い線。current 番目（1 始まり）まで色を付ける。"""
+    bars = []
+    for i in range(1, total + 1):
+        css = "stage done" if i < current else ("stage current" if i == current else "stage")
+        bars.append(f'<li class="{css}"></li>')
+    label = t("student_stage_label", current=current, total=total)
+    return Raw(f'<ol class="stage-bar" role="img" aria-label="{e(label)}">' + "".join(bars) + "</ol>")
+
+
+# ---------------------------------------------------------------- 表
+
+def table(headers: Sequence[str], rows: Iterable[Sequence[Any]], *, mono_cols: Sequence[int] = ()) -> Raw:
+    """ふつうの表。セルは呼び出し側で escape 済みにする。"""
+    head = "".join(f"<th>{e(h)}</th>" for h in headers)
+    body = []
+    for row in rows:
+        cells = "".join(
+            f'<td class="mono">{c}</td>' if i in mono_cols else f"<td>{c}</td>" for i, c in enumerate(row)
+        )
+        body.append(f"<tr>{cells}</tr>")
+    return Raw(f"<table><tr>{head}</tr>{''.join(body)}</table>")
+
+
+def link_table(headers: Sequence[str], rows: Iterable[tuple[str, Sequence[Any], bool]], *,
+               sort_hrefs: Sequence[str | None] | None = None) -> Raw:
+    """行全体を押せる表。rows の各要素は (行き先の URL, セル, 要確認か)。
+
+    先頭のセルのリンクを行全体に広げ（CSS）、右端に > を置く。要確認の行は左に赤い帯と Check の印。
+    sort_hrefs があれば、その見出しを並べ替えのリンクにする。
+    """
+    head_cells = []
+    for i, h in enumerate(headers):
+        href = sort_hrefs[i] if sort_hrefs and i < len(sort_hrefs) else None
+        head_cells.append(f'<th><a class="sort" href="{e(href)}">{e(h)}</a></th>' if href else f"<th>{e(h)}</th>")
+    head = "".join(head_cells) + '<th class="chev-col"></th>'
+    body = []
+    for href, cells, flagged in rows:
+        tds = []
+        for i, c in enumerate(cells):
+            if i == 0:
+                tds.append(f'<td><a class="row-anchor" href="{e(href)}">{c}</a></td>')
+            else:
+                tds.append(f"<td>{c}</td>")
+        mark = check_mark() if flagged else ""
+        css = "row-link flagged" if flagged else "row-link"
+        body.append(f'<tr class="{css}">{"".join(tds)}<td class="chev">{mark}<span aria-hidden="true">&gt;</span></td></tr>')
+    return Raw(f'<table class="link-table"><tr>{head}</tr>{"".join(body)}</table>')
+
+
+def join(parts: list[str]) -> Raw:
+    return join_raw(parts)

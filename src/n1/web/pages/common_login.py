@@ -1,0 +1,41 @@
+"""ログイン画面とエラー画面。"""
+
+from __future__ import annotations
+
+from n1.api.render import Raw, escape as e, join_raw
+from n1.web.components import advance_button, hidden
+from n1.web.strings import t
+
+
+def login_page() -> Raw:
+    return Raw(
+        '<section class="panel card">'
+        f'<p>{e(t("common_login_intro"))}</p>'
+        '<div class="side-by-side">'
+        f'<form method="post" action="/ui/login"><h2>{e(t("common_login_student_heading"))}</h2>'
+        f'{hidden("role", "student")}{advance_button(t("common_login_student"))}</form>'
+        f'<form method="post" action="/ui/login"><h2>{e(t("common_login_professor_heading"))}</h2>'
+        f'{hidden("role", "professor")}{advance_button(t("common_login_professor"))}</form>'
+        '</div></section>'
+    )
+
+
+ERROR_STATUSES = (401, 403, 404, 409, 422, 503)
+
+
+def error_title(status: int) -> str:
+    return t(f"error_title_{status}") if status in ERROR_STATUSES else t("error_title_default")
+
+
+def error_body(status: int, code: str, message: str) -> Raw:
+    parts = [
+        '<section class="panel card" role="alert">',
+        f'<p>{e(message)}</p>',
+        f'<p class="error-code">HTTP {e(status)} / {e(code)}</p>',
+    ]
+    if status == 401:
+        parts.append(f'<p><a href="/ui/login">{e(t("error_to_login"))}</a></p>')
+    elif status == 409:
+        parts.append(f'<p>{e(t("error_reload_hint"))}</p>')
+    parts.append(f'<p><a href="/ui/">{e(t("error_back_to_list"))}</a></p></section>')
+    return join_raw(parts)

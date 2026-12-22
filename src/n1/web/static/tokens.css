@@ -1,0 +1,94 @@
+/*
+ * 色・文字・寸法の変数（L6）。値は ProjectDeck の tokens.css に合わせる。
+ * 既定は明るい配色で、OS が暗い配色のときは prefers-color-scheme: dark で替える。
+ * 画面ごとの CSS に色を直接書かず、ここの変数を使う。
+ */
+
+:root {
+  --surface-page: #f3f5f9;
+  --surface-bar: #ffffff;
+  --surface-panel: #ffffff;
+  --surface-control: #e4e9f1;
+  --surface-sunken: #f7f9fc;
+  --surface-hover: #d5dce6;
+  --ink: #141b27;
+  --ink-muted: #445066;
+  --ink-subtle: #5b697f;
+  --link: #1c5fa8;
+  --line: #d5dce6;
+  --line-strong: #bcc6d4;
+  --accent: #1e6766;
+  --accent-fill: rgb(30 103 102 / 0.12);
+  --on-accent: #ffffff;
+  --info: #1c5fa8;
+  --info-fill: #eff4f9;
+  --warn: #8a5a00;
+  --warn-fill: #fbefcc;
+  --warn-line: #d9b455;
+  --ok: #1f7a42;
+  --ok-fill: #e6f2e9;
+  --danger: #a3261c;
+  --danger-fill: #fbe9e7;
+  --neutral: #5b697f;
+  --neutral-fill: #f4f5f6;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 19px;
+  --text-2xl: 24px;
+  --text-change: 72px;
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  --weight-normal: 400;
+  --weight-strong: 700;
+  --font-sans: system-ui, -apple-system, "Noto Sans CJK JP", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --border-hair: 1px;
+  --size-control: 30px;
+  --size-control-touch: 44px;
+  --width-read: 860px;
+  --width-page: 1100px;
+  --stage-height: 4px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-page: #0e1521;
+    --surface-bar: #111a28;
+    --surface-panel: #172131;
+    --surface-control: #222f41;
+    --surface-sunken: #0b121d;
+    --surface-hover: #2e4156;
+    --ink: #e2eaf6;
+    --ink-muted: #bac6da;
+    --ink-subtle: #91a5bd;
+    --link: #85c1ff;
+    --line: #2c394d;
+    --line-strong: #43546e;
+    --accent: #3fbf9f;
+    --accent-fill: rgb(63 191 159 / 0.16);
+    --on-accent: #06201a;
+    --info: #6fb2ff;
+    --info-fill: #192a3f;
+    --warn: #f8c468;
+    --warn-fill: #312717;
+    --warn-line: #8d7243;
+    --ok: #68eba0;
+    --ok-fill: #142b23;
+    --danger: #f87d73;
+    --danger-fill: #311a21;
+    --neutral: #91a5bd;
+    --neutral-fill: #1a212c;
+  }
+}

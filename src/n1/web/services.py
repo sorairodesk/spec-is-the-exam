@@ -62,7 +62,7 @@ from typing import Any, Callable
 
 from n1.contracts import N1Error
 
-NOT_CONNECTED = "未接続"
+NOT_CONNECTED = "Not connected"
 
 
 class NotConnected(N1Error):
@@ -236,7 +236,7 @@ def _callable(module, name: str):
 
 def require(func: Callable[..., Any] | None, what: str) -> Callable[..., Any]:
     if func is None:
-        raise NotConnected(f"{what}は{NOT_CONNECTED}")
+        raise NotConnected(f"{what}: {NOT_CONNECTED}")
     return func
 
 

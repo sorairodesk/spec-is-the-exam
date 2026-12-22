@@ -1,48 +1,119 @@
-/* 最小 UI。外部の CDN やフォントは使わない。色だけで意味を伝えず、必ず文字のラベルを併記する。 */
-:root {
-  --fg: #222;
-  --muted: #666;
-  --line: #d4d4d4;
-  --bg: #fafafa;
-  --panel: #fff;
-  --ok: #2e6b3a;
-  --warn: #8a6100;
-  --bad: #9b2c2c;
-  --na: #555;
-}
+/*
+ * 画面の部品の CSS（L6）。色と寸法は tokens.css の変数だけを使う。外部の CDN やフォントは使わない。
+ * 色だけで意味を伝えず、必ず文字のラベルを併記する。
+ */
+
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg); line-height: 1.6; }
-header.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-header.top .brand { font-weight: 600; color: var(--fg); text-decoration: none; }
-header.top .demo-note { color: var(--muted); font-size: 0.85em; }
-header.top .user { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-main { max-width: 1100px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 1.4em; margin: 0.4em 0 0.8em; }
-h2 { font-size: 1.15em; margin: 1.2em 0 0.4em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
-h3 { font-size: 1em; margin: 0.8em 0 0.3em; }
-section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 16px; margin: 12px 0; }
-table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
-th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
-th { background: #f0f0f0; }
-code, .mono { font-family: ui-monospace, monospace; font-size: 0.9em; word-break: break-all; }
-textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9em; }
-label.field { display: block; font-weight: 600; margin-top: 8px; }
-.hint { color: var(--muted); font-size: 0.85em; }
-.notice { border: 1px solid var(--line); background: #f4f4f4; padding: 8px 12px; border-radius: 4px; }
-.not-connected { color: var(--na); font-weight: 600; }
-.pending-notice { border: 2px solid var(--warn); padding: 6px 10px; font-weight: 600; }
-.replay { border: 2px solid var(--warn); padding: 6px 10px; display: inline-block; font-weight: 600; }
+body {
+  margin: 0; font-family: var(--font-sans); font-size: var(--text-md); line-height: var(--leading-normal);
+  color: var(--ink); background: var(--surface-page);
+}
+a { color: var(--link); }
+
+/* ---------------------------------------------------------------- 枠 */
+header.top {
+  display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: center;
+  padding: var(--space-4) var(--space-6); border-bottom: var(--border-hair) solid var(--line); background: var(--surface-bar);
+}
+header.top .brand { font-weight: var(--weight-strong); color: var(--ink); text-decoration: none; }
+header.top .demo-note { color: var(--ink-subtle); font-size: var(--text-sm); }
+header.top .user { margin-left: auto; display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+main { max-width: var(--width-page); margin: 0 auto; padding: var(--space-6); }
+h1 { font-size: var(--text-2xl); line-height: var(--leading-tight); margin: 0.4em 0 0.8em; }
+h2 { font-size: var(--text-xl); line-height: var(--leading-tight); margin: 0 0 var(--space-4); }
+h3 { font-size: var(--text-lg); margin: 0.8em 0 0.3em; }
+h4 { font-size: var(--text-md); margin: 0.6em 0 0.3em; }
+
+/* 学生の画面の上に置く、段階を示す 8 本の細い線 */
+ol.stage-bar { display: flex; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+ol.stage-bar li.stage { flex: 1; height: var(--stage-height); background: var(--line); }
+ol.stage-bar li.stage.done { background: var(--accent); opacity: 0.55; }
+ol.stage-bar li.stage.current { background: var(--accent); }
+
+/* ---------------------------------------------------------------- カード */
+.card, section.panel {
+  background: var(--surface-panel); border: var(--border-hair) solid var(--line); border-radius: var(--radius-card);
+  padding: var(--space-5) var(--space-6); margin: var(--space-5) 0;
+}
+.rows .row { padding: var(--space-4) 0; border-top: var(--border-hair) solid var(--line); }
+.rows .row:first-child { border-top: 0; }
+
+/* ---------------------------------------------------------------- ボタン */
+.btn, button {
+  font: inherit; color: var(--ink); background: var(--surface-control); border: var(--border-hair) solid transparent;
+  border-radius: var(--radius-control); padding: var(--space-3) var(--space-5); min-height: var(--size-control);
+  cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
+}
+.btn:hover, button:hover { background: var(--surface-hover); border-color: var(--line-strong); }
+.btn:disabled, button:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 進むボタン：画面の中で次へ進む操作だけに使う */
+.btn.btn-advance, button.btn-advance {
+  background: var(--accent-fill); border: var(--border-hair) solid var(--accent); font-weight: var(--weight-strong);
+}
+.btn.btn-advance:hover, button.btn-advance:hover { background: var(--accent-fill); border-color: var(--accent); filter: brightness(0.95); }
+.btn.btn-advance:disabled, button.btn-advance:disabled { opacity: 0.4; }
+@media (max-width: 800px) {
+  .btn, button { min-height: var(--size-control-touch); }
+}
+
+/* ---------------------------------------------------------------- 入力 */
+.input, input[type="text"], input[type="url"], input[type="password"], textarea, select {
+  font: inherit; color: var(--ink); background: var(--surface-sunken); border: var(--border-hair) solid var(--line);
+  border-radius: var(--radius-control); padding: var(--space-3) var(--space-4); max-width: 100%;
+}
+textarea { width: 100%; }
+textarea.mono, .input.mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+label.field { display: block; font-weight: var(--weight-strong); margin-top: var(--space-4); }
+fieldset { border: var(--border-hair) solid var(--line); border-radius: var(--radius-card); margin: var(--space-4) 0; }
+
+/* 選択肢：選んだものはアクセントの縁、太字、先頭に ✓ */
+.choice {
+  display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-5); margin: var(--space-2) 0;
+  background: var(--surface-control); border: var(--border-hair) solid transparent; border-radius: var(--radius-control); cursor: pointer;
+}
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice:hover { background: var(--surface-hover); border-color: var(--line-strong); }
+.choice:has(input:checked), .choice.is-selected { border-color: var(--accent); font-weight: var(--weight-strong); }
+.choice:has(input:checked) .choice-label::before, .choice.is-selected .choice-label::before { content: "\2713\00a0"; }
+
+/* ---------------------------------------------------------------- 表 */
+table { border-collapse: collapse; width: 100%; font-size: var(--text-md); }
+th, td { border-bottom: var(--border-hair) solid var(--line); padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; }
+th { color: var(--ink-muted); font-weight: var(--weight-strong); background: var(--surface-sunken); }
+code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); word-break: break-all; }
+pre.spec { white-space: pre-wrap; background: var(--surface-sunken); border: var(--border-hair) solid var(--line); padding: var(--space-3); font-size: var(--text-sm); max-height: 360px; overflow: auto; }
+
+/* 行全体を押せる表。要確認の行は左に赤い帯と Check の印 */
+table.link-table tr.row-link { position: relative; cursor: pointer; }
+table.link-table tr.row-link:hover td { background: var(--surface-hover); }
+table.link-table a.row-anchor { color: inherit; text-decoration: none; }
+table.link-table a.row-anchor::after { content: ""; position: absolute; inset: 0; }
+table.link-table td.chev { text-align: right; color: var(--ink-subtle); white-space: nowrap; width: 1%; }
+table.link-table tr.row-link.flagged td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+table.link-table th a.sort { color: inherit; text-decoration: none; position: relative; z-index: 1; }
+.check-mark {
+  display: inline-block; margin-right: var(--space-3); padding: 0 var(--space-3); font-size: var(--text-xs);
+  color: var(--danger); border: var(--border-hair) solid var(--danger); border-radius: var(--radius-chip);
+}
+
+/* ---------------------------------------------------------------- 状態 */
+.hint { color: var(--ink-subtle); font-size: var(--text-sm); }
+.notice { border: var(--border-hair) solid var(--line); background: var(--info-fill); padding: var(--space-4) var(--space-5); border-radius: var(--radius-card); }
+.not-connected { color: var(--neutral); font-weight: var(--weight-strong); }
+.pending-notice { border: 2px solid var(--warn); background: var(--warn-fill); padding: var(--space-3) var(--space-5); font-weight: var(--weight-strong); border-radius: var(--radius-card); }
+.replay { border: 2px solid var(--warn); padding: var(--space-3) var(--space-5); display: inline-block; font-weight: var(--weight-strong); border-radius: var(--radius-card); }
+.fake-run { color: var(--danger); }
+.badge { font-weight: var(--weight-strong); }
 .status-pass { color: var(--ok); }
 .status-flag { color: var(--warn); }
-.status-missing { color: var(--bad); }
-.status-na { color: var(--na); }
-ol.steps { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; padding: 0; margin: 0; }
-ol.steps li { border: 1px solid var(--line); padding: 2px 8px; border-radius: 3px; font-size: 0.85em; color: var(--muted); }
-ol.steps li.done { color: var(--fg); }
-ol.steps li.current { border: 2px solid var(--fg); color: var(--fg); font-weight: 700; }
-.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.status-missing { color: var(--danger); }
+.status-na { color: var(--neutral); }
+ol.steps { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+ol.steps li { border: var(--border-hair) solid var(--line); padding: var(--space-1) var(--space-4); border-radius: var(--radius-chip); font-size: var(--text-sm); color: var(--ink-subtle); }
+ol.steps li.done { color: var(--ink); }
+ol.steps li.current { border: 2px solid var(--accent); color: var(--ink); font-weight: var(--weight-strong); }
+.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
 @media (max-width: 800px) { .side-by-side { grid-template-columns: 1fr; } }
-pre.spec { white-space: pre-wrap; background: #f6f6f6; border: 1px solid var(--line); padding: 6px; font-size: 0.85em; max-height: 360px; overflow: auto; }
-button { padding: 4px 12px; }
 form.inline { display: inline; }
-.error-code { font-family: ui-monospace, monospace; color: var(--muted); }
+.error-code { font-family: var(--font-mono); color: var(--ink-subtle); }
+.change-number { font-size: var(--text-change); line-height: var(--leading-tight); font-weight: var(--weight-strong); }
