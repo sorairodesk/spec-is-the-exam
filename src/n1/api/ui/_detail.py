@@ -231,6 +231,8 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
     for_professor = is_prof and not is_owner
 
     parts: list[str] = [str(views.attempt_summary(att, viewer_role=viewer_role))]
+    if is_owner:
+        parts.append(str(views.stage_entry(att.attempt_id, att.state.value)))
     if intake is not None:
         phase_label, submission = intake
         parts.append(views.panel(t("detail_intake_result", phase=phase_label),

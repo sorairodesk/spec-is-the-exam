@@ -8,12 +8,20 @@ from n1.api.ui import _common as common
 from n1.contracts import Forbidden, InvalidRequest, N1Error
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
-from n1.grading import points as points_mod
+from n1.web import services as svc
 from n1.web.pages.prof_points import points_form
 from n1.web.pages.prof_roster import nav
 from n1.web.strings import t
 
 router = Router()
+
+
+def _points(req):
+    """L5 の points を差し込み口から引く（未接続なら 503）。"""
+    slot = svc.for_ctx(req.ctx).points
+    svc.require(slot.points_view, t("nc_points"))
+    svc.require(slot.save_points, t("nc_points"))
+    return slot
 
 
 def _professor(conn, user, exam_version_id: str) -> None:
@@ -23,7 +31,7 @@ def _professor(conn, user, exam_version_id: str) -> None:
 
 
 def _render(req, conn, user, exam_version_id: str, *, values=None, notice=None, status=200) -> Response:
-    view = points_mod.points_view(conn, exam_version_id, common.resolver(req))
+    view = _points(req).points_view(conn, exam_version_id, common.resolver(req))
     main = nav(exam_version_id=exam_version_id) + str(points_form(view, exam_version_id, values=values))
     return common.html_response(t("prof_points_title"), main, user=user, notice=notice, status=status)
 
@@ -46,7 +54,7 @@ def save(req: Request) -> Response:
         exam_version_id = req.path_params["exam_version_id"]
         _professor(conn, user, exam_version_id)
         form = common.read_form(req)
-        view = points_mod.points_view(conn, exam_version_id, common.resolver(req))
+        view = _points(req).points_view(conn, exam_version_id, common.resolver(req))
         values = {item: common.one(form, item).strip() for item in view["items"]}
         try:
             try:
@@ -57,7 +65,7 @@ def save(req: Request) -> Response:
                 expected = int(common.one(form, "versions"))
             except ValueError as exc:
                 raise InvalidRequest("versions") from exc
-            points_mod.save_points(conn, exam_version_id, body, actor_id=user.user_id, expected_count=expected,
+            _points(req).save_points(conn, exam_version_id, body, actor_id=user.user_id, expected_count=expected,
                                    resolver=common.resolver(req))
         except N1Error as exc:
             return _render(req, conn, user, exam_version_id, values=values,

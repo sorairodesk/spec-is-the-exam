@@ -9,9 +9,6 @@ from n1.api.ui import _common as common
 from n1.api.ui import prof_data
 from n1.contracts import InvalidRequest, N1Error
 from n1.core.manifest import get_exam_version
-from n1.grading import review as review_mod
-from n1.grading import rubric as rubric_mod
-from n1.grading import written as written_mod
 from n1.web import services as svc
 from n1.web.pages import prof_review as page
 from n1.web.strings import t
@@ -24,7 +21,8 @@ def _back(att) -> Response:
 
 
 def _rubric(req: Request, conn, att):
-    return rubric_mod.load(get_exam_version(conn, att.exam_version_id).manifest, common.resolver(req))
+    load = svc.require(svc.for_ctx(req.ctx).review.load_rubric, t("nc_review"))
+    return load(get_exam_version(conn, att.exam_version_id).manifest, common.resolver(req))
 
 
 @router.get("/ui/roster/{attempt_id}")
@@ -44,8 +42,10 @@ def student(req: Request) -> Response:
         if not rubric.has_items:
             return common.html_response(title, back + head + page.v1_body(grade, att), user=user)
         request_id = common.new_request_id()
-        review = review_mod.review_view(conn, att.attempt_id, resolver=common.resolver(req),
-                                        machine_inputs=common.machine_inputs(req))
+        services = svc.for_ctx(req.ctx)
+        review_view = svc.require(services.review.review_view, t("nc_review"))
+        review = review_view(conn, att.attempt_id, resolver=common.resolver(req),
+                             machine_inputs=common.machine_inputs(req))
         slide_levels = {}
         for field in prof_data.PRESENTATION:
             if rubric.sub(prof_data.PRESENTATION[field]) is not None:
@@ -54,7 +54,7 @@ def student(req: Request) -> Response:
         main = [back, head, page.scores_block(grade), str(page.items_table(grade)),
                 page.written_section(att, review, request_id),
                 page.slides_section(att, review, request_id, slide_levels)]
-        grading = svc.for_ctx(req.ctx).grading
+        grading = services.grading
         if att.state in common.ORAL_STATES and grading.oral_card_view is not None:
             try:
                 card_data = grading.oral_card_view(conn, att.attempt_id, common.resolver(req))
@@ -77,9 +77,10 @@ def decide(req: Request) -> Response:
         choice = common.one(form, "choice")
         if choice not in prof_data.CHOICES:
             raise InvalidRequest(t("prof_bad_choice"))
-        written_mod.record_decision(conn, att.attempt_id, req.path_params["item_id"], {"choice": choice},
-                                    actor_id=user.user_id, request_id=request_id, expected_revision=revision,
-                                    resolver=common.resolver(req))
+        record = svc.require(svc.for_ctx(req.ctx).written.record_decision, t("nc_written"))
+        record(conn, att.attempt_id, req.path_params["item_id"], {"choice": choice},
+               actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+               resolver=common.resolver(req))
     return _back(att)
 
 
@@ -95,9 +96,9 @@ def presentation(req: Request) -> Response:
         if field not in prof_data.PRESENTATION:
             raise InvalidRequest(t("prof_bad_field"))
         level = prof_data.slide_level(_rubric(req, conn, att), field, common.one(form, "choice"))
-        review_mod.record_presentation(conn, att.attempt_id, {field: level}, actor_id=user.user_id,
-                                       request_id=request_id, expected_revision=revision,
-                                       resolver=common.resolver(req))
+        record = svc.require(svc.for_ctx(req.ctx).review.record_presentation, t("nc_review"))
+        record(conn, att.attempt_id, {field: level}, actor_id=user.user_id,
+               request_id=request_id, expected_revision=revision, resolver=common.resolver(req))
     return _back(att)
 
 

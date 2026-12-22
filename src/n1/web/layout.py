@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from n1.api.render import Raw, escape as e, render_file
 from n1.web.components import hidden, stage_bar
@@ -46,15 +46,19 @@ def part_css_links() -> Raw:
     return Raw("".join(f'<link rel="stylesheet" href="/ui/static/parts/{e(name)}.css">\n' for name in part_css_names()))
 
 
-def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None, stage: int | None = None) -> str:
-    """ページ全体の HTML。stage は学生の画面の段階（1〜8）。指定すると上に 8 本の線を置く。"""
+def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None, stage: int | None = None,
+           stage_links: Mapping[int, str] | None = None) -> str:
+    """ページ全体の HTML。stage は学生の画面の段階（1〜8）。指定すると上に 8 本の線を置く。
+
+    stage_links（{段階: URL}）があれば、開ける段の線をリンクにする。
+    """
     return render_file(
         TEMPLATES / "base.html",
         lang=DEFAULT_LANG,
         title=title,
         demo_note=t("common_demo_note"),
         part_css=part_css_links(),
-        stage=stage_bar(stage) if stage else Raw(""),
+        stage=stage_bar(stage, links=stage_links) if stage else Raw(""),
         user_bar=user_bar(user),
         notice=Raw(f'<p class="notice" role="status">{e(notice)}</p>') if notice else Raw(""),
         main=main,

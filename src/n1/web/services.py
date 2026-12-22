@@ -44,6 +44,13 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | grading.classification | classification(conn, attempt_id) -> dict or None（batch_id・category・reason・cutoff_jst・selected） | L5 n1.grading.m9 |
 | grading.p1_trace | p1_trace(conn, attempt_id) -> dict（confirmed・required・pending・items） | L3 n1.specgate（成績の P1-TRACE の内訳） |
 
+| written.submit_answer・latest_answer・record_decision | L5 n1.grading.written（選定理由の答えと、教授の判定） | U2 で追加 |
+| review.review_view・record_presentation・load_rubric | L5 n1.grading.review・rubric（教授の 1 人分） | U2 で追加 |
+| points.points_view・save_points | L5 n1.grading.points（7 項目の配点） | U2 で追加 |
+| slides.slides_info・upload_slides | L3 n1.specgate.slides（発表用スライドの PDF） | U2 で追加 |
+
+written・review・points・slides の 4 枠は、省くと本物のモジュールを拾う（テストが一部の枠だけ差し替えられる）。
+
 自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade,m9}` の
 モジュールがあれば、上の名前の属性を拾う。取り込みは `n1.specgate.intake` の関数と IntakeError を拾い、
 `Request` に `multipart` があれば `req.multipart()` をつなぐ。
@@ -156,6 +163,70 @@ class IntakeSlot:
         return self.from_github is not None
 
 
+def _slot_from(module_name: str, names: tuple[str, ...]) -> dict[str, Any]:
+    module = _optional_module(module_name)
+    return {name: _callable(module, name) for name in names}
+
+
+@dataclass
+class WrittenSlot:
+    """記述の答えと、教授の判定（L5 n1.grading.written）。stack_rationale は選定理由の項目 ID。
+
+    既定では本物のモジュールを拾う（slot を省いた Services でも、画面が今までどおり動くように）。
+    """
+
+    submit_answer: Callable[..., Any] | None = None
+    latest_answer: Callable[..., Any] | None = None
+    record_decision: Callable[..., Any] | None = None
+    stack_rationale: str = "stack_rationale"
+
+    @classmethod
+    def detect(cls) -> "WrittenSlot":
+        module = _optional_module("n1.grading.written")
+        item = getattr(module, "STACK_RATIONALE", None) if module is not None else None
+        extra = {"stack_rationale": item} if isinstance(item, str) else {}
+        return cls(**_slot_from("n1.grading.written", ("submit_answer", "latest_answer", "record_decision")), **extra)
+
+
+@dataclass
+class ReviewSlot:
+    """教授の 1 人分の見直し・スライドの判定・rubric の読み込み（L5 n1.grading.review・rubric）。"""
+
+    review_view: Callable[..., Any] | None = None
+    record_presentation: Callable[..., Any] | None = None
+    load_rubric: Callable[..., Any] | None = None
+
+    @classmethod
+    def detect(cls) -> "ReviewSlot":
+        values = _slot_from("n1.grading.review", ("review_view", "record_presentation"))
+        values["load_rubric"] = _slot_from("n1.grading.rubric", ("load",))["load"]
+        return cls(**values)
+
+
+@dataclass
+class PointsSlot:
+    """7 項目の配点（L5 n1.grading.points）。"""
+
+    points_view: Callable[..., Any] | None = None
+    save_points: Callable[..., Any] | None = None
+
+    @classmethod
+    def detect(cls) -> "PointsSlot":
+        return cls(**_slot_from("n1.grading.points", ("points_view", "save_points")))
+
+
+@dataclass
+class SlidesSlot:
+    """発表用スライドの PDF（L3 n1.specgate.slides）。"""
+
+    slides_info: Callable[..., Any] | None = None
+    upload_slides: Callable[..., Any] | None = None
+
+    @classmethod
+    def detect(cls) -> "SlidesSlot":
+        return cls(**_slot_from("n1.specgate.slides", ("slides_info", "upload_slides")))
+
+
 SPEC_NAMES = ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate", "freeze_p2")
 CHANGE_NAMES = ("release", "record_view", "card_for_attempt", "submit_prediction")
 QUIZ_NAMES = ("student_quiz", "submit_answers")
@@ -177,6 +248,10 @@ class Services:
     quiz: QuizSlot = field(default_factory=QuizSlot)
     grading: GradingSlot = field(default_factory=GradingSlot)
     intake: IntakeSlot = field(default_factory=IntakeSlot)
+    written: WrittenSlot = field(default_factory=WrittenSlot.detect)
+    review: ReviewSlot = field(default_factory=ReviewSlot.detect)
+    points: PointsSlot = field(default_factory=PointsSlot.detect)
+    slides: SlidesSlot = field(default_factory=SlidesSlot.detect)
 
     @classmethod
     def detect(cls) -> "Services":
@@ -201,6 +276,10 @@ class Services:
             quiz=QuizSlot(**{name: _callable(mutation_mod, name) for name in QUIZ_NAMES}),
             grading=GradingSlot(**grading),
             intake=_detect_intake(intake_mod, router_mod),
+            written=WrittenSlot.detect(),
+            review=ReviewSlot.detect(),
+            points=PointsSlot.detect(),
+            slides=SlidesSlot.detect(),
         )
 
 

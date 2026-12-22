@@ -9,7 +9,7 @@ from n1.api.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest
-from n1.grading import written as written_mod
+from n1.web import services as svc
 from n1.web.components import panel
 from n1.web.pages.student_stack import (
     ANSWER_MAX_CHARS, STACK_STAGE, clean_stack_name, stack_form, stack_title,
@@ -37,7 +37,9 @@ def stack_view(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
-        answer = written_mod.latest_answer(conn, att.attempt_id, written_mod.STACK_RATIONALE)
+        written = svc.for_ctx(req.ctx).written
+        latest = svc.require(written.latest_answer, t("nc_written"))
+        answer = latest(conn, att.attempt_id, written.stack_rationale)
         editable = is_owner and att.state in EDITABLE_STATES
         form = stack_form(att.attempt_id, stack=stack, body=(answer or {}).get("body", ""),
                           request_id=common.new_request_id(), revision=att.revision, editable=editable)
@@ -61,8 +63,10 @@ def stack_save(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
-        written_mod.submit_answer(
-            conn, att.attempt_id, written_mod.STACK_RATIONALE, {"body": text}, actor_id=user.user_id,
+        written = svc.for_ctx(req.ctx).written
+        submit = svc.require(written.submit_answer, t("nc_written"))
+        submit(
+            conn, att.attempt_id, written.stack_rationale, {"body": text}, actor_id=user.user_id,
             request_id=request_id, expected_revision=revision, resolver=common.resolver(req),
         )
     return Response.redirect(_stack_url(att.attempt_id, stack, saved=True))
