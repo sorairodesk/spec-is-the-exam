@@ -1,13 +1,15 @@
 # 配備（thinkpad-server）
 
-標準ライブラリだけで動く WSGI アプリを、ユーザー systemd で常駐させる。Day 1 は雛形だけで、起動はしない。
+標準ライブラリだけで動く WSGI アプリ（`n1-web`）と、契約 Run の実行器（`n1-runner`）を、ユーザー systemd で常駐させる。
 
 ## 置き場所
 
 | 項目 | 場所 |
 | --- | --- |
 | データディレクトリ | `~/.local/state/n1`（unit の `StateDirectory=n1`。`n1.sqlite3`、証拠用 bare リポジトリ `evidence.git`、署名鍵 `secret.key`） |
-| unit | `~/.config/systemd/user/n1-web.service`（雛形は `deploy/n1-web.service`） |
+| unit（web） | `~/.config/systemd/user/n1-web.service`（雛形は `deploy/n1-web.service`） |
+| unit（契約 Run の実行器） | `~/.config/systemd/user/n1-runner.service`（雛形は `deploy/n1-runner.service`） |
+| 実行器のソケット | `~/.local/state/n1/runner.sock`（web は環境変数 `N1_RUNNER_SOCKET` でこのパスを知る） |
 | 待ち受け | `127.0.0.1:8765`（外へ出すときは前段のプロキシで TLS を終端し、`--secure-cookies` を付ける） |
 
 データディレクトリは、systemd が起動の前に権限 0700 で作る（`StateDirectoryMode=0700`）。手で作る必要はない。
@@ -21,9 +23,9 @@
 ## 手順
 
 1. `mkdir -p ~/.config/systemd/user`
-2. `cp deploy/n1-web.service ~/.config/systemd/user/`（`WorkingDirectory` と `PYTHONPATH` を checkout 先に合わせる）
+2. `cp deploy/n1-web.service deploy/n1-runner.service ~/.config/systemd/user/`（両方の `WorkingDirectory`・`PYTHONPATH`・`BindReadOnlyPaths` を checkout 先に合わせる）
 3. `systemctl --user daemon-reload`
-4. `systemctl --user enable --now n1-web`
+4. `systemctl --user enable --now n1-runner n1-web`
 5. `curl http://127.0.0.1:8765/healthz` が `{"ok":true}` を返すこと
 6. ログは `journalctl --user -u n1-web -f`
 
@@ -42,7 +44,8 @@
 
 ## 注意
 
-- 学生コードの隔離実行（L2）はこの unit の外で、別の worker が行う。この unit は学生コードを import も exec もしない。
+- web（`n1-web`）は学生コードを import も exec もしない。契約 Run を起こすと、提出コードをバイト列のまま、データディレクトリの Unix ソケット（`runner.sock`、権限 0600）で実行器（`n1-runner`）に渡す。実行器は 1 Run につき 1 つの破棄コンテナを rootless podman で起動し、その中のハーネスだけが学生コードを動かす。podman の引数（ネットワークなし、読み取り専用、マウントなし、資源の上限）は実行器が固定し、web から変えられるのはコード・台本・制限 ID・Image ID だけである。
+- rootless podman は newuidmap とホストのユーザー名前空間を使うので、ファイルの隔離を付けた unit からは動かない。そのため podman を呼ぶ実行器と、HTTP を受ける web を別の unit に分け、web だけを制限付きで動かす。
 - 公開デモは合成データだけを使い、訪問者ごとに別のコースを作る。ロールの切り替え（`/demo/switch`）は、ログイン中の利用者の合成コースの中だけでできる。
 
 ## デモの教材
@@ -56,4 +59,4 @@
 
 ## 契約 Run の実行方式
 
-`serve.py` の既定は `--runner podman` で、学生コードを Podman の隔離コンテナで動かす。Podman のない環境で画面の流れだけを確かめるときは `--runner fake` を付ける。fake の Run は結果に `"runner":"fake"` が入り、画面に偽の実行と表示される。Config（`runner_mode`）の既定はテスト用に `fake` なので、本番を Config から直接組むときは `podman` を明示する。
+`serve.py` の既定は `--runner podman` で、学生コードを Podman の隔離コンテナで動かす。環境変数 `N1_RUNNER_SOCKET` があれば、podman をそのプロセスでは呼ばず、ソケットの先の実行器（`python3 -m n1.runner.remote --socket <path>`）に頼む。なければ同じプロセスから podman を呼ぶ（手で起動する場合）。Podman のない環境で画面の流れだけを確かめるときは `--runner fake` を付ける。fake の Run は結果に `"runner":"fake"` が入り、画面に偽の実行と表示される。Config（`runner_mode`）の既定はテスト用に `fake` なので、本番を Config から直接組むときは `podman` を明示する。
