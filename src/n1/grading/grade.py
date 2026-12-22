@@ -4,7 +4,7 @@
   最新の行が今の入力で、送られなかった項目は直前の行の値を引き継ぐ。
 - 機械の枠（P1 契約・F2P・P2P）は既定で `machine.runs_machine_inputs` が runs・run_cases から読む
   （interfaces §9.6 の `runs.purpose`）。`MachineInputs` を渡せば差し替えられる。P1 対応（P1-TRACE）は
-  まだ供給元がなく「未接続」の未判定になる。
+  L3 の `n1.specgate.p1_trace` から読み、無ければ「未接続」の未判定になる。
 - READY（教授だけ）：予測の確定、口頭2問（三点照合が通る今の記録）、Quiz 2問の採点（Q4 を含む）、
   教授の枠の入力がそろっていること。そろわなければ 409。state='ready' の成績の行を遷移と同じ取引で書く。
 - FINAL（教授だけ）：READY の後。口頭を照合し直し、全枠が判定済みであること。state='final'・finalized_by の
@@ -21,7 +21,7 @@ from typing import Any, Callable, Mapping
 
 from n1.change import prediction as prediction_mod
 from n1.change.materials import Resolver
-from n1.contracts import AttemptState, Forbidden, InvalidRequest, StateConflict
+from n1.contracts import AttemptState, Forbidden, InvalidRequest, RevisionConflict, StateConflict
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
@@ -65,7 +65,8 @@ def _machine_sub(raw: Mapping[str, Any]) -> dict[str, Score]:
     """MachineInputs の戻り値を枠の内訳にする。
 
     形：{"p1_contract": {"passed", "denominator"} か {"pending": 理由}, "p1_trace": {...}, "f2p": {...},
-    "p2p": {...}, "p1_run_id": str, "p2_run_id": str, "runs": {...}, "fake_runner": bool}。
+    "p2p": {...}, "p1_run_id": str, "p2_run_id": str|None, "f2p_run_id": str, "p2p_run_id": str,
+    "runs": {...}, "fake_runner": bool}。
     欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
     """
     def ratio(name: str, points: int, label: str) -> Score:
@@ -209,7 +210,8 @@ def current_grade(
         "quiz": q_status,
         "oral": o_status,
         "professor_inputs": prof,
-        "run_ids": {"p1": raw.get("p1_run_id"), "p2": raw.get("p2_run_id")},
+        "run_ids": {"p1": raw.get("p1_run_id"), "p2": raw.get("p2_run_id"),
+                    "f2p": raw.get("f2p_run_id"), "p2p": raw.get("p2p_run_id")},
         "machine": {
             "runs": raw.get("runs") or {},
             "fake_runner": bool(raw.get("fake_runner")),
@@ -249,6 +251,8 @@ def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, fi
                           for slot, s in state["quiz"].items()}
     # 偽の実行器（runner="fake"）の Run で採点したかを成績に残す（interfaces §9.6）
     components["machine"] = state["machine"]
+    # grades の列は p1・p2 の2つ。F2P と P2P が別の Run なら p2_run_id は空で、個別の ID はここに残す
+    components["run_ids"] = state["run_ids"]
     sql = (
         "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, p1_run_id, p2_run_id, answer_key_version,"
         " components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)"
@@ -400,38 +404,90 @@ def refresh_ready(
     READY では機械の枠が未判定でもよいので、READY のあとに Run が揃えば M8 の②が算出できるようになる。
     成績が最新の READY の行と同じで M8 もあれば何も書かない。違えば成績（state='ready'）と M8 を追記する。
     """
+    resp, _ = _refresh(conn, attempt_id, actor_id=actor_id, resolver=resolver, machine_inputs=machine_inputs, idem=None)
+    return {k: resp[k] for k in ("grade_id", "m8")}, resp["unchanged"]
+
+
+REFRESH_OPERATION = "grading.refresh_ready"
+
+
+def refresh_ready_request(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    *,
+    actor_id: str,
+    request_id: str,
+    expected_revision: int,
+    resolver: Resolver | None = None,
+    machine_inputs: MachineInputs | None = None,
+) -> tuple[dict, bool]:
+    """HTTP 向けの refresh_ready。X-Request-Id で冪等、If-Match の revision を照合する。(応答, 再送か)。
+
+    応答は {"grade_id", "m8", "unchanged", "attempt_id"}。取り直しは Attempt の revision を進めない。
+    """
+    body_sha = request_body_sha({"operation": REFRESH_OPERATION, "attempt_id": attempt_id})
+    replay = attempts.find_replay(conn, attempt_id, request_id, body_sha, actor_id=actor_id, operation=REFRESH_OPERATION)
+    if replay is not None:
+        return replay["response"], True
+    return _refresh(conn, attempt_id, actor_id=actor_id, resolver=resolver, machine_inputs=machine_inputs,
+                    idem=(request_id, body_sha, expected_revision))
+
+
+def _refresh(conn, attempt_id: str, *, actor_id: str, resolver, machine_inputs, idem) -> tuple[dict, bool]:
+    """(応答, 再送か)。idem = (request_id, body_sha, expected_revision) か None。"""
     att = attempts.get_attempt(conn, attempt_id)
     if not attempts.is_course_professor(conn, att.course_id, actor_id):
         raise Forbidden("成績を取り直せるのはコースの教授だけ")
+    if idem is not None and att.revision != idem[2]:
+        raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
     if att.state != AttemptState.READY:
         raise StateConflict(f"{att.state.value} では成績を取り直せない（READY だけ）")
     if conn.in_transaction:
         raise RuntimeError("refresh_ready は取引の外から呼ぶ")
     state = current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
     latest = _latest_ready(conn, attempt_id)
-    if latest is not None and _same_as_latest_ready(conn, attempt_id, state) \
-            and m8_mod.m8_result(conn, attempt_id, latest["grade_id"]) is not None:
-        return {"grade_id": latest["grade_id"], "m8": m8_mod.m8_result(conn, attempt_id, latest["grade_id"])}, True
-    ev = get_exam_version(conn, att.exam_version_id)
-    m8 = m8_mod.compute(conn, attempt_id, state["grade"], ev.manifest.get("rules") or {})
-    sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="ready", finalized_by=None)
+    unchanged = latest is not None and _same_as_latest_ready(conn, attempt_id, state) \
+        and m8_mod.m8_result(conn, attempt_id, latest["grade_id"]) is not None
+    if unchanged:
+        grade_id, writes = latest["grade_id"], []
+    else:
+        ev = get_exam_version(conn, att.exam_version_id)
+        m8 = m8_mod.compute(conn, attempt_id, state["grade"], ev.manifest.get("rules") or {})
+        sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="ready", finalized_by=None)
+        writes = [
+            (sql, params),
+            m8_mod.m8_effect(attempt_id, grade_id, m8),
+            ("INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc)"
+             " VALUES (?,?,?,?,?,?)",
+             (new_id("ev_"), actor_id, "grade.refresh_ready", attempt_id,
+              canonical.dumps({"grade_id": grade_id}).decode("utf-8"), utc_now())),
+        ]
+    if not writes and idem is None:
+        return {"grade_id": grade_id, "m8": m8_mod.m8_result(conn, attempt_id, grade_id), "unchanged": True,
+                "attempt_id": attempt_id}, False
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if idem is not None:
+            replay = attempts.find_replay(conn, attempt_id, idem[0], idem[1], actor_id=actor_id, operation=REFRESH_OPERATION)
+            if replay is not None:
+                conn.execute("ROLLBACK")
+                return replay["response"], True
         if attempts.get_attempt(conn, attempt_id).revision != att.revision:
             raise StateConflict("取り直しの途中で Attempt が変わった")
-        conn.execute(sql, params)
-        conn.execute(*m8_mod.m8_effect(attempt_id, grade_id, m8))
-        conn.execute(
-            "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc) VALUES (?,?,?,?,?,?)",
-            (new_id("ev_"), actor_id, "grade.refresh_ready", attempt_id,
-             canonical.dumps({"grade_id": grade_id}).decode("utf-8"), utc_now()),
-        )
+        for sql, params in writes:
+            conn.execute(sql, params)
+        response = {"grade_id": grade_id, "m8": m8_mod.m8_result(conn, attempt_id, grade_id),
+                    "unchanged": unchanged, "attempt_id": attempt_id}
+        if idem is not None:
+            stored = {"response": response, "actor_id": actor_id, "operation": REFRESH_OPERATION}
+            conn.execute("INSERT INTO idempotency(scope, request_id, body_sha, response_json) VALUES (?,?,?,?)",
+                         (attempt_id, idem[0], idem[1], json.dumps(stored, ensure_ascii=False)))
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-    return {"grade_id": grade_id, "m8": m8_mod.m8_result(conn, attempt_id, grade_id)}, False
+    return response, False
 
 
 def final_grade(conn: sqlite3.Connection, attempt_id: str) -> dict | None:

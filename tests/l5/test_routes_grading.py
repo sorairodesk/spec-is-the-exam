@@ -1,5 +1,8 @@
 """L5 の HTTP：401/403/409/422、再送、ORAL_PENDING → READY → FINAL、学生への応答に内訳を入れないこと。"""
 
+import datetime
+import time
+
 from n1.api.app import Config, make_app
 from n1.api.deps import COOKIE_NAME, sign_session
 from n1.api.testing import Client
@@ -19,7 +22,7 @@ from l5_helpers import (
 SECRET = b"k" * 32
 
 
-class RoutesGradingTest(TempDirTest):
+class RoutesBase(TempDirTest):
     def setUp(self):
         super().setUp()
         config = Config(data_dir=self.tmp / "data", secret=SECRET)
@@ -41,6 +44,8 @@ class RoutesGradingTest(TempDirTest):
     def post(self, user, path, body, *, req, rev):
         return self.client(user).post(path, json_body=body, headers={"X-Request-Id": req, "If-Match": str(rev)})
 
+
+class RoutesGradingTest(RoutesBase):
     def test_auth_and_headers(self):
         anon = Client(self.app)
         self.assertEqual(anon.get("/attempts/a1/grade").status, 401)
@@ -139,3 +144,94 @@ class RoutesGradingTest(TempDirTest):
             with self.subTest(word=word):
                 self.assertNotIn(word, text)
         self.assertEqual(self.client("s2").get("/attempts/a1/grade").status, 403)
+
+
+def past_cutoff() -> str:
+    """READY より後で、今より前の JST の締切（締切は未来にできない）。ミリ秒で切り捨てる。"""
+    time.sleep(0.01)
+    jst = datetime.timezone(datetime.timedelta(hours=9))
+    return datetime.datetime.now(jst).isoformat(timespec="milliseconds")
+
+
+class RoutesM9Test(RoutesBase):
+    """refresh_ready と M9 バッチの HTTP。READY → バッチ → FINAL を画面と同じ経路で通す。"""
+
+    def to_ready(self):
+        p = "p1"
+        for i, q in enumerate(("q1", "q2")):
+            self.assertEqual(self.post(p, "/attempts/a1/orals", oral_body("a1", q), req=f"o{i}", rev=6).status, 201)
+        self.assertEqual(self.post(p, "/quizzes/quiz-a1-1/q4", {"q4_a": 1, "q4_b": "1/2"}, req="q1", rev=6).status, 201)
+        self.assertEqual(self.post(p, "/quizzes/quiz-a1-2/q4", {"q4_a": 0, "q4_b": "1/2"}, req="q2", rev=6).status, 201)
+        inputs = {
+            "p1_judgment.reason_alternative": 10,
+            "p1_judgment.cost_responsibility": 5,
+            "p2_revision.spec_revision": {"num": 5, "den": 2},
+            "p2_turn_decision": 10,
+        }
+        self.assertEqual(self.post(p, "/attempts/a1/grade/professor_inputs", inputs, req="g1", rev=6).status, 201)
+        r = self.post(p, "/attempts/a1/ready", {}, req="r1", rev=6)
+        self.assertEqual(r.status, 200, r.text)
+
+    def test_refresh_ready_route(self):
+        path = "/attempts/a1/grade/refresh_ready"
+        # READY 前は 409、教授以外は 403、ヘッダ欠落は 422
+        self.assertEqual(self.post("p1", path, {}, req="x0", rev=6).status, 409)
+        self.to_ready()
+        for user in ("s1", "p9"):
+            with self.subTest(user=user):
+                self.assertEqual(self.post(user, path, {}, req="x1", rev=7).status, 403)
+        self.assertEqual(self.client("p1").post(path, json_body={}).status, 422)
+        self.assertEqual(self.post("p1", path, {}, req="x2", rev=6).status, 409)
+        r = self.post("p1", path, {}, req="x3", rev=7)
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(r.header("ETag"), '"7"')
+        self.assertTrue(r.json()["unchanged"])      # 機械の枠はスタブで変わらない
+        again = self.post("p1", path, {}, req="x3", rev=7)
+        self.assertEqual(again.header("Idempotent-Replay"), "true")
+        self.assertEqual(again.json(), r.json())
+        self.assertEqual(state_of(self.conn, "a1"), ("READY", 7))
+
+    def test_batch_routes_and_finalize(self):
+        path = "/exam_versions/ev1/m9/batches"
+        self.to_ready()
+        # 分類が無いと FINAL は 409
+        self.assertEqual(self.post("p1", "/attempts/a1/finalize", {}, req="f0", rev=7).status, 409)
+        cutoff = past_cutoff()
+        for user in ("s1", "p9"):
+            with self.subTest(user=user):
+                self.assertEqual(self.post(user, path, {"cutoff_jst": cutoff}, req="b0", rev=0).status, 403)
+                self.assertEqual(self.client(user).get(path).status, 403)
+        self.assertEqual(self.post("p1", path, {"cutoff_jst": cutoff, "x": 1}, req="b0", rev=0).status, 422)
+        self.assertEqual(self.post("p1", path, {}, req="b0", rev=0).status, 422)
+        self.assertEqual(self.post("p1", path, {"cutoff_jst": "2026-12-25T00:00:00Z"}, req="b0", rev=0).status, 422)
+        self.assertEqual(self.post("p1", path, {"cutoff_jst": cutoff}, req="b0", rev=1).status, 409)   # 数が違う
+        self.assertEqual(self.client("p1").post(path, json_body={"cutoff_jst": cutoff}).status, 422)
+
+        r = self.post("p1", path, {"cutoff_jst": cutoff}, req="b1", rev=0)
+        self.assertEqual(r.status, 201, r.text)
+        self.assertEqual(r.header("ETag"), '"1"')
+        batch = r.json()
+        self.assertEqual(batch["selected"], ["a1"])
+        again = self.post("p1", path, {"cutoff_jst": cutoff}, req="b1", rev=0)
+        self.assertEqual(again.status, 200)
+        self.assertEqual(again.header("Idempotent-Replay"), "true")
+        self.assertEqual(again.json(), batch)
+
+        listed = self.client("p1").get(path)
+        self.assertEqual(listed.status, 200)
+        self.assertEqual(listed.header("ETag"), '"1"')
+        self.assertEqual([b["batch_id"] for b in listed.json()["batches"]], [batch["batch_id"]])
+        one = self.client("p1").get(f"/m9/batches/{batch['batch_id']}")
+        self.assertEqual(one.status, 200, one.text)
+        self.assertTrue(one.json()["reproduced"])
+        self.assertEqual(self.client("p9").get(f"/m9/batches/{batch['batch_id']}").status, 403)
+        self.assertEqual(self.client("p1").get("/m9/batches/nope").status, 404)
+        cls = self.client("p1").get("/attempts/a1/m9")
+        self.assertEqual(cls.status, 200)
+        self.assertEqual(cls.json()["classification"]["category"], "sample_pool")
+        self.assertEqual(self.client("s1").get("/attempts/a1/m9").status, 403)
+
+        # M9 の分類が付いたので、fixture の行を足さずに FINAL まで進む
+        f = self.post("p1", "/attempts/a1/finalize", {}, req="f1", rev=7)
+        self.assertEqual(f.status, 200, f.text)
+        self.assertEqual(state_of(self.conn, "a1"), ("FINAL", 8))

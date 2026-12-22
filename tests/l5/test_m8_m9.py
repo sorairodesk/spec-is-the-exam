@@ -2,8 +2,9 @@
 
 import datetime
 from fractions import Fraction as F
+from unittest import mock
 
-from n1.contracts import Forbidden, InvalidRequest, StateConflict
+from n1.contracts import Forbidden, IdempotencyConflict, InvalidRequest, RevisionConflict, StateConflict
 from n1.grading import grade, m8, m9, oral, quiz
 from n1.grading.score import Pending
 
@@ -309,3 +310,113 @@ class FinalizeGateTest(M9Base):
         ).fetchone()[0]
         self.assertEqual(m8.m8_result(self.conn, "a1")["grade_id"], latest_ready)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM m8_results WHERE attempt_id='a1'").fetchone()[0], 2)
+
+
+class RefreshRequestTest(M9Base):
+    """HTTP 向けの refresh_ready_request（X-Request-Id で冪等、If-Match の revision を照合）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.fill("a1")
+        self.first, _ = self.ready_of("a1", inputs=no_inputs)
+
+    def refresh(self, *, rid="rf-1", actor="p1", rev=7):
+        return grade.refresh_ready_request(self.conn, "a1", actor_id=actor, request_id=rid, expected_revision=rev,
+                                           machine_inputs=stub_machine_inputs)
+
+    def test_refresh_and_replay(self):
+        resp, replayed = self.refresh()
+        self.assertFalse(replayed)
+        self.assertFalse(resp["unchanged"])
+        self.assertEqual(resp["attempt_id"], "a1")
+        self.assertNotEqual(resp["grade_id"], self.first["grade_id"])
+        self.assertTrue(m8.delta_available(resp["m8"]))
+        again, replayed = self.refresh()
+        self.assertTrue(replayed)
+        self.assertEqual(again, resp)
+        # 取り直しは Attempt の版を進めない
+        rev = self.conn.execute("SELECT revision FROM attempts WHERE attempt_id='a1'").fetchone()[0]
+        self.assertEqual(rev, 7)
+
+    def test_unchanged_is_recorded_for_replay(self):
+        self.refresh(rid="rf-1")
+        resp, replayed = self.refresh(rid="rf-2")
+        self.assertFalse(replayed)
+        self.assertTrue(resp["unchanged"])
+        n = self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE action='grade.refresh_ready'").fetchone()[0]
+        self.assertEqual(n, 1)
+        self.assertEqual(self.refresh(rid="rf-2"), (resp, True))
+
+    def test_rejects(self):
+        with self.assertRaises(RevisionConflict):
+            self.refresh(rev=6)
+        with self.assertRaises(Forbidden):
+            self.refresh(actor="p9")
+        self.refresh(rid="rf-1")
+        with self.assertRaises(Forbidden):
+            self.refresh(rid="rf-1", actor="p9")      # 他人の要求 ID
+        with self.assertRaises(IdempotencyConflict):
+            grade.mark_ready(self.conn, "a1", actor_id="p1", request_id="rf-1", expected_revision=7,
+                             machine_inputs=stub_machine_inputs)
+
+
+class BatchRequestTest(M9Base):
+    """run_batch の request_id（冪等）と expected_count（版の照合）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.fill("a1")
+        self.ready_of("a1")
+        self.cut = now_jst()
+
+    def req(self, cutoff, *, rid="b-1", count=0, actor="p1"):
+        return m9.run_batch(self.conn, "ev1", jst(cutoff), actor_id=actor, now_utc=FAR,
+                            request_id=rid, expected_count=count)
+
+    def test_replay_returns_same_batch(self):
+        view, existed = self.req(self.cut)
+        self.assertFalse(existed)
+        again, existed = self.req(self.cut, count=1)
+        self.assertTrue(existed)
+        self.assertEqual(again, view)
+        # 同じ締切を別の要求 ID で送っても、保存したバッチを返す（数は問わない）
+        other, existed = self.req(self.cut, rid="b-2", count=5)
+        self.assertEqual((other["batch_id"], existed), (view["batch_id"], True))
+        self.assertEqual(m9.batch_count(self.conn, "ev1"), 1)
+        self.assertEqual([b["batch_id"] for b in m9.list_batches(self.conn, "ev1")], [view["batch_id"]])
+
+    def test_same_request_id_different_cutoff(self):
+        self.req(self.cut)
+        with self.assertRaises(IdempotencyConflict):
+            self.req(next_midnight(self.cut), count=1)
+        with self.assertRaises(Forbidden):
+            self.req(self.cut, actor="p9")
+
+    def test_count_mismatch(self):
+        with self.assertRaises(RevisionConflict):
+            self.req(self.cut, count=1)
+        self.assertEqual(m9.batch_count(self.conn, "ev1"), 0)
+        self.req(self.cut)
+        with self.assertRaises(RevisionConflict):
+            self.req(next_midnight(self.cut), rid="b-2", count=0)
+
+    def test_later_batch_needs_rule(self):
+        # 初回は later_batch_rule を問わない。後続の抽選は later_bernoulli_initial_rate のときだけ
+        # マニフェストは承認後に書き換えられないので、読み出しの結果を差し替える
+        real = m9.m9_config
+
+        def placeholder(manifest):
+            return {**real(manifest), "later_batch_rule": "P2-7 で確定"}
+
+        patcher = mock.patch.object(m9, "m9_config", placeholder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        first, _ = self.req(self.cut)
+        self.assertEqual(first["population"]["rule"], m9.RULE_INITIAL)
+        setup_oral_pending(self.conn, "a2", "s2", do_release=False)
+        self.fill("a2")
+        self.ready_of("a2")
+        with self.assertRaises(StateConflict) as cm:
+            self.req(next_midnight(datetime.datetime.now(m9.JST)), rid="b-2", count=1)
+        self.assertIn("later_batch_rule", str(cm.exception))
+        self.assertEqual(m9.batch_count(self.conn, "ev1"), 1)
