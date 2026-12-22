@@ -10,6 +10,7 @@ from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
+from n1.web.format import state_label
 from n1.web.strings import t
 
 router = Router()
@@ -52,7 +53,7 @@ def submit_quiz(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state != AttemptState.PREDICTING:
-            raise StateConflict(t("msg_quiz_state", state=att.state.value))
+            raise StateConflict(t("msg_quiz_state", state=state_label(att.state.value)))
         quiz = svc.for_ctx(req.ctx).quiz
         student_quiz = svc.require(quiz.student_quiz, t("nc_quiz_show"))
         submit = svc.require(quiz.submit_answers, t("nc_quiz_submit"))

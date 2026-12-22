@@ -186,7 +186,7 @@ class StubDay3FlowTest(UiTest):
 
         # PREDICTING：2 問を表示する。鍵・YES/NO の区別・case_id・AC・purpose は出さない
         page = self.page()
-        self.assertIn("PREDICTING (current)", page)
+        self.assertIn("mutation quiz (current)", page)
         for text in ("Problem 1", "Problem 2", "library_submission.py", "days = 21", "days = 22", "borrow", "変異で結果が変わるか",
                      "最後の一覧の件数", "期限の検査", "捕まらない", "理由を説明する", 'name="p1_q2_1"', 'name="p2_q3"'):
             self.assertIn(text, page)
@@ -216,9 +216,9 @@ class StubDay3FlowTest(UiTest):
 
         # ORAL_PENDING：学生には提出済みと成績の待ちだけ（点・正誤・答えの中身は出さない）
         page = self.page()
-        self.assertIn("ORAL_PENDING (current)", page)
+        self.assertIn("waiting for oral (current)", page)
         self.assertIn("submitted", page)
-        self.assertIn("After the professor finalizes (FINAL), only the total is shown", page)
+        self.assertIn("After the professor finalizes the grade, only the total is shown", page)
         self.assertNotIn("問題 1 の理由", page)
         self.assertNotIn("Oral exam", page)
         self.assertNotIn(SECRET_MARKER, page)
@@ -242,7 +242,7 @@ class StubDay3FlowTest(UiTest):
     def test_not_connected_freeze_p2_quiz_and_grading_are_503(self):
         self.install(quiz=False, freeze_p2=False)
         page = self.page()
-        self.assertIn("Part 2 submission (freeze, L3): Not connected", page)
+        self.assertIn("Part 2 submission: Not connected", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
                       {"request_id": hidden_value(page, "request_id"), "revision": "4"})
         self.assertEqual(r.status, 503)
@@ -250,7 +250,7 @@ class StubDay3FlowTest(UiTest):
 
         self.flow.freeze_p2(self.conn, self.aid, actor_id=self.student_id, request_id="fz2", expected_revision=4)
         page = self.page()
-        self.assertIn("Showing the mutation quiz (L4 student_quiz): Not connected", page)
+        self.assertIn("Showing the mutation quiz: Not connected", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", {"request_id": "ui-q", "revision": "5"})
         self.assertEqual(r.status, 503)
 
@@ -259,14 +259,14 @@ class StubDay3FlowTest(UiTest):
         prof.cookies = dict(self.student.cookies)
         prof.get("/demo/switch?role=professor")
         page = self.page(prof)
-        self.assertIn("Showing the grade (L5): Not connected", page)
-        self.assertIn("Recording the professor slots (L5): Not connected", page)
+        self.assertIn("Showing the grade: Not connected", page)
+        self.assertIn("Recording the professor slots: Not connected", page)
         for action in ("oral", "professor_inputs", "ready", "finalize", "refresh_ready"):
             r = form_post(prof, f"/ui/attempts/{self.aid}/{action}", {"request_id": "ui-" + action, "revision": "5"})
             self.assertEqual(r.status, 503, action)
         # M9：一覧は「未接続」、バッチの POST は教授なら 503、学生なら 403
         home = prof.get("/ui/").text
-        self.assertIn("Reading sample view (L5): Not connected", home)
+        self.assertIn("Reading sample view: Not connected", home)
         batch = {"request_id": "ui-m9", "revision": "0", "cutoff_jst": "2026-12-22T00:00:00+09:00"}
         self.assertEqual(form_post(prof, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 503)
         self.assertEqual(form_post(self.student, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 403)
@@ -294,7 +294,7 @@ class StubDay3FlowTest(UiTest):
         self.assertEqual(r.status, 200, r.text)
         self.assertEqual(calls, [4])
         self.assertIn("Quiz preparation on hold", r.text)
-        self.assertIn("REVISING (current)", r.text)
+        self.assertIn("revising (Part 2) (current)", r.text)
         # 読み直しても出す（P2 は凍結済みで REVISING のまま）
         self.assertIn("Quiz preparation on hold", self.page())
 
@@ -411,14 +411,14 @@ class RealL4L5UiTest(L5.TempDirTest):
         L5.setup_oral_pending(self.conn, "a1", "s1")
         p1 = self.client("p1")
         page = self.page("p1")
-        for text in ("ORAL_PENDING (current)", "Oral exam", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz answers and Q4 scoring",
+        for text in ("waiting for oral (current)", "Oral exam", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz answers and Q4 scoring",
                      "説明", "Grade (professor)", "pending", "Professor slots", "Finish grading and mark it ready"):
             self.assertIn(text, page)
         # 学生の画面には口頭・Quiz の記録・鍵・内訳を出さない
         student_page = self.page("s1")
         for word in ("Oral exam", "C2-Q1", "Score Q4", "Grade (professor)", "answer_key", "Professor slots"):
             self.assertNotIn(word, student_page)
-        self.assertIn("After the professor finalizes (FINAL), only the total is shown", student_page)
+        self.assertIn("After the professor finalizes the grade, only the total is shown", student_page)
         self.assertEqual(self.client("s2").get("/ui/attempts/a1").status, 403)
 
         # 口頭：三点照合の不一致は L5 が 409、学生は 403、This is a resend of the same requestは記録を増やさない

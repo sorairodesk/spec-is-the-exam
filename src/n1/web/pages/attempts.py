@@ -22,7 +22,7 @@ def attempt_rows(rows: Iterable[Any], *, show_student: bool) -> Raw:
         cells = [f'<span class="mono">{e(r["attempt_id"])}</span>']
         if show_student:
             cells.append(e(r["student_name"]))
-        cells += [f'{e(r["state"])} ({e(state_label(r["state"]))})', e(r["revision"]), e(jst(r["deadline_utc"]))]
+        cells += [e(state_label(r["state"])), e(r["revision"]), e(jst(r["deadline_utc"]))]
         body.append((f'/ui/attempts/{r["attempt_id"]}', cells, False))
     if not body:
         return Raw(f"<p>{e(t('attempts_none'))}</p>")
@@ -51,7 +51,7 @@ def attempt_summary(att: Any, *, viewer_role: str) -> Raw:
         f'{state_steps(att.state.value)}'
         + str(kv_table([
             (t("attempts_col_attempt"), f'<span class="mono">{e(att.attempt_id)}</span>'),
-            (t("attempts_col_state"), f"{e(att.state.value)} ({e(state_label(att.state.value))})"),
+            (t("attempts_col_state"), e(state_label(att.state.value))),
             (t("attempts_revision_long"), e(att.revision)),
             (t("attempts_col_deadline"), e(jst(att.deadline_utc))),
             (t("attempts_viewer"), e(viewer)),
