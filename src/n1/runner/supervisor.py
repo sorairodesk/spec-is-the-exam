@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import binascii
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -27,15 +28,29 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import limits as limits_mod
-from ._types import CaseResult, RunMeta, RunResult, StepObservation
+from n1.contracts import CaseResult, RunResult, StepObservation
 
-IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d2")
+from . import limits as limits_mod
+
+IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d2b")
+# 公式の契約モジュール（interfaces §9.2）。run_cases は学生が出した library_contract.py を必ずこれで置き換える。
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CONTRACT_PATH = REPO_ROOT / "materials" / "public" / "library_contract.py"
+CONTRACT_NAME = "library_contract.py"
 JST = datetime.timezone(datetime.timedelta(hours=9))
 CGROUP_ROOT = "/sys/fs/cgroup"
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OUTCOMES = ("completed", "case_timeout", "case_memory", "case_output_limit", "malformed", "missing")
 KINDS = ("state", "return", "raise")
+
+
+@dataclass(frozen=True)
+class RunMeta:
+    """run_cases の呼び出し情報（interfaces §7 の L2）。n1.contracts に無いのでここに置く。"""
+    run_id: str
+    exam_version_id: str | None = None
+    attempt_id: str | None = None
+    snapshot_id: str | None = None
 
 
 def data_dir() -> str:
@@ -573,8 +588,13 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     """worker 1 つ = Run 1 つ。ケースごとに worker 内で学生プロセスを作る。
 
     run_id・case_id は安全な識別子（^[A-Za-z0-9._-]{1,128}$、".." を含まない）でなければ ValueError。
-    case_id の重複も ValueError。code_files の library_contract.py は、呼び出し側が公式の契約モジュールを置く。
+    case_id の重複も ValueError。code_files の library_contract.py は、学生が出したものがあっても
+    公式の契約（CONTRACT_PATH）で必ず置き換える。置き換えた契約の sha256 を監督記録に残す。
     """
+    contract = CONTRACT_PATH.read_bytes()
+    code_files = dict(code_files)
+    replaced = CONTRACT_NAME in code_files and code_files[CONTRACT_NAME] != contract
+    code_files[CONTRACT_NAME] = contract
     lim = limits_mod.get(limits_id)
     run_id = run_meta.run_id
     if not is_safe_id(run_id):
@@ -606,8 +626,10 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
         parsed_box["p"] = parse_channel(chan, run_id, nonces, run_nonce)
         return parsed_box["p"]["summary"]
 
+    note = "contract=%s sha256=%s%s" % (CONTRACT_NAME, hashlib.sha256(contract).hexdigest(),
+                                         " (submitted copy replaced)" if replaced else "")
     rec, _out, _err, chan = run_container(run_id=run_id, lim=lim, stdin_bytes=payload, record_dir=rdir,
-                                          summary_parser=summary_parser)
+                                          summary_parser=summary_parser, note=note)
     if not rec.launched:
         return RunResult(run_id, "n1.run/v1", "infra_error", "supervisor: %s" % rec.error, rec.image_digest,
                          limits_id, (), rec.started_utc, rec.ended_utc, log_ref)
