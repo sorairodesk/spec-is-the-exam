@@ -265,14 +265,7 @@ def case_index() -> dict:
 
 
 def add_day4_rows(conn, attempt_id: str) -> None:
-    """FINAL の証拠に要る M8・M9 の行（Day 4 の L5 が書く。ここでは fixture）。"""
-    grade_id = conn.execute(
-        "SELECT grade_id FROM grades WHERE attempt_id=? AND state='ready' ORDER BY rowid DESC LIMIT 1", (attempt_id,)
-    ).fetchone()["grade_id"]
-    conn.execute(
-        "INSERT INTO m8_results(attempt_id, grade_id, format_gap_json, delta_json, source) VALUES (?,?,'{}','{}','student_revision')",
-        (attempt_id, grade_id),
-    )
+    """FINAL の証拠に要る M9 の行（fixture）。M8 は READY の遷移が書く。抽選の本体は test_m9 で確かめる。"""
     conn.execute(
         "INSERT OR IGNORE INTO m9_batches(batch_id, exam_version_id, cutoff_jst) VALUES ('b1','ev1','2026-12-25T00:00:00+09:00')"
     )
