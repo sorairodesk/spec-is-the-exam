@@ -210,6 +210,23 @@ class FreezeP2Test(P2Flow):
                               quiz_runner=FakeQuizRunner(self.original_sha()))
         self.assertEqual((att.state, att.revision), (AttemptState.PREDICTING, 5))
 
+    def test_ui_freeze_p2_entry(self):
+        """L6 が拾う n1.specgate.freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt。"""
+        self.revising()
+        kw = dict(spec_json=dev_spec(2), code_files={"library_submission.py": P2_CODE}, test_files=P2_TESTS,
+                  contract_run=self.contract)
+        self.assertEqual(self.status_of(specgate.freeze_p2, self.conn, self.aid, actor_id=self.uid,
+                                        request_id="f2", expected_revision=3, **kw), 409)  # CHANGE_OPEN
+        self.predict()
+        held = specgate.freeze_p2(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+                                  runner="fake", **kw)
+        self.assertEqual((held.state, held.revision), (AttemptState.REVISING, 4))  # 準備保留
+        att = specgate.freeze_p2(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+                                 quiz_runner=FakeQuizRunner(self.original_sha()), **kw)
+        self.assertEqual((att.state, att.revision), (AttemptState.PREDICTING, 5))
+        self.assertEqual(self.status_of(specgate.freeze_p2, self.conn, self.aid, actor_id=self.uid,
+                                        request_id="f9", expected_revision=5, **kw), 409)
+
     # ------------------------------------------------------------ 準備保留
 
     def test_infra_error_in_mutation_run_holds_in_revising_and_resend_resumes(self):

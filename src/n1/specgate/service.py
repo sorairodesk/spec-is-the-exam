@@ -190,6 +190,7 @@ def _artifact_from_response(response: dict, *, replayed: bool) -> GenerationArti
         provider=response["provider"],
         is_replay=bool(response["is_replay"]),
         files=dict(response["files"]),
+        test_files=dict(response.get("test_files") or {}),
         artifact_sha=response["artifact_sha"],
         replay_id=response.get("replay_id"),
         match=response.get("match"),
@@ -690,7 +691,8 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
     省いた入力は次で補う。
     - spec_json: latest_spec（一時保存がなければ 409）。
     - code_files・test_files: 保存した仕様を provider（既定は n1.generation.default_provider()）で再生した
-      生成物を split_generated で分けたもの。生成物にテストがなければ、テストは空の tree として固定する。
+      生成物を split_generated で分けたもの。学生テストには再生データの x_test_files も加える。
+      生成物にテストがなければ、テストは空の tree として固定する。
     - store: evidence_store_for(conn)。
     contract_run・runner は freeze_p1 にそのまま渡す（既定は L2 の contract_run と Config.runner_mode）。
     """
@@ -708,6 +710,7 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
         artifact = provider.generate(spec_json, attempt_id=attempt_id, phase="P2" if p2 else "P1",
                                      request_id=request_id)
         gen_code, gen_tests = split_generated(dict(artifact.files))
+        gen_tests.update(artifact.test_files)  # 再生データの x_test_files（student_test_sha の元）
         if code_files is None:
             code_files = gen_code
         if test_files is None:
@@ -723,3 +726,18 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
               spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
               require_tests=require_tests, contract_run=contract_run, runner=runner)
     return attempts.get_attempt(conn, attempt_id)
+
+
+def freeze_revised(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
+                   **options) -> Attempt:
+    """REVISING -> PREDICTING（UI 向けの形）。n1.specgate.freeze_p2 として公開する。
+
+    REVISING 以外は 409。そのほかは freeze と同じで、options も freeze にそのまま渡す。
+    出題の準備が保留になったら、REVISING のままの Attempt を返す（audit に quiz.pending が残る）。
+    """
+    att = attempts.get_attempt(conn, attempt_id)
+    _require_owner(att, actor_id)
+    if AttemptState(att.state) != AttemptState.REVISING:
+        raise StateConflict(f"P2 の凍結は REVISING でだけできる（今は {att.state}）")
+    return freeze(conn, attempt_id, actor_id=actor_id, request_id=request_id,
+                  expected_revision=expected_revision, **options)
