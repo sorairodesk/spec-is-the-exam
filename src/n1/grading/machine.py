@@ -10,11 +10,17 @@
 - Run が無い・status='infra_error'（準備保留）・採点対象のケースが欠けているか invalid（欠測）なら未判定。
   L2 の contract_scores はこの区別と保留の理由を返さないので、L5 は Run ごとに latest_run と run_score で読む。
 - result_json.runner == "fake" の Run も採点に使うが、戻り値の runs に runner を残し、Grade に記録する。
-- P1 対応（P1-TRACE）は runs から決まらないので、ここでは返さない（未接続の未判定になる）。
+- P1 対応（P1-TRACE）は L3 の `n1.specgate.p1_trace(conn, attempt_id)` を呼んだときに読み込む（lazy import）。
+  点は confirmed / required × 10。関数が無ければ項目を入れない（「未接続」の未判定）。pending・required=0・
+  値の不正・P1 snapshot との食い違いは未判定にする。
+- Run の ID：p1_run_id は P1 契約の Run。p2_run_id は F2P と P2P が同じ Run（p2_contract）から来たときだけ
+  置き、別々の Run なら None にする（L2 の contract_scores と同じ決め方）。個別の ID は f2p_run_id・
+  p2p_run_id に置き、Grade の components にも残す。
 """
 
 from __future__ import annotations
 
+import importlib
 import sqlite3
 from typing import Any, Mapping
 
@@ -121,11 +127,55 @@ def maintenance(p1_run, p2_run, ids: list[str], purpose: str) -> dict | None:
     return out
 
 
+def p1_trace_provider():
+    """L3 の P1 追跡の関数。無ければ None（未接続）。"""
+    try:
+        mod = importlib.import_module("n1.specgate")
+        fn = getattr(mod, "p1_trace")
+    except (ImportError, AttributeError):
+        return None
+    return fn if callable(fn) else None
+
+
+def _is_count(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def p1_trace_input(conn: sqlite3.Connection, attempt_id: str, p1_snapshot_id: str | None) -> dict | None:
+    """P1-TRACE の項目。関数が無ければ None（項目を入れず「未接続」）。"""
+    fn = p1_trace_provider()
+    if fn is None:
+        return None
+    try:
+        res = fn(conn, attempt_id)
+    except StateConflict as exc:
+        return {"pending": f"P1 追跡を判定できない（{exc}）"}
+    if not isinstance(res, Mapping):
+        return {"pending": "P1 追跡の戻り値が不正"}
+    if res.get("pending"):
+        return {"pending": "P1 追跡が未判定"}
+    confirmed, required = res.get("confirmed"), res.get("required")
+    if not _is_count(required) or not _is_count(confirmed):
+        return {"pending": "P1 追跡の confirmed・required が整数でない"}
+    if required <= 0:
+        return {"pending": "P1 追跡の required が 0（未判定）"}
+    if not 0 <= confirmed <= required:
+        return {"pending": f"P1 追跡の confirmed {confirmed} が 0〜{required} の外"}
+    snap = res.get("snapshot_id")
+    if snap is not None and snap != p1_snapshot_id:
+        return {"pending": "P1 追跡の snapshot が P1 snapshot と違う"}
+    return {"passed": confirmed, "denominator": required, "snapshot_id": snap}
+
+
 def runs_machine_inputs(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver | None = None) -> dict:
     """MachineInputs の既定。形は grade._machine_sub の説明のとおり。"""
     att = attempts.get_attempt(conn, attempt_id)
     ev = get_exam_version(conn, att.exam_version_id)
     out: dict[str, Any] = {"runs": {}, "fake_runner": False}
+    p1 = evidence.snapshot(conn, attempt_id, "P1")
+    trace = p1_trace_input(conn, attempt_id, p1["snapshot_id"] if p1 else None)
+    if trace is not None:
+        out["p1_trace"] = trace
     try:
         index = load_json(ev.manifest, INDEX_ITEM, resolver or default_resolver())
         ids = suite_ids(index, ev.selected_card)
@@ -133,7 +183,6 @@ def runs_machine_inputs(conn: sqlite3.Connection, attempt_id: str, *, resolver: 
         reason = f"ケース索引を読めない（{exc}）"
         return {**out, "p1_contract": {"pending": reason}, "f2p": {"pending": reason}, "p2p": {"pending": reason}}
 
-    p1 = evidence.snapshot(conn, attempt_id, "P1")
     if p1 is None:
         out["p1_contract"] = {"pending": "P1 の snapshot がない"}
     else:
@@ -143,8 +192,8 @@ def runs_machine_inputs(conn: sqlite3.Connection, attempt_id: str, *, resolver: 
         out["p1_run_id"] = info["run_id"] if info else None
 
     p2 = evidence.snapshot(conn, attempt_id, "P2")
-    p2_ids: list[str] = []
     for purpose, label in (("f2p", "F2P"), ("p2p", "P2P")):
+        out[f"{purpose}_run_id"] = None
         if p2 is None:
             out[purpose] = {"pending": "P2 の snapshot がない"}
             continue
@@ -152,12 +201,14 @@ def runs_machine_inputs(conn: sqlite3.Connection, attempt_id: str, *, resolver: 
         out[purpose], info = _count(run, ids[purpose], label, purpose)
         out["runs"][purpose] = info
         if info:
-            p2_ids.append(info["run_id"])
+            out[f"{purpose}_run_id"] = info["run_id"]
         if p1 is not None:
             p1_run = _load_run(conn, p1["snapshot_id"], purpose) or _load_run(conn, p1["snapshot_id"], "p2_contract")
             diag = maintenance(p1_run, run, ids[purpose], purpose.upper())
             if diag is not None:
                 out.setdefault("maintenance", {})[purpose] = diag
-    out["p2_run_id"] = p2_ids[0] if p2_ids else None
+    # 1つの列に2つの Run は入らない。F2P と P2P が同じ Run のときだけ置く（個別は f2p_run_id・p2p_run_id）
+    same = out["f2p_run_id"] is not None and out["f2p_run_id"] == out["p2p_run_id"]
+    out["p2_run_id"] = out["f2p_run_id"] if same else None
     out["fake_runner"] = any(i and i.get("runner") == FAKE_RUNNER for i in out["runs"].values())
     return out
