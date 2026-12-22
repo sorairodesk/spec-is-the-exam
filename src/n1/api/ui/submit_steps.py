@@ -105,6 +105,7 @@ def again_step(req: Request) -> Response:
             att, common.new_request_id(), code_open=att.state == AttemptState.REVISING and not p2_frozen,
             ticket_missing=att.state == AttemptState.REVISING and conn.execute(
                 "SELECT 1 FROM change_tickets WHERE attempt_id=?", (att.attempt_id,)).fetchone() is None,
+            code_done=p2_frozen,
             spec=spec, spec_open=att.state == AttemptState.REVISING and not p2_frozen,
             spec_connected=services.spec.save_spec is not None,
             code_connected=services.spec.freeze_p2 is not None,

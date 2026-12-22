@@ -52,6 +52,14 @@ ol.stage-bar li.stage.current { background: var(--accent); }
 }
 .btn.btn-advance:hover, button.btn-advance:hover { background: var(--accent-fill); border-color: var(--accent); filter: brightness(0.95); }
 .btn.btn-advance:disabled, button.btn-advance:disabled { opacity: 0.4; }
+/* 押せないボタンは、hover しても変わらず、塗りも縁もなくして「押せない」と分かるようにする */
+.btn:disabled:hover, button:disabled:hover { background: var(--surface-control); border-color: transparent; filter: none; }
+.btn.btn-advance:disabled, button.btn-advance:disabled,
+.btn.btn-advance:disabled:hover, button.btn-advance:disabled:hover {
+  background: var(--surface-control); border: var(--border-hair) dashed var(--line-strong); font-weight: normal;
+  opacity: 0.45; cursor: not-allowed; filter: none;
+}
+.disabled-reason { margin: var(--space-2) 0 0; }
 @media (max-width: 800px) {
   .btn, button { min-height: var(--size-control-touch); }
 }
