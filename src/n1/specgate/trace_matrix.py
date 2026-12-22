@@ -276,7 +276,54 @@ def _add_imports(code: _Code, modules: _Modules, path: str, node: ast.ImportFrom
     target = modules.target(path, node)
     if target is None:
         return
-    for alias in node.names:
+    _add_names(code, modules, target, node.names)
+
+
+def _add_star_module(code: _Code, modules: _Modules, target: str) -> None:
+    """`from <target のモジュール> import *` と同じ扱いにする。"""
+    _add_names(code, modules, target, [ast.alias(name="*")])
+
+
+def _module_aliases(modules: _Modules, path: str, tree: ast.Module) -> dict[str, str]:
+    """入口のファイルで、提出したモジュールを指す名前 → そのファイル。
+    `from pkg import mod [as m]`・`import pkg.mod as m` の形（`import pkg.mod` は pkg に束縛されるので数えない）。"""
+    out: dict[str, str] = {}
+    for node in _top_statements(tree.body):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                sub = _sub_module(modules, path, node, alias.name)
+                if sub is not None:
+                    out[alias.asname or alias.name] = sub
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    sub = modules._path_for(alias.name)  # noqa: SLF001
+                    if sub is not None:
+                        out[alias.asname] = sub
+    return out
+
+
+def _sub_module(modules: _Modules, path: str, node: ast.ImportFrom, name: str) -> str | None:
+    """`from X import name` の name が、X の下のモジュール（name.py か name/__init__.py）を指すときのファイル。"""
+    probe = ast.ImportFrom(module=f"{node.module}.{name}" if node.module else name, names=[], level=node.level)
+    return modules.target(path, probe)
+
+
+def _updates_globals_from(node: ast.stmt, aliases: dict[str, str]) -> list[str]:
+    """`globals().update(...)` の引数に出てくるモジュール名の指すファイル（vars(m)・m.__dict__ など）。"""
+    call = node.value if isinstance(node, ast.Expr) else None
+    if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "update"):
+        return []
+    owner = call.func.value
+    if not (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "globals"):
+        return []
+    return [aliases[n] for n in sorted(_loaded_names(call)) if n in aliases]
+
+
+def _add_names(code: _Code, modules: _Modules, target: str, names_: list) -> None:
+    for alias in names_:
         if alias.name == "*":
             tree = modules.tree(target)
             names = [n.name for n in _top_statements(tree.body) if isinstance(n, _DEF_TYPES)] if tree else []
@@ -308,8 +355,11 @@ def _scan_code(code_files: dict) -> _Code:
 
     code = _Code(status="parsed", file=path)
     modules = _Modules(code_files, path)
+    aliases = _module_aliases(modules, path, tree)
     defs: list[tuple[str, ast.AST]] = []
     for node in _top_statements(tree.body):
+        for module_file in _updates_globals_from(node, aliases):
+            _add_star_module(code, modules, module_file)
         if isinstance(node, _DEF_TYPES):
             defs.append((node.name, node))
             if node.name.startswith("_"):
