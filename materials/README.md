@@ -7,9 +7,19 @@ ForgeHacks N1「The Spec Is the Exam」の教材資産をまとめた層であ�
 | 鍵の版 | 固定 commit | 内容 |
 | --- | --- | --- |
 | K-2026.12.22-1 | `dd250d73a7a84b8a0a4ddd775e3a6f2dfbb52100` | Day 1 の初版。G2 57件、G4 5行、台本、変異テンプレート |
-| K-2026.12.22-2 | この版を足した commit（PR #4 の本文に記載） | PR #4 の自動レビューへの訂正版。旧版のファイルは残し、`*.v2.json` などを足した |
+| K-2026.12.22-2 | `97bfbab` | PR #4 の自動レビューへの訂正版。旧版のファイルは残し、`*.v2.json` などを足した |
+| K-2026.12.22-3 | この版を足した commit（PR の本文に記載） | Day 3 の追補。変異テンプレートの枠の並び順（`*.v3.json`）、デモの再生データ、デモの P2 仕様を足した |
 
-`expected/` の既存ファイルは書き換えない。直すときは新しい版のファイルを足す。生成器（`tools/build_assets.py`・`tools/build_v2.py`）は、既にあるファイルへ違う内容を書こうとすると `FrozenAssetError` で止まる。版ごとの変更と理由は `CHANGELOG.md` にある。
+`expected/` の既存ファイルは書き換えない。直すときは新しい版のファイルを足す。生成器（`tools/build_assets.py`・`tools/build_v2.py`・`tools/build_v3.py`）は、既にあるファイルへ違う内容を書こうとすると `FrozenAssetError` で止まる。版ごとの変更と理由は `CHANGELOG.md` にある。
+
+### ファイルの鍵の版と全体の鍵の版
+
+各ファイルの `answer_key_version` は、そのファイルを出した版、または最後に中身を変えた版である。いま有効な鍵の版は `MANIFEST-ASSETS.json` のトップレベルの `answer_key_version` で決まる。そのため、たとえば `expected/g4/g4.json` は中身を変えていないので K-2026.12.22-1 を名乗り、テンプレートは `*.v3.json` が K-2026.12.22-3 を名乗る。この食い違いは意図したもので、誤りではない。
+
+読む側は版の一致を求めず、次の2つを確かめる。
+
+1. ファイルの版（マニフェストの各項目の `x_issued_in_key`）が、トップレベルの `answer_key_version` 以下であること。
+2. ファイルの sha256 が、マニフェストの項目と一致すること。
 
 ## 現行の版の置き場所
 
@@ -29,13 +39,15 @@ ForgeHacks N1「The Spec Is the Exam」の教材資産をまとめた層であ�
 | `expected/cases/<suite>/` | 台本ごとの期待値 | staff |
 | `expected/g2/index.v2.json` | G2 の57件の最新版の一覧 | staff |
 | `expected/g4/g4.json` | G4 の5行 | staff |
-| `mutation/templates/*.v2.json`、`mutation/q3-pool.v2.json` | 変異テンプレート6件と Q3 の候補プール | staff |
+| `mutation/templates/*.v3.json`、`mutation/q3-pool.v2.json` | 変異テンプレート6件（枠の並び順 `slot_order` を含む）と Q3 の候補プール | staff |
+| `generation/replay/*.json` | デモ用の再生データ（`n1.replay/v1`）。保存済みの生成物で、Claude API は呼ばない | staff |
+| `fixtures/demo/spec-c2-p2.json` | デモの合成 C2 の P2 仕様 | staff |
 | `fixtures/quiz/quiz-*.v2.json` | 固定クイズ3件の模擬回答 | staff |
 | `oral/oral-bank.v2.json` | 口頭試問の問題集 | staff |
 | `tools/` | 正準 JSON、教師モデル、F 規則のオラクル、生成器、マニフェスト | staff |
 | `MANIFEST-ASSETS.json` | 現行の資産の sha256、ハッシュの方式、公開区分。旧版は `x_superseded` | staff |
 
-旧版（`library_contract.py`、`grading/rubric.json`、`*.json` のうち `*.v2.json` で置き換えたもの）は固定の記録として残している。旧版は staff 扱いで、学生に配らない。
+旧版（`library_contract.py`、`grading/rubric.json`、`*.json` や `*.v2.json` のうち新しい版で置き換えたもの）は固定の記録として残している。旧版は staff 扱いで、学生に配らない。
 
 ## P1 契約の分母（指摘1）
 
@@ -60,6 +72,7 @@ ForgeHacks N1「The Spec Is the Exam」の教材資産をまとめた層であ�
 - AST 変換の種類は `boundary`、`initial_value`、`order`、`exception` の4つだけ。
 - `fallback_reason` は p2_contract_fail、ast_unmatched、witness_fail のいずれか。
 - 学生には YES/NO の区別、問題の内訳、順序の規則を見せない（設計 §5.1）。公開のルーブリックでは2問を `quiz_slot_1`・`quiz_slot_2` と呼ぶ。
+- どちらの問題をどちらの枠に置くかは、テンプレートの `slot_order`（K-2026.12.22-3 の `*.v3.json`）で固定する。
 
 詳しくは `mutation/README.md` に書いた。
 
@@ -83,9 +96,21 @@ interfaces.md §9.2 で追認された。
 - F 規則の判定パラメータ（F02 の 4/5、F08 の文の規則など）も L0 で定義した。F06 は仕様の文字列全体を NFKC で正規化してから語を探し、位置は原文の文字位置で返す。
 - dev の spec-3 には重複する AC がない。F13 は不正な参照（A4 が存在しない R9 を指す）と、参照されない R を検出する。
 
+## デモの再生データ
+
+API のクレジットが尽きたため（決定 D1）、製品の生成は再生だけで行う。`generation/replay/` に `n1.replay/v1` 形式の3件を置いた。
+
+| ファイル | `match` | 段階 | コード | 学生テスト |
+| --- | --- | --- | --- | --- |
+| `default.json` | `default` | P1 | `reference/p1` をそのまま | P1 の6件 |
+| `dev1-p1.json` | `fixtures/dev/spec-1.json` の正準 SHA | P1 | `reference/p1` をそのまま | P1 の6件 |
+| `demo-c2-p2.json` | `fixtures/demo/spec-c2-p2.json` の正準 SHA | P2 | `reference/c2` をそのまま | P2 の7件 |
+
+学生テストは `x_test_files` に置いた。`n1.replay/v1` には学生テストの欄がないので、`x_` の拡張として足した。どれも保存済みの生成物で、実際の開講では使わない。
+
 ## `x_` 拡張フィールド
 
-`x_mutant_steps`（変異版の台本）、`x_evidence`、`x_hash_basis`、`x_note`、`x_visibility`、`x_supersedes`（置き換えた旧版）、`x_superseded`、`x_changes`、`x_q4_corrections`。
+`x_mutant_steps`（変異版の台本）、`x_evidence`、`x_hash_basis`、`x_note`、`x_visibility`、`x_supersedes`（置き換えた旧版）、`x_superseded`、`x_changes`、`x_q4_corrections`、`x_issued_in_key`（マニフェストの項目。そのファイルを出した鍵の版）、`x_test_files`・`x_phase`・`x_saved_artifact`・`x_source`（再生データ）。
 
 ## 未解決
 
