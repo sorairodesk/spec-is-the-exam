@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import unittest
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
@@ -22,7 +23,10 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
 from n1.runner import RunMeta, supervisor, suite  # noqa: E402
 
 LID = "L-2026.12.22-2"
-STAMP = time.strftime("%Y%m%dT%H%M%S")
+# 実行ごとに一意。同じ秒に別のプロセスが走らせても、コンテナ名が重ならない
+STAMP = "%s-%s" % (time.strftime("%Y%m%dT%H%M%S"), uuid.uuid4().hex[:6])
+# このテストの実行が作るコンテナ名の接頭辞（run_id はすべて ref-<STAMP>- で始める）
+MINE = "n1-run-ref-%s-" % STAMP
 REF = supervisor.REPO_ROOT / "materials" / "reference"
 EXPECT_CLASS = {"F2P": "achieved", "P2P": "kept"}
 
@@ -44,9 +48,10 @@ class ReferenceCasesTest(unittest.TestCase):
     maxDiff = None
 
     def tearDown(self):
-        out = subprocess.run(["podman", "ps", "-a", "--filter", "name=n1-run-", "--format", "{{.Names}}"],
-                             capture_output=True, text=True).stdout.strip()
-        self.assertEqual(out, "", "container left behind")
+        # このテストの実行が作ったコンテナだけを見る（ほかのテスト・層の podman と並行しても誤検知しない）
+        out = subprocess.run(["podman", "ps", "-a", "--filter", "name=" + MINE, "--format", "{{.Names}}"],
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual([n for n in out if n.startswith(MINE)], [], "container left behind")
 
     def test_p1_contract_on_p1_reference(self):
         cases = suite.load_suite("p1_contract")

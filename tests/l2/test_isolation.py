@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import unittest
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
@@ -22,7 +23,17 @@ from n1.runner.compare import compare  # noqa: E402
 
 LID = "L-2026.12.22-2"
 LIM = limits.get(LID)
-STAMP = time.strftime("%Y%m%dT%H%M%S")
+# 実行ごとに一意。同じ秒に別のプロセスが走らせても、コンテナ名が重ならない
+STAMP = "%s-%s" % (time.strftime("%Y%m%dT%H%M%S"), uuid.uuid4().hex[:6])
+# このテストの実行が作るコンテナ名の接頭辞（supervisor は n1-run-<run_id>-<乱数> と名付ける）
+MINE = "n1-run-poc-%s-" % STAMP
+
+
+def my_containers():
+    """このテストの実行が作ったコンテナのうち、まだ残っているもの。ほかのテスト・層のものは見ない。"""
+    out = subprocess.run(["podman", "ps", "-a", "--filter", "name=" + MINE, "--format", "{{.Names}}"],
+                         capture_output=True, text=True, check=True).stdout.split()
+    return [n for n in out if n.startswith(MINE)]
 
 
 def have_image():
@@ -85,9 +96,18 @@ class IsolationTest(unittest.TestCase):
     maxDiff = None
 
     def tearDown(self):
-        out = subprocess.run(["podman", "ps", "-a", "--filter", "name=n1-run-", "--format", "{{.Names}}"],
-                             capture_output=True, text=True).stdout.strip()
-        self.assertEqual(out, "", "container left behind")
+        self.assertEqual(my_containers(), [], "container left behind")
+
+    def test_teardown_check_sees_own_leftover(self):
+        """後片付けの確認を自分の接頭辞に絞っても、自分の残したコンテナは見つける。"""
+        name = MINE + "leftover-probe"
+        subprocess.run(["podman", "create", "--name", name, "--network", "none", supervisor.IMAGE, "true"],
+                       capture_output=True, check=True)
+        try:
+            self.assertIn(name, my_containers())
+        finally:
+            subprocess.run(["podman", "rm", "-f", name], capture_output=True, check=True)
+        self.assertNotIn(name, my_containers())
 
     def assertOkRun(self, res):
         self.assertEqual(res.status, "ok", res.infra_reason)
