@@ -5,7 +5,14 @@
 生成に渡す入力は学生の仕様（spec_json）だけで、期待値・鍵・カードは渡さない。
 """
 
-from .guard import ALLOWED_STATES, check_allowed, phase_for_state
+from .guard import (
+    ALLOWED_STATES,
+    PREDICTION_NOT_FIXED,
+    check_allowed,
+    check_allowed_in,
+    phase_for_state,
+    require_part2_open,
+)
 from .provider import (
     DEFAULT_REPLAY_DIR,
     REPLAY_SCHEMA,
@@ -17,7 +24,8 @@ from .provider import (
 )
 
 __all__ = [
-    "ALLOWED_STATES", "check_allowed", "phase_for_state",
+    "ALLOWED_STATES", "PREDICTION_NOT_FIXED", "check_allowed", "check_allowed_in", "phase_for_state",
+    "require_part2_open",
     "DEFAULT_REPLAY_DIR", "REPLAY_SCHEMA", "GenerationArtifact", "GenerationProvider",
     "GenerationUnavailable", "ReplayProvider", "default_provider",
 ]

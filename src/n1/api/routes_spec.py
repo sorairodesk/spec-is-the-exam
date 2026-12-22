@@ -14,7 +14,13 @@ from n1.api.router import Request, Response, Router
 from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, StateConflict
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
-from n1.generation import GenerationProvider, check_allowed, default_provider, phase_for_state
+from n1.generation import (
+    GenerationProvider,
+    check_allowed_in,
+    default_provider,
+    phase_for_state,
+    require_part2_open,
+)
 from n1.specgate import GATE_LABEL, parse, run_gate
 from n1.specgate import assets as gate_assets
 from n1.specgate import decisions as m1
@@ -188,6 +194,7 @@ def add_decision(req: Request) -> Response:
         def check(current: Attempt) -> None:
             if current.state not in _DECISION_STATES:
                 raise StateConflict(f"この状態では判断ログを確定できない（{current.state.value}）")
+            require_part2_open(conn, current)  # REVISING（Part 2）は予測の確定後だけ
 
         def build(current: Attempt):
             values = m1.validate(body)
@@ -237,7 +244,7 @@ def generate(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         att = attempts.get_attempt(conn, req.path_params["attempt_id"])
-        check_allowed(att, user.user_id)  # 本文を読む前に 403／409
+        check_allowed_in(conn, att, user.user_id)  # 本文を読む前に 403／409（REVISING は予測の確定も）
         request_id, revision = mutation_headers(req)
         body = _body_object(req)
         spec_json = body.get("spec")
@@ -246,7 +253,7 @@ def generate(req: Request) -> Response:
         provider = _provider(req)
 
         def check(current: Attempt) -> None:
-            check_allowed(current, user.user_id)
+            check_allowed_in(conn, current, user.user_id)
 
         def build(current: Attempt):
             phase = phase_for_state(current.state)

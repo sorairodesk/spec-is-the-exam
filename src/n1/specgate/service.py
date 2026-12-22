@@ -20,6 +20,7 @@ from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, Revis
 from n1.core import attempts, canonical, evidence
 from n1.core.db import new_id, utc_now
 from n1.core.evidence import EvidenceError, EvidenceStore
+from n1.generation.guard import require_part2_open
 
 from .gate import GATE_LABEL
 from .records import gate_for_snapshot, gate_run_effect
@@ -132,6 +133,7 @@ def save_spec(conn, attempt_id: str, spec_json, *, actor_id: str, request_id: st
         _require_owner(current, actor_id)
         if current.state not in SPEC_STATES:
             raise StateConflict(f"仕様を保存できるのは AUTHORING・REVISING だけ（今は {current.state.value}）")
+        require_part2_open(conn, current)  # REVISING（Part 2）の改訂は予測の確定後だけ
 
     def build(current: Attempt):
         now = utc_now()
