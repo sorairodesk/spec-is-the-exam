@@ -1,8 +1,8 @@
 """変異 Quiz の採点の取り込み（設計 §5.1・§6、rubric-internal.json の P2-MUTATION）。
 
 - Q1–Q3 は機械の 0/1 で L4 が採点する。L5 は L4 の採点関数（`MachineScorer`）を呼ぶだけで、自分では判定しない。
-  既定は `n1.mutation.score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}` を探し、
-  無ければ「未接続」として 409 を返す（Day 3 時点で L4 にこの関数はない。接続点として報告する）。
+  既定は `n1.mutation.score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}` を呼ぶ（scorer を
+  渡さなければ毎回探す）。無ければ「未接続」として 409 を返す（L4 に依頼中）。
 - Q4 は教授が二部分（q4_a・q4_b）にそれぞれ 0・1/2・1 を付ける。YES は (mechanism, effect)、
   NO は (invariance, contrast) に当たる。`quiz_scores.q4_mech` に a、`q4_effect` に b を入れる。
 - `quiz_scores` は (quiz_id, answer_id) が主キーで追記のみなので、教授が Q4 を付けたときに
@@ -119,7 +119,7 @@ def record_q4(
             raise StateConflict("answer_id が最新の回答ではない")
         if _score_row(conn, quiz_id, answer["answer_id"]) is not None:
             raise StateConflict("この回答は採点済み（訂正は未対応）")
-        machine = _machine(machine_scorer, conn, quiz_id, answer["answer_id"])
+        machine = _machine(machine_scorer or default_machine_scorer(), conn, quiz_id, answer["answer_id"])
         conn.execute(
             "INSERT INTO quiz_scores(quiz_id, answer_id, q1, q2, q3, q4_mech, q4_effect, scored_by) VALUES (?,?,?,?,?,?,?,?)",
             (quiz_id, answer["answer_id"], machine["q1"], machine["q2"], machine["q3"], q4_db_value(a), q4_db_value(b), scored_by),

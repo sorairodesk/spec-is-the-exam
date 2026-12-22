@@ -2,8 +2,9 @@
 
 - 教授が付ける枠（P1 判断・仕様の改訂・転換判断）は `grades` に state='scoring' の行を追記して持つ。
   最新の行が今の入力で、送られなかった項目は直前の行の値を引き継ぐ。
-- 機械の枠（P1 契約・P1 追跡・F2P・P2P）は `MachineInputs` から受け取る。interfaces §9.6 の
-  `runs.purpose`（`p1_contract`・`p2_contract` など）を L1・L2 が足すまでは既定で「未接続」の未判定を返す。
+- 機械の枠（P1 契約・F2P・P2P）は既定で `machine.runs_machine_inputs` が runs・run_cases から読む
+  （interfaces §9.6 の `runs.purpose`）。`MachineInputs` を渡せば差し替えられる。P1 対応（P1-TRACE）は
+  まだ供給元がなく「未接続」の未判定になる。
 - READY（教授だけ）：予測の確定、口頭2問（三点照合が通る今の記録）、Quiz 2問の採点（Q4 を含む）、
   教授の枠の入力がそろっていること。そろわなければ 409。state='ready' の成績の行を遷移と同じ取引で書く。
 - FINAL（教授だけ）：READY の後。口頭を照合し直し、全枠が判定済みであること。state='final'・finalized_by の
@@ -25,6 +26,7 @@ from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
 from n1.grading import evidence, oral, quiz
+from n1.grading import machine as machine_mod
 from n1.grading._store import idempotent_write, request_body_sha
 from n1.grading.score import (
     LEVELS_10,
@@ -60,13 +62,16 @@ def no_machine_inputs(conn: sqlite3.Connection, attempt_id: str) -> Mapping[str,
 def _machine_sub(raw: Mapping[str, Any]) -> dict[str, Score]:
     """MachineInputs の戻り値を枠の内訳にする。
 
-    形：{"p1_contract": {"passed", "denominator"}, "p1_trace": {...}, "f2p": {...}, "p2p": {...},
-    "p1_run_id": str, "p2_run_id": str}。欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
+    形：{"p1_contract": {"passed", "denominator"} か {"pending": 理由}, "p1_trace": {...}, "f2p": {...},
+    "p2p": {...}, "p1_run_id": str, "p2_run_id": str, "runs": {...}, "fake_runner": bool}。
+    欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
     """
     def ratio(name: str, points: int, label: str) -> Score:
         item = raw.get(name)
         if item is None:
             return Pending(f"{label} が未接続")
+        if item.get("pending"):
+            return Pending(str(item["pending"]))
         return ratio_points(item.get("passed"), item.get("denominator"), points, name=label)
 
     contract = raw.get("p1_contract")
@@ -175,7 +180,10 @@ def current_grade(
     """今の記録から計算した成績（値は Score）と、その材料の状態。"""
     att = attempts.get_attempt(conn, attempt_id)
     ev = get_exam_version(conn, att.exam_version_id)
-    raw = (machine_inputs or no_machine_inputs)(conn, attempt_id) or {}
+    if machine_inputs is None:
+        raw = machine_mod.runs_machine_inputs(conn, attempt_id, resolver=resolver)
+    else:
+        raw = machine_inputs(conn, attempt_id) or {}
     sub: dict[str, Score] = dict(_machine_sub(raw))
 
     m5 = prediction_mod.score_attempt(conn, attempt_id, resolver)
@@ -200,6 +208,11 @@ def current_grade(
         "oral": o_status,
         "professor_inputs": prof,
         "run_ids": {"p1": raw.get("p1_run_id"), "p2": raw.get("p2_run_id")},
+        "machine": {
+            "runs": raw.get("runs") or {},
+            "fake_runner": bool(raw.get("fake_runner")),
+            "maintenance": raw.get("maintenance") or {},
+        },
         "answer_key_version": _answer_key_version(conn, attempt_id, resolver),
     }
 
@@ -219,6 +232,7 @@ def grade_view(state: Mapping) -> dict:
         "oral": {q: {"score": score_json(s["score"]), "record": s["record"], "problems": s["problems"]}
                  for q, s in state["oral"].items()},
         "pending": pending_slots(state["grade"]),
+        "machine": state["machine"],
         "answer_key_version": state["answer_key_version"],
     }
 
@@ -231,6 +245,8 @@ def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, fi
     components["oral_ids"] = {q: (s["record"] or {}).get("oral_id") for q, s in state["oral"].items()}
     components["quiz"] = {str(slot): {"quiz_id": s["quiz_id"], "answer_id": (s["record"] or {}).get("answer_id")}
                           for slot, s in state["quiz"].items()}
+    # 偽の実行器（runner="fake"）の Run で採点したかを成績に残す（interfaces §9.6）
+    components["machine"] = state["machine"]
     sql = (
         "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, p1_run_id, p2_run_id, answer_key_version,"
         " components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)"
