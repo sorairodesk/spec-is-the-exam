@@ -1,8 +1,9 @@
 """WSGI アプリの土台（interfaces.md §8 v1.1、§9.1 v1.2）。
 
 make_app(config) -> WSGI callable。ROUTERS のうち存在するモジュールの `router` だけを読み込む。
-初稿保存（DRAFT -> AUTHORING）と Attempt 参照、合成デモのログイン（/demo/login は毎回新しいコースを作る）と
-ロール切り替え（/demo/switch は自分の合成コースの中だけ）をここに置く。
+初稿保存（DRAFT -> AUTHORING）と Attempt 参照、合成デモのログイン（/demo/login は毎回新しいコースを作り、
+L0 の固定 commit の資産で承認した ExamVersion を使う。n1.api.demo）と
+ロール切り替え（/demo/switch は自分の合成コースの中だけ）をここに置く。デモを無効にした配備では両方 404。
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import logging
 from typing import Any, Callable
 
 from n1.api import deps
+from n1.api.demo import DemoMaterials
 from n1.api.deps import AppContext, Config, ROUTERS, mutation_headers, open_db, require_user
 from n1.api.errors import error_response
 from n1.api.router import Request, Response, Router, parse_cookies, parse_query
@@ -53,29 +55,6 @@ def me(req: Request) -> Response:
 
 # ---------------------------------------------------------------- 合成デモログイン
 
-_DEMO_MANIFEST_ARGS = dict(
-    entries=[],
-    rules={
-        "ruleset_version": "F-2026.12.22-1",
-        "dictionary_version": "D-2026.12.22-1",
-        "m8_format_rule_ids": [],
-        "m8_threshold_points": 30,
-        "delta_flag_low": -30,
-        "delta_note_high": 20,
-    },
-    m9={
-        "algorithm": "python-random.Random.sample",
-        "python_version": "3.12",
-        "min_k": 2,
-        "rate": {"num": 1, "den": 20},
-        "order": "attempt_id_asc",
-        "later_batch_rule": "P2-7 で確定",
-    },
-    grading={"p1": 40, "p2": 60, "rounding": "display_half_up_2"},
-    runner={"image_digest": "synthetic-demo", "limits_id": "L-2026.12.22-1", "scorer_commit": "synthetic-demo"},
-)
-
-
 def _new_user(conn, role: str, name: str) -> str:
     uid = new_id("u_")
     conn.execute("INSERT INTO users(user_id, display_name, role, auth_kind) VALUES (?,?,?, 'demo')", (uid, name, role))
@@ -93,34 +72,54 @@ def _new_attempt(conn, course_id: str, exam_version_id: str, student_id: str) ->
     return attempt_id
 
 
-def _create_demo_course(conn) -> str:
-    """合成のコース・教授・学生・ExamVersion（未承認）・Attempt を 1 取引で作る。訪問者ごとに別コース。
-
-    合成デモの ExamVersion は資産を持たないため承認しない（承認は資産の検証が必須。設計 §3.1）。
-    """
-    course_id = new_id("c_")
+def _in_transaction(conn, work: Callable[[], Any]) -> Any:
     conn.execute("BEGIN IMMEDIATE")
     try:
-        conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES (?,?,?)", (course_id, "合成デモコース", 1))
-        professor = _new_user(conn, "professor", "デモ教授")
-        student = _new_user(conn, "student", "デモ学生")
-        conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'professor')", (course_id, professor))
-        conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'student')", (course_id, student))
-        exam_version_id = new_id("ev_")
-        manifest.register(
-            conn,
-            exam_version_id=exam_version_id,
-            course_id=course_id,
-            manifest=manifest.build(**_DEMO_MANIFEST_ARGS),
-            selected_card="C2",
-        )
-        _new_attempt(conn, course_id, exam_version_id, student)
+        result = work()
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
+    return result
+
+
+def _create_demo_course(conn, demo: DemoMaterials) -> str:
+    """合成のコース・教授・学生・承認済みの ExamVersion・Attempt を作る。訪問者ごとに別コース。
+
+    ExamVersion は L0 の固定 commit の資産一式で登録し、そのコースのデモ教授が正規の
+    manifest.approve（資産の実体とハッシュの検証、path: から git: への固定）で承認する。
+    approve は自分の取引で動くため、登録・承認・Attempt の作成は 3 つの取引に分かれる。
+    承認に失敗すると Attempt のないコースが残るが、そのコースへのログインは発行しない。
+    """
+    course_id = new_id("c_")
+    exam_version_id = new_id("ev_")
+
+    def register() -> tuple[str, str]:
+        conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES (?,?,?)", (course_id, "合成デモコース", 1))
+        professor = _new_user(conn, "professor", "デモ教授")
+        student = _new_user(conn, "student", "デモ学生")
+        conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'professor')", (course_id, professor))
+        conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'student')", (course_id, student))
+        manifest.register(
+            conn,
+            exam_version_id=exam_version_id,
+            course_id=course_id,
+            manifest=demo.manifest,
+            selected_card=demo.selected_card,
+        )
+        return professor, student
+
+    professor, student = _in_transaction(conn, register)
+    manifest.approve(conn, exam_version_id, professor, resolver=demo.resolver)
+    _in_transaction(conn, lambda: _new_attempt(conn, course_id, exam_version_id, student))
     return course_id
+
+
+def _require_demo(req: Request) -> DemoMaterials:
+    if req.ctx.demo is None:
+        raise NotFound("この配備では合成デモを無効にしている")
+    return req.ctx.demo
 
 
 def _demo_identity(conn, course_id: str, role: str) -> dict:
@@ -150,9 +149,10 @@ def _demo_role(req: Request) -> str:
 @core.get("/demo/login")
 def demo_login(req: Request) -> Response:
     """新しい合成コースを作り、指定ロールでログインする。既存コースへ入る経路はない（interfaces §9.1）。"""
+    demo = _require_demo(req)
     role = _demo_role(req)
     with open_db(req) as conn:
-        info = _demo_identity(conn, _create_demo_course(conn), role)
+        info = _demo_identity(conn, _create_demo_course(conn, demo), role)
     return Response.json(info, headers=[deps.session_cookie_header(req.ctx, info["user_id"])])
 
 
@@ -163,6 +163,7 @@ def demo_switch(req: Request) -> Response:
     切り替え先は、今の利用者が所属する合成コース（デモの利用者は作られたコースにだけ所属する）の
     同じコースの利用者に限る。コース ID などを受け取らないので、ほかの訪問者のコースへは入れない。
     """
+    _require_demo(req)
     role = _demo_role(req)
     with open_db(req) as conn:
         user = require_user(req, conn)

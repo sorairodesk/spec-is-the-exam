@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterials
 from n1.api.router import Request
 from n1.contracts import InvalidRequest, Unauthenticated
 from n1.core import db
@@ -34,9 +35,14 @@ class Config:
     secure_cookies: bool = False
     routers: list[str] = field(default_factory=lambda: list(ROUTERS))
     max_body_bytes: int = 1 << 20
+    # 合成デモの教材を読むリポジトリ（None ならデモは無効）と、その固定 commit（n1.api.demo）
+    demo_materials_repo: Path | None = None
+    demo_materials_commit: str = DEFAULT_MATERIALS_COMMIT
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir).expanduser()
+        if self.demo_materials_repo is not None:
+            self.demo_materials_repo = Path(self.demo_materials_repo).expanduser()
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,10 @@ class AppContext:
             self.secret = self._load_secret(config.data_dir / "secret.key")
         with contextlib.closing(db.connect(self.db_path)):
             pass  # スキーマを先に適用しておく
+        # 教材を読めなければ DemoMaterialsError で起動を止める
+        self.demo: DemoMaterials | None = None
+        if config.demo_materials_repo is not None:
+            self.demo = DemoMaterials(config.demo_materials_repo, config.demo_materials_commit)
 
     @staticmethod
     def _load_secret(path: Path) -> bytes:
