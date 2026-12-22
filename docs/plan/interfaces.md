@@ -264,8 +264,8 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - `evidence.commit(..., phase=...)`：ref 名 `refs/attempts/<id>/<phase>` に使う。同じ tree・親での再送は同じ commit を返し、違う内容は拒否する。
 - `manifest.register(...)` が未承認の行を作り、`manifest.approve(..., resolver=None)` が承認する。
 - `attempts.transition(..., effects=[(sql, params), ...], response=None)`：`effects` は状態の更新と同じトランザクションで実行する。`response` は冪等の再送で同じ応答を返すために保存する。
-- 正規 JSON の改行：文字列中の改行は JSON のエスケープ `\n` で表す。CRLF の自動変換はしない。
-- デモログインに任意の `course=<course_id>` を足す（教授が学生と同じ合成コースに入るため）。
+- 正規 JSON の改行：文字列中の改行は JSON のエスケープ `\n` で表す。~~CRLF の自動変換はしない~~ → 直列化の前に CRLF・CR を LF へ直す（§9.2 の補足、11:4x 改訂）。
+- ~~デモログインに任意の `course=<course_id>` を足す~~ **撤回（11:4x、自動レビュー PR #3 P0）**：未認証で既存コースの教授になれる。代わりに、デモのロール切替は同じセッションの中だけで認める。`/demo/switch?role=professor|student` は、ログイン済みのセッションが作った合成コースの中でだけロールを切り替える。ほかの訪問者のコースへ入る経路は作らない。
 - エラー型に `NotFound`（404）と `Unauthenticated`（401）を足す。
 - `rubric_amendments` の列は L1 が設計 §3.1 から決めたものを正とする（`src/n1/core/schema.sql`）。
 
@@ -275,7 +275,8 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - `on` が日付でなければ `InvalidDate`。`period_days` が負・bool・int でなければ `InvalidPeriod`（`init_library` で送出）。0 日は旧版・C1・C2 では有効で、C6 だけが `borrow` の時点で `ZeroPeriod` を送出する。
 - 例外を送出した `borrow` の `bind` は、後続の手順から参照しない（参照すれば台本の不正 `malformed`）。
 - 追加フィールド `x_mutant_steps`・`x_evidence`・`x_hash_basis`・`x_note` を認める。`x_` で始まるフィールドは、読み手が知らなければ無視してよい。
-- 資産のハッシュ：G2 の `index.json` が記録する各期待値の sha256 は、ファイルを正準 JSON にしたもののハッシュである（アセンブラが 57件で確認）。浮動小数点数を含む資産はファイルのバイト列のハッシュ。どちらの方式かは `MANIFEST-ASSETS.json` の各項目に `x_hash_basis`（`canonical_json`／`file_bytes`）で書く（Day 2 に L0 が追記版で補う）。
+- 資産のハッシュ：G2 の `index.json` が記録する各期待値の sha256 は、ファイルを正準 JSON にしたもののハッシュである（アセンブラが 57件で確認）。**JSON 資産はすべて正準 JSON のハッシュに統一する**（§1 どおり）。浮動小数点数は `{"num","den"}` の有理数へ直す。JSON でない資産（`.py`・`.md`）はファイルのバイト列。方式は `MANIFEST-ASSETS.json` の各項目に `x_hash_basis`（`canonical_json`／`file_bytes`）で書く。
+- 正準 JSON の改行（§1・§9.1 の補足）：文字列中の CRLF と CR は、直列化の**前に** LF へ直す。L1 の `n1.core.canonical` と L0 の `materials/tools/canonical.py` は同じ結果を返すこと。
 - `immutable_ref` は Day 1 では `path:materials/...`。L1 が ExamVersion に取り込むとき `git:<commit>:materials/...` に置き換える。
 - Q2 の射影の定義、Q3 の候補プール、F 規則の判定パラメータ（F02 の 4/5、F08 の文の規則など）は L0 の資産を正とする。
 
