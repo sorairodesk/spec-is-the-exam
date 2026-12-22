@@ -26,7 +26,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分と自動レビューの修正（13件）を完了。head `a27ad67`、unittest 102件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L1 の範囲内。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分と自動レビューの修正（16件）を完了。head `6682dfb`、実 podman で unittest 53件 OK・終了後のコンテナ 0（アセンブラが再実行して確認）。PR のファイルはすべて L2 の範囲内。Day 2 分を実装中（Opus） | 依頼中（`review:astra`） |
 | L3 仕様ゲート・生成 | `layer/L3-specgate` | 未作成 | Day 2 分を前倒しで実装中（Opus） | — |
-| L4 変更・変異 | `layer/L4-change` | 未作成 | Day 2 分（公開と予測、M5）を前倒しで実装中（Opus） | — |
+| L4 変更・変異 | `layer/L4-change` | #6（draft、base `integration`） | Day 2 分（公開と予測、M5）完了。head `d259f2b`、unittest 43件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L4 の範囲内。G2 の C2・C1・C6 の適格＋影響集合の3件が期待値と一致（担当の報告、テスト `test_g2_elig_cases_match_expected` が通ることをアセンブラが確認）。変異（Day 3〜4）は未着手。追加 API は interfaces §9.4 で追認。デモの ExamVersion が未承認で公開が 409 になる件は L1 に、「なし」の明示の引数は L6 に戻した | 依頼中（`review:astra`） |
 | L6 UI | `layer/L6-ui` | #5（draft、base `integration`） | Day 2 分（最小 UI）完了。head `1a38758`、unittest 27件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L6 の範囲内。L3・L4 は差し込み口で、未接続なら画面に「未接続」・POST は 503。DRAFT〜REVISING はスタブで通した。実画面の目視と本物の L3・L4 との接続は未確認。差し込み口の関数名は L3・L4 に伝えて合わせさせている | 依頼中（`review:astra`） |
 
 ## 自動レビュー（codex、PR #1〜#4、11:38 に確認）への対応
