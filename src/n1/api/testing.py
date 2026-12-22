@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import secrets
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -31,6 +32,35 @@ class TestResponse:
         return json.loads(self.body.decode("utf-8"))
 
 
+# multipart の1部分：(name, filename, content_type, data)。filename が None ならファイルでない欄。
+# data が str なら UTF-8 にする。filename はフォルダの相対パス（"src/pkg/a.py"）でもよい。
+MultipartField = tuple[str, "str | None", "str | None", "bytes | str"]
+
+
+def encode_multipart(fields: list[MultipartField], boundary: str | None = None) -> tuple[bytes, str]:
+    """ブラウザと同じ形（RFC 7578、CRLF 区切り）の本文と Content-Type を返す。並びは渡した順のまま。"""
+    boundary = boundary or "n1test" + secrets.token_hex(12)
+    out = bytearray()
+    for name, filename, content_type, data in fields:
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        out += b"--" + boundary.encode("ascii") + b"\r\n"
+        disposition = f'Content-Disposition: form-data; name="{_quote(name)}"'
+        if filename is not None:
+            disposition += f'; filename="{_quote(filename)}"'
+        out += disposition.encode("utf-8") + b"\r\n"
+        if content_type is not None:
+            out += f"Content-Type: {content_type}".encode("utf-8") + b"\r\n"
+        out += b"\r\n" + data + b"\r\n"
+    out += b"--" + boundary.encode("ascii") + b"--\r\n"
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
+def _quote(value: str) -> str:
+    # ブラウザ（HTML の仕様）と同じく、引用符と改行だけを百分率符号化する
+    return value.replace("\r", "%0D").replace("\n", "%0A").replace('"', "%22")
+
+
 class Client:
     __test__ = False
 
@@ -39,10 +69,17 @@ class Client:
         self.cookies: dict[str, str] = {}
 
     def request(self, method: str, path: str, *, json_body: Any = None, body: bytes | None = None,
-                headers: dict[str, str] | None = None) -> TestResponse:
+                headers: dict[str, str] | None = None,
+                multipart: list[MultipartField] | None = None) -> TestResponse:
         split = urlsplit(path)
+        content_type = None
         if json_body is not None:
             body = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            content_type = "application/json"
+        if multipart is not None:
+            if json_body is not None or body is not None:
+                raise ValueError("multipart と json_body・body は同時に渡せない")
+            body, content_type = encode_multipart(multipart)
         body = body or b""
         environ = {
             "REQUEST_METHOD": method.upper(),
@@ -54,8 +91,8 @@ class Client:
             "SERVER_PORT": "80",
             "wsgi.url_scheme": "http",
         }
-        if json_body is not None:
-            environ["CONTENT_TYPE"] = "application/json"
+        if content_type is not None:
+            environ["CONTENT_TYPE"] = content_type
         if self.cookies:
             environ["HTTP_COOKIE"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
         for key, value in (headers or {}).items():
