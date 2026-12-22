@@ -170,7 +170,7 @@ def to_predicting(conn, attempt_id: str, student_id: str) -> None:
         ))
         effects.append((
             "INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES (?,?)",
-            (qid, json.dumps({"kind": kind})),
+            (qid, json.dumps(QUIZ_KEYS[slot])),
         ))
     attempts.transition(
         conn, attempt_id, to_state="PREDICTING", expected_revision=4, request_id=f"p2-{attempt_id}",
@@ -183,9 +183,9 @@ def to_oral_pending(conn, attempt_id: str, student_id: str) -> None:
     effects = [
         (
             "INSERT INTO quiz_answers(answer_id, quiz_id, q1, q2_json, q3_json, q4_text, submitted_at_utc) VALUES (?,?,?,?,?,?,?)",
-            (f"ans-{attempt_id}-{slot}", f"quiz-{attempt_id}-{slot}", "YES", "[0]", '"O1"', "説明", "2026-12-24T01:00:00Z"),
+            (f"ans-{attempt_id}-{slot}", f"quiz-{attempt_id}-{slot}", q1, "[0]", '"O1"', "説明", "2026-12-24T01:00:00Z"),
         )
-        for slot in (1, 2)
+        for slot, q1 in ((1, "YES"), (2, "NO"))
     ]
     attempts.transition(
         conn, attempt_id, to_state="ORAL_PENDING", expected_revision=5, request_id=f"ans-{attempt_id}",
@@ -221,6 +221,13 @@ def oral_body(attempt_id: str, question_id: str = "q1", **over) -> dict:
 
 MACHINE_Q = {1: {"q1": 1, "q2": 1, "q3": 0}, 2: {"q1": 1, "q2": 1, "q3": 1}}
 
+# L4 の problem_key の形の鍵。回答（slot 1 は YES・[0]・O1、slot 2 は NO・[0]・O1）を L4 の score_machine で
+# 採点すると MACHINE_Q と同じ 0/1 になる（slot 1 の Q3 だけ不正解）。
+QUIZ_KEYS = {
+    1: {"q1": "YES", "q2": [0], "q3": ["O2"]},
+    2: {"q1": "NO", "q2": [0], "q3": ["O1"]},
+}
+
 
 def stub_machine_scorer(conn, quiz_id: str, answer_id: str) -> dict:
     """L4 の Q1–Q3 採点の代わり（接続点のスタブ）。slot ごとに固定の 0/1。"""
@@ -245,10 +252,17 @@ def stub_machine_inputs(conn, attempt_id: str) -> dict:
 
 def add_run(conn, run_id: str, snapshot_id: str, purpose: str, verdicts: dict, *,
             status: str = "ok", runner: str = "podman", attempt_id: str | None = None) -> None:
-    """runs・run_cases の行（L2 の contract_run が書く形の fixture）。verdicts は case_id → verdict。"""
-    result = {"runner": runner}
+    """runs・run_cases の行（L2 の contract_run が書く形の fixture）。verdicts は case_id → verdict。
+
+    result_json は L2 の形：code_sha（snapshot の tree）と、ok のときの scoring（分母は索引、
+    Run に無いケースは不合格に数える。L2 の service._scoring と同じ数え方）。
+    """
+    snap = conn.execute("SELECT code_sha FROM snapshots WHERE snapshot_id=?", (snapshot_id,)).fetchone()
+    result = {"runner": runner, "code_sha": snap["code_sha"] if snap else None, "scoring": None}
     if status == "infra_error":
         result["infra_reason"] = "worker_timeout"
+    else:
+        result["scoring"] = _scoring(purpose, verdicts)
     phase = "P1" if snapshot_id.endswith("-p1") else "P2"
     conn.execute(
         "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
@@ -260,6 +274,28 @@ def add_run(conn, run_id: str, snapshot_id: str, purpose: str, verdicts: dict, *
             "INSERT INTO run_cases(run_id, case_id, outcome, verdict, observation_json) VALUES (?,?,?,?,'{}')",
             (run_id, cid, "invalid" if verdict in (None, "invalid") else "ok", verdict),
         )
+
+
+def _scoring(purpose: str, verdicts: dict, card: str = "c2") -> dict:
+    index = case_index()
+
+    def passed(ids) -> int:
+        return sum(1 for c in ids if verdicts.get(c) == "pass")
+
+    groups: dict = {}
+    if purpose == "p1_contract":
+        scored, pre = list(index["p1_contract_scored_ids"]), list(index["p1_precondition_ids"])
+    else:
+        want = {"f2p": ("F2P",), "p2p": ("P2P",), "p2_contract": ("F2P", "P2P")}[purpose]
+        entries = [e for e in index["suites"][card] if e["purpose"] in want]
+        scored, pre = [e["case_id"] for e in entries], []
+        for e in entries:
+            g = groups.setdefault(e["purpose"], {"total": 0, "pass": 0})
+            g["total"] += 1
+            g["pass"] += passed([e["case_id"]])
+    return {"scored_total": len(scored), "scored_pass": passed(scored), "scored_ids": scored,
+            "precondition_total": len(pre), "precondition_pass": passed(pre), "precondition_ids": pre,
+            "groups": groups}
 
 
 def case_index() -> dict:

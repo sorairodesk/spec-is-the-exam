@@ -185,6 +185,22 @@ class Q4Test(FlowBase):
             self.q4(1, 1, 1, scorer=None)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM quiz_scores").fetchone()[0], 0)
 
+    def test_default_scorer_is_l4(self):
+        """既定の Q1–Q3 採点は L4 の n1.mutation.score_machine で、鍵どおりに 0/1 を返す。"""
+        import n1.mutation
+        from l5_helpers import MACHINE_Q
+
+        self.assertIs(quiz.default_machine_scorer(), n1.mutation.score_machine)
+        for slot in (1, 2):
+            with self.subTest(slot=slot):
+                got = n1.mutation.score_machine(self.conn, f"quiz-a1-{slot}", f"ans-a1-{slot}")
+                self.assertEqual({q: got[q] for q in ("q1", "q2", "q3")}, MACHINE_Q[slot])
+        # スタブを渡さず、既定の採点関数で Q4 を記録できる
+        resp, _ = self.q4(1, 1, {"num": 1, "den": 2}, scorer=None)
+        self.assertEqual((resp["q1"], resp["q2"], resp["q3"]), (1, 1, 0))
+        resp, _ = self.q4(2, 0, {"num": 1, "den": 2}, scorer=None)
+        self.assertEqual((resp["q1"], resp["q2"], resp["q3"]), (1, 1, 1))
+
     def test_record(self):
         resp, replayed = self.q4(1, 1, {"num": 1, "den": 2}, rid="q")
         self.assertFalse(replayed)
