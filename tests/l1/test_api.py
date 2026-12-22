@@ -401,6 +401,11 @@ class DemoMaterialsTest(TempDirTest):
             self.assertEqual(manifest.ref_path(entry["immutable_ref"])[0], DEFAULT_MATERIALS_COMMIT)
         self.assertEqual(ev.manifest["rules"], assets["rules"])
         self.assertEqual(ev.manifest["grading"], assets["grading"])
+        # 実行イメージは教材でなく L1 が決める（DEMO_RUNNER）。承認済みの版の SHA はそれを含めて計算される
+        from n1.api.demo import DEMO_RUNNER
+
+        self.assertNotIn("runner", assets)
+        self.assertEqual(ev.manifest["runner"], DEMO_RUNNER)
         # 承認の既定の検査（必須資産・公開範囲・実体のハッシュ）をそのまま満たす
         self.assertEqual(manifest.verify(ev.manifest, resolver), [])
         cards = {e["item_id"]: e["visibility"] for e in ev.manifest["entries"] if e["item_id"].startswith("cards/")}
@@ -539,13 +544,13 @@ class RunnerModeTest(TempDirTest):
         finally:
             runner_service.configure(before)
 
-    def test_demo_manifest_image_is_d2b_podman_image_id(self):
-        """デモの image_digest は d2b の podman Image ID（manifest digest ではない。interfaces §9.6）。"""
+    def test_demo_manifest_image_is_d3_podman_image_id(self):
+        """デモの image_digest は d3 の podman Image ID（manifest digest ではない。interfaces §9.6）。"""
         from n1.api.demo import DEMO_RUNNER
 
         self.assertEqual(
             DEMO_RUNNER["image_digest"],
-            "sha256:349e1fddc8a2eedac2b00922c8a13aaa1a21ce8829f59f03fcb39c904de1631e",
+            "sha256:b36b2ccc547e8508084370a903c0abff888e15fa95f256a6875b73b7d4b77688",
         )
 
     def test_demo_m9_later_batch_rule_is_p2_7_decision(self):

@@ -31,11 +31,12 @@ DEMO_M9 = {
     "later_batch_rule": "later_bernoulli_initial_rate",
 }
 
-# image_digest は worker イメージ localhost/n1-worker:d2b の podman Image ID（`podman image inspect` の Id）。
+# image_digest は worker イメージ localhost/n1-worker:d3 の podman Image ID（`podman image inspect` の Id）。
+# d3 はサブフォルダ・パッケージに分けた提出を import できる（d2b では infra_error になる）。
 # レジストリの manifest digest ではない（interfaces §9.6 の決定）。limits_id は L2 の現行版。
 # scorer_commit は L5 の採点器の commit が決まるまで、教材の固定 commit を置く。
 DEMO_RUNNER = {
-    "image_digest": "sha256:349e1fddc8a2eedac2b00922c8a13aaa1a21ce8829f59f03fcb39c904de1631e",
+    "image_digest": "sha256:b36b2ccc547e8508084370a903c0abff888e15fa95f256a6875b73b7d4b77688",
     "limits_id": "L-2026.12.22-2",
     "scorer_commit": DEFAULT_MATERIALS_COMMIT,
 }
