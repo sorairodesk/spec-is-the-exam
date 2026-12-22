@@ -28,7 +28,7 @@ def new_id(prefix: str = "") -> str:
     return f"{prefix}{uuid.uuid4().hex}"
 
 
-def _install_append_only_triggers(conn: sqlite3.Connection) -> None:
+def _install_append_only_triggers(conn: sqlite3.Connection, mutable: frozenset[str] = frozenset()) -> None:
     tables = [
         row[0]
         for row in conn.execute(
@@ -37,6 +37,10 @@ def _install_append_only_triggers(conn: sqlite3.Connection) -> None:
     ]
     for table in tables:
         if table in _CUSTOM_GUARD:
+            continue
+        if table in mutable:  # schema.d の `-- n1:mutable` 指定の表。追記のみの制限を付けない
+            conn.execute(f'DROP TRIGGER IF EXISTS "{table}_no_update"')
+            conn.execute(f'DROP TRIGGER IF EXISTS "{table}_no_delete"')
             continue
         conn.execute(
             f'CREATE TRIGGER IF NOT EXISTS "{table}_no_update" BEFORE UPDATE ON "{table}" '
@@ -138,14 +142,36 @@ def schema_d_files(directory: Path | None = None) -> list[Path]:
     return sorted(d.glob("*.sql"), key=lambda p: p.name) if d.is_dir() else []
 
 
-def _apply_schema_d(conn: sqlite3.Connection, directory: Path | None = None) -> None:
+_MUTABLE_LINE = re.compile(r"^[ \t]*--[ \t]*n1:mutable[ \t]+(\S+)[ \t]*$", re.MULTILINE)
+_CREATE_TABLE_NAME = re.compile(
+    r"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+[\"`\[]?(\w+)", re.IGNORECASE
+)
+
+
+def _apply_schema_d(
+    conn: sqlite3.Connection, directory: Path | None = None
+) -> frozenset[str]:
     """schema.d/*.sql を名前の順に適用する。CREATE TABLE/INDEX IF NOT EXISTS 以外の文は止める。
 
     先にすべてのファイルを検査してから適用するので、禁止の文があれば何も適用しない。
+    `-- n1:mutable <表>` の行は、同じファイルで作る表だけを指せる。指された表の集合を返す。
     """
     plan: list[tuple[Path, list[str]]] = []
+    mutable: set[str] = set()
     for f in schema_d_files(directory):
-        stmts = _statements(f.read_text(encoding="utf-8"))
+        text = f.read_text(encoding="utf-8")
+        stmts = _statements(text)
+        own = set()
+        for st in stmts:
+            m = _CREATE_TABLE_NAME.match(st)
+            if m:
+                own.add(m.group(1))
+        for name in _MUTABLE_LINE.findall(text):
+            if name not in own:
+                raise SchemaDError(
+                    f"{f.name}: n1:mutable で指せるのは同じファイルで作る表だけ（{name}）"
+                )
+            mutable.add(name)
         for st in stmts:
             if not _ALLOWED_SCHEMA_D.match(st):
                 head = " ".join(st.split())[:60]
@@ -156,6 +182,7 @@ def _apply_schema_d(conn: sqlite3.Connection, directory: Path | None = None) -> 
     for _f, stmts in plan:
         for st in stmts:
             conn.execute(st)
+    return frozenset(mutable)
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -178,13 +205,13 @@ def connect(path: str | Path) -> sqlite3.Connection:
         raise
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     try:
-        _apply_schema_d(conn)
+        mutable = _apply_schema_d(conn)
     except BaseException:
         conn.close()
         raise
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA recursive_triggers=ON")
-    _install_append_only_triggers(conn)
+    _install_append_only_triggers(conn, mutable)
     if conn.execute("PRAGMA recursive_triggers").fetchone()[0] != 1:
         conn.close()
         raise RuntimeError("PRAGMA recursive_triggers を有効にできない")
