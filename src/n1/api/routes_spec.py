@@ -1,4 +1,4 @@
-"""L3 の HTTP: 形式ゲート（M7）、判断ログ（M1）、生成ガードと再生（M2）、仕様の一時保存、P1 凍結。
+"""L3 の HTTP: 形式ゲート（M7）、判断ログ（M1）、生成ガードと再生（M2）、仕様の一時保存、P1・P2 の凍結。
 
 状態を変える要求は X-Request-Id と If-Match を必須にし、同じ要求 ID の再送には保存済みの応答を返す。
 学生向けの応答には、仕様・判定・生成物だけを入れ、期待値・鍵・カードは入れない。
@@ -277,27 +277,31 @@ def list_generations(req: Request) -> Response:
         return Response.json({"generations": items})
 
 
-# ---------------------------------------------------------------- P1 凍結（AUTHORING -> FROZEN）
+# ---------------------------------------------------------------- 凍結（P1: AUTHORING -> FROZEN、P2: REVISING -> PREDICTING）
 
 @router.post("/attempts/{attempt_id}/freeze")
 def freeze_p1(req: Request) -> Response:
-    """仕様・コード・テストを P1 として固定し、snapshot と形式ゲートの記録・P1 の契約実行を経て FROZEN へ進める。
+    """仕様・コード・テストを固定する。Attempt の状態で P1 と P2 を振り分ける。
 
-    契約実行は Config.runner_mode（podman・fake）で動かし、応答の contract に run_id・status・runner・pending を返す。
-
-    判断ログ（P1）は先に /decisions で確定しておく。曖昧語だけでは止めないが、重複 ID（F13 blocking）は凍結しない。
-    コード・テストの SHA は証拠の Git に置いた tree の SHA。
+    - AUTHORING: P1 として固定し、snapshot と形式ゲートの記録・P1 の契約実行を経て FROZEN へ進める。
+      応答の contract に run_id・status・runner・pending を返す。判断ログ（P1）は先に /decisions で確定しておく。
+    - REVISING: P2 として固定し、契約実行（p2_contract・f2p・p2p）と出題の準備を経て PREDICTING へ進める。
+      応答の contracts と quiz（problems は学生向けで鍵を含まない）を返す。準備できなければ 202 で、
+      state は REVISING、quiz.pending が True。同じ本文の再送で準備をやり直す。
+    契約実行は Config.runner_mode（podman・fake）で動かす。重複 ID（F13 blocking）は凍結しない。
     """
     with open_db(req) as conn:
         user, att = _load_attempt_for_owner(req, conn)
         request_id, revision = mutation_headers(req)
         body = _body_object(req)
-        final, replayed = service.freeze_p1(
+        freeze = service.freeze_p2 if AttemptState(att.state) == AttemptState.REVISING else service.freeze_p1
+        final, replayed = freeze(
             conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
             spec_json=body.get("spec"), code_files=body.get("code_files"), test_files=body.get("test_files"),
             store=req.ctx.evidence, runner=_runner_mode(req),
         )
-        return _json_response(final, replayed=replayed)
+        pending = bool(final.get("quiz", {}).get("pending"))
+        return _json_response(final, replayed=replayed, status=202 if pending else 200)
 
 
 def _runner_mode(req: Request) -> str | None:
