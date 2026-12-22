@@ -321,3 +321,12 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - 本番の再生データの置き場所は未決。案は `materials/generation/replay/`（L0）。無い間、生成と省略形の `freeze` は 503。
 - 仕様の一時保存は当面 audit の `spec.save` の payload に置く。表を足すかは Day 3 に L1 と決める。
 - L2：`CaseVerdict`・`RunMeta` は当面 `n1.runner` に置く。`run_cases` は提出物の `library_contract.py` を公式の `materials/public/library_contract.py` で必ず上書きし、その sha256 を監督記録に残す。台本の配列は学生コードへ tuple で渡す（`$raw` は list のまま）。norm は dict を `{"type":"dict","items":[[k,v],...]}`、set・frozenset を `{"type":"set"|"frozenset","items":[...]}`、契約外の dataclass を `OtherType:<名前>` にする。学生プロセスの規約違反と上限外の終了は completed のまま全手順を `OtherException:ProtocolViolation`／`OtherException:ProcessExit`（fail）にし、`malformed`・`missing` は構造化チャネルの破損と監督の異常に限る。worker イメージは `localhost/n1-worker:d2b`（digest `sha256:395c3d55…f4c5`）。
+
+### 9.6 契約実行をアプリの流れにつなぐ（12/22 12:4x 決定。Day 2 ゲートの検収で未接続が分かったため）
+設計 §3.2 の AUTHORING → FROZEN は「形式 Run の版を確定」を求める。L2 の `run_suite` はアプリのどこからも呼ばれていなかった。次のように分担する。
+- **L1**：`runs` に `purpose TEXT NOT NULL`（`p1_contract`・`p2_contract`・`f2p`・`p2p`・`mutation`）と `phase TEXT`（`P1`・`P2`・null）を足す。`Config.runner_mode ∈ {"podman","fake"}` を足す。dataclass の既定は `fake`（テスト用）、`serve.py` の既定は `podman`、`--runner fake` で切り替える。`EVIDENCE_REQUIREMENTS` の AUTHORING → FROZEN に「P1 snapshot の `runs` 行（`purpose='p1_contract'`、`status` は問わない）」を足す。この要件の commit は L3 の接続と同時に `integration` へ入れる。
+- **L2**：`n1.runner.service.contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None) -> RunRecord`。承認済み ExamVersion のマニフェストから契約ケースと版（`contract_tests_sha`・`limits_id`・イメージ digest など）を取り、snapshot の code の tree を証拠 Git から読み、隔離実行して `runs`・`run_cases` に書く。同じ `(snapshot_id, purpose)` に `status='ok'` の行があればそれを返す（冪等）。直前が `infra_error` なら新しい Run を作り直す（同じ版・同じ入力）。コンテナの実行中は DB の書き込みトランザクションを持たない。`runner=None` なら `Config.runner_mode` に従う。`fake` は `src/n1/runner/fake.py` に置き、`result_json` に `"runner":"fake"` を必ず入れる（画面は再生と同じく偽物であることを表示する）。学生コードはホストで import/exec しない。
+- **L3**：`freeze` は P1 snapshot と gate_run を書いたあと、遷移の前に `contract_run(purpose='p1_contract')` を呼ぶ。`infra_error` でも凍結は進め、P1 契約の点は準備保留として表示する（再試行の HTTP は Day 4 の L2 の障害の負例と一緒に決める）。
+- **L4**：REVISING → PREDICTING の P2 の契約 Run とペア作成の Run は、同じ `contract_run`（`purpose='p2_contract'`・`mutation`）で記録する。
+- **L6**：`runs.result_json` の `runner` が `fake` なら、画面で偽の実行であることを表示する。
+- 変更の公開は、FROZEN の Attempt が1件もなくても許す（設計 §3.2 は禁じておらず、DRAFT の Attempt は束縛されずカードも見えないことを検収で確かめた）。UI の公開（`routes_ui.py`）は HTTP の公開と同じく冪等と If-Match を通す（L6）。
