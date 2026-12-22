@@ -11,7 +11,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 |---|---|---|
 | Day 1 隔離PoC（強制終了・回収） | PASS（但し書きつき：上限超過の**原因**は推定を含む。下記ログ） | PR #2（`layer/L2-isolation`）。監督記録 `~/n1-data/runs/poc-20261222T091050-{cpu,memory,memory-cgroup}/supervisor.json` をアセンブラが直接確認。イメージ digest `sha256:8742017639728845d54fc9389d4e0a38fa127ac7ace4a761dd9a9b6aa84af522`、上限 `L-2026.12.22-1` |
 | Day 1 配備 PoC（永続ディスク） | PASS（手動起動。常駐化は未実施） | 09:3x アセンブラが thinkpad-server で L1（PR #3 の head）を `127.0.0.1:8765`、データ `~/n1-data` で起動。`/healthz` が `{"ok":true}`。学生でデモログインして草稿を保存（証拠 commit `fe85ab44c2b8aaeb2deff7b6221e17b84278d668`、状態 AUTHORING）。停止して再起動し、同じ cookie で同じ Attempt と草稿を読めた。証拠 commit は `~/n1-data/evidence.git` に残っている |
-| G2/G4 期待値の実装前固定 | PASS（固定の記録として。参照実装との一致の実測は Day 2） | 固定 commit `dd250d73a7a84b8a0a4ddd775e3a6f2dfbb52100`（`layer/L0-materials`、PR #4）。アセンブラが commit から直接確認：G2 は 57件（ゲート規則 42・クイズ 12・適格性 3、ID 重複なし）、57件すべてで index の sha256 と正準 JSON のハッシュが一致。G4 は 5行（Q2 合計 3）。台本 `materials/cases/` と期待値 `materials/expected/` は別ファイル |
+| G2/G4 期待値の実装前固定 | PASS（固定の記録として。参照実装との一致の実測は Day 2） | **訂正版（Day 5 の判定に使う）**：固定 commit `97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788`、鍵の版 `K-2026.12.22-2`、索引 `materials/expected/g2/index.v2.json`。アセンブラが確認：`dd250d7` からの `materials/expected/` の差分は追加13件だけ（`G2-Q*-quiz*.v2.json` 12件と `index.v2.json`）で、固定版の書き換えはない。v2 索引は 57件・ID 重複なし・正準 JSON のハッシュ不一致 0件。G4 は 5行のまま。以下は最初の固定：固定 commit `dd250d73a7a84b8a0a4ddd775e3a6f2dfbb52100`（`layer/L0-materials`、PR #4）。アセンブラが commit から直接確認：G2 は 57件（ゲート規則 42・クイズ 12・適格性 3、ID 重複なし）、57件すべてで index の sha256 と正準 JSON のハッシュが一致。G4 は 5行（Q2 合計 3）。台本 `materials/cases/` と期待値 `materials/expected/` は別ファイル |
 | G1 封印 | **v2 を封印（PASS、Day 1 の封印記録として。G1 そのものの判定は Day 5）**。v1 は不採用（公開台帳に holdout の特徴が出ていた） | v2：台帳 commit `785c40e`（PR #1）。封印 2026-12-22T11:44:23+09:00、まとめのハッシュ `53fb1d59f57e4959768f1ceef63bdc798d388e6f849d259babc0bf9d65a8e467`（アセンブラが封印側の `SHA256SUMS` を sha256sum して一致を確認）、14ファイル、84判定（陽性31・陰性53）。全規則で陽性・陰性とも2件以上。公開台帳はハッシュ・件数・手順だけで、中身の特徴を含まないことをアセンブラが読んで確認。v1 の公開ハッシュとの文の重なりは0件。開発 fixture との照合は Day 5 に検収担当が行う。以下は v1 の記録（不採用）： | 台帳 commit `c6af3b46b5db4d01b0765cafb56df7c7bf23f2d6`（PR #1）。封印 2026-12-22T09:07:47+09:00、まとめのハッシュ `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`、14ファイル、6仕様×14規則＝84判定（陽性27・陰性54・na 3）。F01–F14 すべてに陽性・陰性あり |
 | Day 2 状態ごとの受入 | 未評価 | |
 | Day 3 縦の1本（DRAFT→FINAL） | 未評価 | |
@@ -21,7 +21,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 ## 層
 | 層 | ブランチ | PR | 状態 | Astraレビュー |
 |---|---|---|---|---|
-| L0 教材資産 | `layer/L0-materials` | #4（draft） | Day 1 分完了。期待値は固定済み（上表） | 依頼中（`review:astra`） |
+| L0 教材資産 | `layer/L0-materials` | #4（draft） | Day 1 分と自動レビューの修正を完了（`97bfbab`）。期待値は訂正版で固定済み（上表） | 依頼中（`review:astra`） |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
 | L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分完了。unittest 71件 OK（アセンブラが再実行して確認）。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
@@ -38,7 +38,9 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 
 ゲートへの影響：
 - **Day 1 隔離 PoC** は、Day 1 の基準（上限超過の worker の強制終了・回収）を満たしたので PASS のまま。ただし設計 §3.2 の隔離要件には P0 が4件残っており、G4（Day 5）の前提として Day 2 中に直す。
-- **G2/G4 の実装前固定**は、固定 commit `dd250d7` のまま。ただし鍵に誤りがあったので、訂正した追記版の固定 SHA を L0 の完了後に記録する。G2/G4 の Day 5 の判定には訂正版を使う。
+- **G2/G4 の実装前固定**は、訂正した追記版 `97bfbab`（鍵 `K-2026.12.22-2`）で記録した（上表）。G2/G4 の Day 5 の判定には訂正版を使う。
+- L0 の修正の要点（担当の報告。アセンブラが確かめたのは上表の2点だけ）：P1 契約点の分母を4操作の22件にし、初期化 `P1-INIT-01..08` を分けた。公開物を `materials/public/`、職員用を `materials/staff/` に分け、公開側のクイズ名を `quiz_slot_1`／`quiz_slot_2` にした。`materials/public/library_contract.py`（library-contract/2）から C6 の手がかりを除いた（旧 `materials/library_contract.py` はそのまま）。MUT-SH-A5-01 に O9 を足し、Q3 の正解を O7,O8 から O7,O9 に直した（G4 は影響なし）。Q4 クイズ2 の点を訂正。固定資産の上書きを `write_frozen` で防ぐ。F06 の NFKC を文字列全体に適用（G2 の F06 は変わらず）。正準化の CRLF の扱いをキーにも適用。ハッシュの方式を `x_hash_basis` で統一（正準 225件、バイト 17件）。
+- L0 からの引き継ぎ：L2・L5 は契約を `materials/public/library_contract.py` に切り替える。L7 は L1 の正準化と L0 の正準化（キーの改行も正規化）が一致するか確かめる。新しい `x_` フィールドは interfaces §9.2 で追認した。
 
 ## 判断が必要なこと
 - **G1 v1 の公開（報告）**：リポジトリが public で、G1 v1 の台帳（欠陥構成と正規化文ハッシュ）が GitHub の履歴に残る。v2 で作り直すので判断は不要だが、記録として報告する。

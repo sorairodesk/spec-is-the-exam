@@ -279,6 +279,13 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - 正準 JSON の改行（§1・§9.1 の補足）：文字列中の CRLF と CR は、直列化の**前に** LF へ直す。L1 の `n1.core.canonical` と L0 の `materials/tools/canonical.py` は同じ結果を返すこと。
 - `immutable_ref` は Day 1 では `path:materials/...`。L1 が ExamVersion に取り込むとき `git:<commit>:materials/...` に置き換える。
 - Q2 の射影の定義、Q3 の候補プール、F 規則の判定パラメータ（F02 の 4/5、F08 の文の規則など）は L0 の資産を正とする。
+- 自動レビューの修正（固定 commit `97bfbab`、鍵 `K-2026.12.22-2`）の追認：
+  - 学生とワーカーに渡す契約は `materials/public/library_contract.py`（`library-contract/2`、C6 の手がかりを除いた版）。L2・L5・L3 はこちらを使う。旧 `materials/library_contract.py` は固定版の記録として残し、新しくは参照しない。
+  - 職員だけが読む資産は `materials/staff/` に置く（`rubric-internal.json` など）。マニフェストの `visibility: "staff"` と対応させ、学生向けの API・画面から返さない。
+  - P1 契約点の分母は4操作の契約テスト ID（22件）。初期化 `P1-INIT-01..08` は分母に入れない（設計 §2.1・§6）。
+  - G2 の判定は `materials/expected/g2/index.v2.json` を使う。`index.json`（固定版）は書き換えない。
+  - 追加フィールド `x_visibility`・`x_supersedes`・`x_superseded`・`x_changes`・`x_q4_corrections` を認める。
+  - 正準化での CRLF／CR の正規化は、文字列の値だけでなくオブジェクトのキーにも適用する。L1 も同じ扱いにする。
 
 ### 9.3 L2（PR #2）
 - `src/n1/runner/_types.py` は仮置き。Day 2 に `n1.contracts` の型へ置き換える。
