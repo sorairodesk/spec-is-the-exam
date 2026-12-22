@@ -15,8 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from n1.runner import run_cases, supervisor  # noqa: E402
-from n1.runner._types import RunMeta  # noqa: E402
+from n1.runner import RunMeta, run_cases, supervisor  # noqa: E402
 
 
 def _load_harness():

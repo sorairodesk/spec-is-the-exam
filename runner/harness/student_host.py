@@ -98,7 +98,9 @@ def decode(v, handles, mod):
     if tag == "date":
         return datetime.date.fromisoformat(v[1])
     if tag == "list":
-        return [decode(x, handles, mod) for x in v[1]]
+        # 台本の配列は契約の tuple（init_library の copies・borrowers・initial_loans など）。
+        # interfaces §1 の「タプルは配列」の逆変換。{"$raw": [...]} は "v" で来るので list のまま渡る
+        return tuple(decode(x, handles, mod) for x in v[1])
     if tag == "dict":
         return {k: decode(x, handles, mod) for k, x in v[1].items()}
     if tag == "ref":
@@ -110,7 +112,35 @@ def decode(v, handles, mod):
     raise ValueError("unknown tag")
 
 
+_CONTRACT_TYPES = {}  # 契約モジュールが定義した dataclass（名前 -> クラス）。main() が import 後に入れる
+
+
+def _contract_types(lc):
+    out = {}
+    if lc is None:
+        return out
+    for name, obj in list(vars(lc).items()):
+        if isinstance(obj, type) and dataclasses.is_dataclass(obj) and obj.__module__ == lc.__name__:
+            out[name] = obj
+    return out
+
+
+def _sort_key(x):
+    return json.dumps(x, sort_keys=True, ensure_ascii=True)
+
+
 def norm(v, depth=0):
+    """戻り値を JSON にする（interfaces §3）。
+
+    - None・bool・int・str はそのまま、date は ISO 文字列、tuple・list は配列。
+    - 契約の dataclass（LoanRecord・ReturnReceipt など。契約モジュールのクラスそのもの）は
+      {"type": 名前, フィールド...}。名前が同じでも別のクラス（学生が定義したもの、継承したもの）は
+      {"type": "OtherType:名前", ...} にして、契約の型と区別する（例外の OtherException と同じ考え方）。
+    - dict は {"type": "dict", "items": [[キー, 値], ...]}（キーと値も正規化し、決まった順に並べる）。
+      dict を {"type": ..., フィールド} の形に見せかけて契約の型を装えないよう、必ず items に包む。
+    - set・frozenset は {"type": "set"|"frozenset", "items": [...]}（決まった順）。
+    - それ以外（float など）は {"type": 型名}。
+    """
     if depth > 50:
         return {"type": "too_deep"}
     if v is None or type(v) in (bool, int, str):
@@ -119,8 +149,15 @@ def norm(v, depth=0):
         return v.isoformat()
     if type(v) in (tuple, list):
         return [norm(x, depth + 1) for x in v]
+    if type(v) is dict:
+        items = [[norm(k, depth + 1), norm(x, depth + 1)] for k, x in v.items()]
+        return {"type": "dict", "items": sorted(items, key=_sort_key)}
+    if type(v) in (set, frozenset):
+        return {"type": type(v).__name__, "items": sorted((norm(x, depth + 1) for x in v), key=_sort_key)}
     if dataclasses.is_dataclass(v) and not isinstance(v, type):
-        d = {"type": type(v).__name__}
+        cls = type(v)
+        name = cls.__name__ if _CONTRACT_TYPES.get(cls.__name__) is cls else "OtherType:" + cls.__name__
+        d = {"type": name}
         for f in dataclasses.fields(v):
             d[f.name] = norm(getattr(v, f.name), depth + 1)
         return d
@@ -161,7 +198,9 @@ def main():
     contract_exc = {}
     try:
         if CONTRACT in sources:
-            contract_exc = _contract_exceptions(importlib.import_module(CONTRACT))
+            lc = importlib.import_module(CONTRACT)
+            contract_exc = _contract_exceptions(lc)
+            _CONTRACT_TYPES.update(_contract_types(lc))
         mod = importlib.import_module(SUBMISSION)
     except MemoryError:
         out.send({"t": first["t"], "fatal": "memory"})

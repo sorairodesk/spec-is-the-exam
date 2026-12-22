@@ -4,6 +4,9 @@ from pathlib import Path
 
 from n1.core import db
 
+# このリポジトリ（デモの教材を固定 commit から読む。n1.api.demo）
+REPO = Path(__file__).resolve().parents[2]
+
 
 class TempDirTest(unittest.TestCase):
     def setUp(self):

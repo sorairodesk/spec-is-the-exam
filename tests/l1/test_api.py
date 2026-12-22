@@ -1,15 +1,17 @@
+import json
 import subprocess
 import sys
 import textwrap
 import unittest
 
 from n1.api.app import Config, make_app
+from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterialsError
 from n1.api.deps import sign_session, verify_session
 from n1.api.render import Raw, render
 from n1.api.router import Response, Router
 from n1.api.testing import Client
-from n1.core import canonical
-from helpers import TempDirTest
+from n1.core import canonical, manifest
+from helpers import REPO, TempDirTest
 
 DRAFT = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理する", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}}
 
@@ -17,7 +19,7 @@ DRAFT = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理す
 class ApiTest(TempDirTest):
     def setUp(self):
         super().setUp()
-        self.app = make_app(Config(data_dir=self.tmp / "data", secret=b"k" * 32))
+        self.app = make_app(Config(data_dir=self.tmp / "data", secret=b"k" * 32, demo_materials_repo=REPO))
         self.student = Client(self.app)
         info = self.student.get("/demo/login?role=student")
         self.assertEqual(info.status, 200)
@@ -358,6 +360,126 @@ class ApiTest(TempDirTest):
         r = self.student.get("/boom")
         self.assertEqual(r.status, 500)
         self.assertNotIn("secret detail", r.text)
+
+
+class DemoMaterialsTest(TempDirTest):
+    """合成デモの ExamVersion は、L0 の固定 commit の資産を正規の approve で承認したもの（L4 の 409 対策）。"""
+
+    def make(self, **kw):
+        kw.setdefault("demo_materials_repo", REPO)
+        return make_app(Config(data_dir=self.tmp / "data", secret=b"k" * 32, **kw))
+
+    def exam_version(self, app, course_id):
+        import contextlib
+
+        with contextlib.closing(app.ctx.connect()) as conn:
+            row = conn.execute("SELECT exam_version_id FROM exam_versions WHERE course_id=?", (course_id,)).fetchall()
+            self.assertEqual(len(row), 1)
+            ev = manifest.get_exam_version(conn, row[0]["exam_version_id"])
+            prof = conn.execute("SELECT user_id FROM enrollments WHERE course_id=? AND role='professor'", (course_id,)).fetchone()["user_id"]
+            att = conn.execute("SELECT exam_version_id FROM attempts WHERE course_id=?", (course_id,)).fetchall()
+            audit = conn.execute(
+                "SELECT actor_id FROM audit_events WHERE action='exam_version.approve' AND target=?", (ev.exam_version_id,)
+            ).fetchall()
+        return ev, prof, [r["exam_version_id"] for r in att], [r["actor_id"] for r in audit]
+
+    def test_login_course_uses_approved_exam_version_with_l0_assets(self):
+        app = self.make()
+        info = Client(app).get("/demo/login?role=student").json()
+        ev, prof, att_evs, approvers = self.exam_version(app, info["course_id"])
+        # そのコースのデモ教授が承認し、監査にも残る。Attempt は承認済みの版を指す
+        self.assertEqual(ev.approved_by, prof)
+        self.assertIsNotNone(ev.approved_at_utc)
+        self.assertEqual(approvers, [prof])
+        self.assertEqual(att_evs, [ev.exam_version_id])
+        self.assertEqual(ev.manifest_sha256, manifest.manifest_sha(ev.manifest))
+        # L0 の資産一覧の entries がすべて入り、参照は固定 commit に固定されている
+        resolver = manifest.GitResolver(REPO, DEFAULT_MATERIALS_COMMIT)
+        assets = json.loads(resolver(manifest.ASSET_LIST_REF))
+        self.assertEqual(sorted(e["item_id"] for e in ev.manifest["entries"]), sorted(e["item_id"] for e in assets["entries"]))
+        for entry in ev.manifest["entries"]:
+            self.assertEqual(manifest.ref_path(entry["immutable_ref"])[0], DEFAULT_MATERIALS_COMMIT)
+        self.assertEqual(ev.manifest["rules"], assets["rules"])
+        self.assertEqual(ev.manifest["grading"], assets["grading"])
+        # 承認の既定の検査（必須資産・公開範囲・実体のハッシュ）をそのまま満たす
+        self.assertEqual(manifest.verify(ev.manifest, resolver), [])
+        cards = {e["item_id"]: e["visibility"] for e in ev.manifest["entries"] if e["item_id"].startswith("cards/")}
+        self.assertEqual(cards, {"cards/C1.json": "staff", "cards/C2.json": "staff", "cards/C6.json": "staff"})
+        self.assertEqual(ev.selected_card, "C2")
+        # 学生の応答に manifest は出ない
+        self.assertNotIn("manifest", Client(app).get("/demo/login?role=student").text)
+
+    def test_approval_is_not_relaxed_for_demo(self):
+        """起動後に登録用のマニフェストが壊れても、approve が検査して承認しない（ログインも出さない）。"""
+        import contextlib
+
+        app = self.make()
+        broken = json.loads(json.dumps(app.ctx.demo.manifest))
+        broken["entries"][0]["sha256"] = "0" * 64
+        app.ctx.demo.manifest = broken
+        r = Client(app).get("/demo/login?role=student")
+        self.assertEqual(r.status, 422)
+        self.assertIsNone(r.header("Set-Cookie"))
+        with contextlib.closing(app.ctx.connect()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM exam_versions WHERE approved_by IS NOT NULL").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
+
+    def test_default_config_enables_demo_from_this_repo(self):
+        """Config に教材の指定がなくても、n1 パッケージのあるリポジトリからデモを用意する（他層のテストの前提）。"""
+        from n1.api import demo
+
+        self.assertEqual(demo.default_repo(), REPO)
+        app = make_app(Config(data_dir=self.tmp / "default", secret=b"k" * 32))
+        self.assertIsNotNone(app.ctx.demo)
+        info = Client(app).get("/demo/login?role=student")
+        self.assertEqual(info.status, 200)
+        ev, prof, _, _ = self.exam_version(app, info.json()["course_id"])
+        self.assertEqual(ev.approved_by, prof)
+
+    def test_second_login_reuses_verified_hashes_but_still_checks(self):
+        """2 回目以降のログインは資産の SHA-256 を計算し直さない。照合（approve）は毎回行う。"""
+        from unittest import mock
+
+        app = self.make()
+        Client(app).get("/demo/login?role=student")
+        with mock.patch.object(manifest, "asset_sha256", wraps=manifest.asset_sha256) as spy:
+            r = Client(app).get("/demo/login?role=student")
+            self.assertEqual(r.status, 200)
+            self.assertEqual(spy.call_count, 0)
+            other = make_app(Config(data_dir=self.tmp / "other", secret=b"k" * 32))
+            self.assertIs(other.ctx.demo.resolver, app.ctx.demo.resolver)
+            self.assertEqual(spy.call_count, 0)
+        with mock.patch.object(manifest, "verify", wraps=manifest.verify) as spy_verify:
+            Client(app).get("/demo/login?role=student")
+            self.assertEqual(spy_verify.call_count, 2)  # approve が固定の前と後に照合する
+
+    def test_demo_disabled_returns_404(self):
+        app = make_app(Config(data_dir=self.tmp / "off", secret=b"k" * 32, demo_enabled=False))
+        self.assertIsNone(app.ctx.demo)
+        c = Client(app)
+        self.assertEqual(c.get("/demo/login?role=student").status, 404)
+        self.assertEqual(c.get("/demo/switch?role=professor").status, 404)
+        self.assertEqual(c.get("/healthz").status, 200)
+
+    def test_unreadable_materials_stop_startup(self):
+        empty_repo = self.tmp / "empty"
+        empty_repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(empty_repo)], check=True)
+        subprocess.run(
+            ["git", "-C", str(empty_repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+             "commit", "-q", "--allow-empty", "-m", "empty"],
+            check=True,
+        )
+        empty_commit = subprocess.run(["git", "-C", str(empty_repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        cases = {
+            "not_a_repo": dict(demo_materials_repo=self.tmp / "nowhere"),
+            "unknown_commit": dict(demo_materials_commit="0" * 40),
+            "bad_commit_text": dict(demo_materials_commit="HEAD"),
+            "no_asset_list": dict(demo_materials_repo=empty_repo, demo_materials_commit=empty_commit),
+        }
+        for name, kw in cases.items():
+            with self.assertRaises(DemoMaterialsError, msg=name):
+                self.make(**kw)
 
 
 class SecretKeyTest(TempDirTest):
