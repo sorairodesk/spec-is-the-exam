@@ -47,20 +47,21 @@ def text_sha256(text: str) -> str:
 # ---------------------------------------------------------------- 答え
 
 def design_intent_text(conn: sqlite3.Connection, attempt_id: str) -> str:
-    """P1 の判断ログ（decisions）から作る答え。判断ごとに理由・要件・退けた案・代償を並べる。"""
+    """P1 の判断ログ（decisions）から作る答え（rubric v2 の design_intent_body の規則）。
+
+    P1 の判断を server_time_utc の昇順に並べ、各判断を reason・rejected_alternative・cost の順に、
+    前後の空白を除き CRLF・CR を LF に直して LF で連結する（ラベルなし）。判断どうしは空行で連結し、末尾に改行を付けない。
+    """
     rows = conn.execute(
-        "SELECT reason, requirement_refs, rejected_alternative, cost FROM decisions"
-        " WHERE attempt_id=? AND phase='P1' ORDER BY rowid",
+        "SELECT reason, rejected_alternative, cost FROM decisions"
+        " WHERE attempt_id=? AND phase='P1' ORDER BY server_time_utc, rowid",
         (attempt_id,),
     ).fetchall()
     blocks = []
     for r in rows:
-        blocks.append("\n".join((
-            f"reason: {r['reason'] or ''}",
-            f"requirement_refs: {r['requirement_refs'] or ''}",
-            f"rejected_alternative: {r['rejected_alternative'] or ''}",
-            f"cost: {r['cost'] or ''}",
-        )))
+        parts = [(r[name] or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+                 for name in ("reason", "rejected_alternative", "cost")]
+        blocks.append("\n".join(parts))
     return "\n\n".join(blocks)
 
 
