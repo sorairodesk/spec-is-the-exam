@@ -1,4 +1,9 @@
-"""資産 SHA 一覧 materials/MANIFEST-ASSETS.json を作る（manifest v2、鍵の版 K-2026.12.22-2）。
+"""資産 SHA 一覧 materials/MANIFEST-ASSETS.json を作る（manifest v2、鍵の版 K-2026.12.22-3）。
+
+版の付いたファイル X.vN.json は1つ前の版（N=2 なら X.json、N>=3 なら X.v(N-1).json）を置き換える。
+item_id は X.json、version は N。JSON の資産が answer_key_version を名乗っていれば x_issued_in_key に写す。
+これはそのファイルを出した（最後に変えた）鍵の版で、トップレベルの answer_key_version（いま有効な鍵の版）
+より新しくはならない。古い版を名乗るファイルは、その版から中身を変えていないことを表す。
 
 ハッシュの方式は interfaces §9.2 に従い、各項目の x_hash_basis に書く。
   canonical_json  .json の資産。正準 JSON（tools/canonical.py）にしたものの SHA-256。
@@ -17,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +31,7 @@ sys.path.insert(0, HERE)
 
 import canonical  # noqa: E402
 
-KEY_VERSION = "K-2026.12.22-2"
+KEY_VERSION = "K-2026.12.22-3"
 PUBLIC_PREFIXES = ("public/", "rules/", "fixtures/dev/", "cases/p1_contract/")
 EXCLUDE = {"MANIFEST-ASSETS.json", "g1-ledger.md"}
 # 名前の規則（X.v2.json が X.json を置き換える）に当てはまらない置き換え
@@ -62,8 +68,38 @@ def list_files():
     return sorted(out)
 
 
-def v1_name(rel):
-    return rel[:-len(".v2.json")] + ".json" if rel.endswith(".v2.json") else None
+VN = re.compile(r"^(?P<base>.+)\.v(?P<n>[0-9]+)\.json$")
+
+
+def version_of(rel):
+    """X.vN.json なら (X.json, N)、それ以外は (rel, 1)。"""
+    m = VN.match(rel)
+    return (m.group("base") + ".json", int(m.group("n"))) if m else (rel, 1)
+
+
+def prev_name(rel):
+    """X.vN.json の1つ前の版（N=2 なら X.json、N>=3 なら X.v(N-1).json）。版の付かないファイルは None。"""
+    m = VN.match(rel)
+    if not m:
+        return None
+    n = int(m.group("n"))
+    assert n >= 2, rel
+    return m.group("base") + (".json" if n == 2 else ".v%d.json" % (n - 1))
+
+
+def issued_in_key(full, rel):
+    """ファイルが自分で名乗る鍵の版（そのファイルの中身を出した、または最後に変えた版）。名乗らないものは None。"""
+    if not rel.endswith(".json"):
+        return None
+    with open(full, encoding="utf-8") as f:
+        doc = json.load(f)
+    return doc.get("answer_key_version") if isinstance(doc, dict) else None
+
+
+def key_seq(key):
+    """K-2026.12.22-3 → (\"2026.12.22\", 3)。同じ日付の中の通し番号で比べる。"""
+    date_part, _, n = key[2:].rpartition("-")
+    return date_part, int(n)
 
 
 def main():
@@ -71,7 +107,7 @@ def main():
     present = set(files)
     superseded_by = {}
     for rel in files:
-        old = v1_name(rel)
+        old = prev_name(rel)
         if old:
             assert old in present, rel
             superseded_by.setdefault(old, []).append(rel)
@@ -87,14 +123,19 @@ def main():
                                "immutable_ref": "path:materials/" + rel})
             continue
         sha, basis = asset_sha(full, rel)
-        old = v1_name(rel)
+        item_id, n = version_of(rel)
         vis = visibility(rel)
-        e = {"item_id": old or rel, "version": "2" if old else "1", "path": rel, "immutable_ref": "path:materials/" + rel,
+        e = {"item_id": item_id, "version": str(n), "path": rel, "immutable_ref": "path:materials/" + rel,
              "sha256": sha, "x_hash_basis": basis, "visibility": vis, "x_visibility": vis}
         olds = [o for o, news in superseded_by.items() if rel in news]
         if olds:
-            e["version"] = "2"
+            e["version"] = str(max(n, 2))
             e["x_supersedes"] = olds
+        key = issued_in_key(full, rel)
+        if key is not None:
+            # 鍵の版の規則：各ファイルの版は、そのファイルを出した（最後に変えた）版。全体の版より新しくはならない
+            assert key_seq(key) <= key_seq(KEY_VERSION), (rel, key)
+            e["x_issued_in_key"] = key
         entries.append(e)
     # 公開側に staff の資産を参照する文字列がないこと
     for e in entries:
@@ -125,7 +166,9 @@ def main():
         "x_note": ("各項目の x_hash_basis が方式を示す（canonical_json／file_bytes、interfaces §9.2）。"
                    "entries は現行の版だけ。旧版は x_superseded にバイト列の SHA で残す。"
                    "immutable_ref は path 形式。L1 が実装前の固定コミットで git:<commit>:materials/... に置き換える。"
-                   "g1-ledger.md は別担当の資産で含めない。前版の manifest は commit dd250d7 にある。"),
+                   "g1-ledger.md は別担当の資産で含めない。前版の manifest は commit dd250d7 にある。"
+                   "x_issued_in_key はそのファイルを出した（最後に変えた）鍵の版で、トップレベルの answer_key_version 以下になる。"
+                   "照合では版の一致を求めず、x_issued_in_key <= answer_key_version と sha256 の一致を確かめる。"),
     }
     canonical.dumps(doc)
     with open(os.path.join(MAT, "MANIFEST-ASSETS.json"), "w", encoding="utf-8", newline="\n") as f:
