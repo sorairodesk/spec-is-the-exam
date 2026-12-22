@@ -102,6 +102,9 @@ CREATE TABLE IF NOT EXISTS runs (
   exam_version_id TEXT NOT NULL REFERENCES exam_versions(exam_version_id),
   attempt_id TEXT REFERENCES attempts(attempt_id),
   snapshot_id TEXT REFERENCES snapshots(snapshot_id),
+  -- 何のための Run か（interfaces §9.6）。既存の DB には db.py の _migrate が足す
+  purpose TEXT NOT NULL CHECK (purpose IN ('p1_contract','p2_contract','f2p','p2p','mutation')),
+  phase TEXT CHECK (phase IS NULL OR phase IN ('P1','P2')),
   contract_tests_sha TEXT,
   scorer_commit TEXT,
   image_digest TEXT,
@@ -114,6 +117,8 @@ CREATE TABLE IF NOT EXISTS runs (
   result_json TEXT NOT NULL,
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+
+CREATE INDEX IF NOT EXISTS runs_snapshot_purpose ON runs(snapshot_id, purpose);
 
 CREATE TABLE IF NOT EXISTS run_cases (
   run_id TEXT NOT NULL REFERENCES runs(run_id),

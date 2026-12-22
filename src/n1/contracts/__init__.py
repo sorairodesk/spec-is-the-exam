@@ -97,6 +97,12 @@ class RunResult:
     supervisor_log_ref: str
 
 
+# runs 表の purpose・phase の値と、契約 Run の実行方式（interfaces §9.6）。schema.sql の CHECK と同じ集合。
+RUN_PURPOSES = ("p1_contract", "p2_contract", "f2p", "p2p", "mutation")
+RUN_PHASES = ("P1", "P2")
+RUNNER_MODES = ("podman", "fake")
+
+
 # ---------------------------------------------------------------- 証拠・版
 
 @dataclass(frozen=True)
