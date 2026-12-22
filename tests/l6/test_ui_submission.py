@@ -74,8 +74,8 @@ class SubmissionFormTest(UiTest):
             self.assertIn(f'name="test_body_{i}"', page)
         self.assertIn(f'value="{views.DEFAULT_TEST_FILE}"', page)
         self.assertIn(views.SUBMISSION_CODE_FILE, page)
-        self.assertIn(f"1 ファイル {views.MAX_SUBMISSION_FILE_BYTES // 1024} KiB", page)
-        self.assertIn(f"合計 {views.MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB", page)
+        self.assertIn(f"Up to {views.MAX_SUBMISSION_FILE_BYTES // 1024} KiB per file", page)
+        self.assertIn(f"{views.MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB in total", page)
 
     def test_code_and_tests_are_passed_to_l3(self):
         r = self.post(test_name_2="test_more.py", test_body_2="def test_more():\r\n    assert 1\r\n")
@@ -95,15 +95,15 @@ class SubmissionFormTest(UiTest):
         big = "x" * (views.MAX_SUBMISSION_FILE_BYTES + 1)
         near = "#" * (views.MAX_SUBMISSION_FILE_BYTES - 10)
         cases = {
-            "テストが空": dict(test_body_1=""),
-            "テストだけでは提出できない": dict(code=" \n"),
-            "名前は test_ で始まる": dict(test_name_1="library_submission.py"),
-            "名前は test_ で始まる英数字": dict(test_name_1="../test_x.py"),
-            "テストファイル 2 の名前がない": dict(test_body_2=TEST),
-            "名前が重複": dict(test_name_2=views.DEFAULT_TEST_FILE, test_body_2=TEST),
-            "NUL 文字": dict(code="a = 1\x00\n"),
-            "library_submission.py が大きすぎる": dict(code=big),
-            "合計が大きすぎる": dict(code=near, test_body_1=near, test_name_2="test_b.py", test_body_2=near,
+            "The tests are empty": dict(test_body_1=""),
+            "Tests alone cannot be submitted": dict(code=" \n"),
+            "A test file name must be test_": dict(test_name_1="library_submission.py"),
+            "A test file name must be test_ followed by letters": dict(test_name_1="../test_x.py"),
+            "Test file 2 has no name": dict(test_body_2=TEST),
+            "Test file names are duplicated": dict(test_name_2=views.DEFAULT_TEST_FILE, test_body_2=TEST),
+            "NUL character": dict(code="a = 1\x00\n"),
+            "library_submission.py is too large": dict(code=big),
+            "together are too large": dict(code=near, test_body_1=near, test_name_2="test_b.py", test_body_2=near,
                               test_name_3="test_c.py", test_body_3=near),
         }
         for message, over in cases.items():
