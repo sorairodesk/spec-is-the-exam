@@ -36,6 +36,17 @@ def static_tokens(req: Request) -> Response:
     return _static("tokens.css")
 
 
+@router.get("/ui/static/parts/{name}")
+def static_part(req: Request) -> Response:
+    """担当ごとの CSS（static/parts/<名前>.css）。一覧にある名前だけを返す。"""
+    name = req.path_params["name"]
+    stem = name[:-4] if name.endswith(".css") else None
+    if stem is None or stem not in views.part_css_names():
+        return Response(404, b"not found", "text/plain; charset=utf-8")
+    data = (views.STATIC / "parts" / f"{stem}.css").read_bytes()
+    return Response(200, data, "text/css; charset=utf-8")
+
+
 @router.get("/ui/login")
 @common.page
 def login_form(req: Request) -> Response:
