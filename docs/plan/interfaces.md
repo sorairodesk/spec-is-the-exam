@@ -344,7 +344,10 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 実装済みのものを追認する。名前は実装に合わせる。§7 の名前との食い違いは、L5 の洗い出しを待って直す。
 - **L1**：`quizzes.problem_json TEXT NOT NULL`、`quiz_scores.seq`（PK は `(quiz_id, answer_id, seq)`。直すときは追記する）。デモのマニフェストの `m9.later_batch_rule = "later_bernoulli_initial_rate"`（P2-7 の決定）。
 - **L2**（`n1.runner.service`）：
-  - `contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None, code_files=None, store=None, materials_repo=None, code_role=None) -> RunRecord`。
+  - `contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None, code_files=None, store=None, materials_repo=None, code_role=None, case_ids=None) -> RunRecord`。
+    - `case_ids` は mutation のときだけ使える。渡した case_id だけを索引の順に実行する。指定が索引の外、空、または mutation 以外の purpose なら、実行も記録もせずに断る。
+    - 冪等のキーには、ケースの集合の SHA-256 も入る（`result_json.case_set_sha256`。全件なら null）。
+    - 12/22 L2 PR #31。Day 4 の検収で、全件を実行すると Run 全体の上限を無関係なケースが使うと分かったため。
   - `mutation_runner(conn, *, attempt_id, snapshot_id, runner=None, store=None, materials_repo=None)` は `run_cases` と同じ呼び方の実行器を返す（L4 が使う。`code_role` は run_id の末尾 `-orig`・`-mut` から決める）。
   - `run_score(record) -> RunScore | None`、`contract_scores(conn, attempt_id) -> dict`。
   - `runs.result_json.scoring` が採点の件数を持つ（旧 `summary.p1_contract` を置き換える）。
