@@ -7,6 +7,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, hidden, hint, not_connected
+from n1.web.display_en import student_text as en
 from n1.web.format import jst
 from n1.web.pages.student_change import MAX_REASON_CHARS
 from n1.web.services import get
@@ -50,25 +51,25 @@ def _quiz_inputs(problem: Any) -> str:
     prefix = f"p{slot}"
     q1, q2, q3, q4 = (get(problem, k) or {} for k in ("q1", "q2", "q3", "q4"))
     choices = get(q1, "choices") or []
-    parts = [f'<fieldset><legend>Q1 {e(get(q1, "prompt"))}</legend>']
+    parts = [f'<fieldset><legend>Q1 {e(en(get(q1, "prompt")))}</legend>']
     for c in choices:
-        parts.append(f'<label><input type="radio" name="{prefix}_q1" value="{e(c)}"> {e(c)}</label> ')
+        parts.append(f'<label><input type="radio" name="{prefix}_q1" value="{e(c)}"> {e(en(c))}</label> ')
     parts.append("</fieldset>")
     fmt = get(q2, "format") or {}
     items = get(fmt, "items") or []
-    parts.append(f'<fieldset><legend>Q2 {e(get(q2, "prompt"))}</legend>')
+    parts.append(f'<fieldset><legend>Q2 {e(en(get(q2, "prompt")))}</legend>')
     for i, item in enumerate(items):
-        parts.append(f'<label>{e(item)} <input type="text" name="{prefix}_q2_{i}"></label><br>')
+        parts.append(f'<label>{e(en(item))} <input type="text" name="{prefix}_q2_{i}"></label><br>')
     parts.append("</fieldset>")
-    parts.append(f'<fieldset><legend>Q3 {e(get(q3, "prompt"))}</legend>')
+    parts.append(f'<fieldset><legend>Q3 {e(en(get(q3, "prompt")))}</legend>')
     for o in get(q3, "options") or []:
         op = get(o, "op")
         parts.append(
             f'<label><input type="radio" name="{prefix}_q3" value="{e(get(o, "id"))}"> '
-            f'<span class="mono">{e(get(o, "id"))}</span>{" " + "<code>" + e(op) + "</code>" if op else ""} {e(get(o, "text"))}</label><br>'
+            f'<span class="mono">{e(get(o, "id"))}</span>{" " + "<code>" + e(op) + "</code>" if op else ""} {e(en(get(o, "text")))}</label><br>'
         )
     parts.append("</fieldset>")
-    parts.append(f'<fieldset><legend>Q4 {e(get(q4, "prompt"))}</legend>'
+    parts.append(f'<fieldset><legend>Q4 {e(en(get(q4, "prompt")))}</legend>'
                  f'<textarea class="input" name="{prefix}_q4" rows="4" maxlength="{MAX_REASON_CHARS}"></textarea></fieldset>')
     return "".join(parts)
 
