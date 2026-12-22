@@ -21,7 +21,15 @@ class DbTest(TempDirTest):
 
     def test_all_tables_exist_with_created_at(self):
         names = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        self.assertEqual(names, EXPECTED_TABLES)
+        # schema.sql の表は固定の一覧で確かめる。schema.d の表は、ほかの層が足してよい。
+        from_schema_d = set()
+        for f in db.schema_d_files():
+            for st in db._statements(f.read_text(encoding="utf-8")):
+                m = db._CREATE_TABLE_NAME.match(st)
+                if m:
+                    from_schema_d.add(m.group(1))
+        self.assertEqual(names - from_schema_d, EXPECTED_TABLES)
+        self.assertTrue(from_schema_d <= names)
         for table in names:
             cols = {r["name"] for r in self.conn.execute(f'PRAGMA table_info("{table}")')}
             self.assertIn("created_at_utc", cols, table)
