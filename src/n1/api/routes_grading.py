@@ -10,8 +10,13 @@
 | GET  /attempts/{attempt_id}/grade | 教授・本人 | 教授は今の成績の全体、本人は FINAL の後の確定点だけ |
 | POST /attempts/{attempt_id}/ready | 教授 | ORAL_PENDING → READY |
 | POST /attempts/{attempt_id}/finalize | 教授 | READY → FINAL |
+| POST /attempts/{attempt_id}/grade/refresh_ready | 教授 | READY のまま成績と M8 を取り直す（revision は進まない） |
+| GET  /attempts/{attempt_id}/m9 | 教授 | M9 の区分（①flag・②sample_pool・③excluded） |
+| POST /exam_versions/{exam_version_id}/m9/batches | 教授 | 本文 {cutoff_jst}。分類と抽選を固定。If-Match はバッチの数 |
+| GET  /exam_versions/{exam_version_id}/m9/batches | 教授 | バッチの一覧（締切順）。ETag はバッチの数 |
+| GET  /m9/batches/{batch_id} | 教授 | バッチの内容と、抽選を再生して保存結果と一致するか（reproduced） |
 
-状態を変える要求は X-Request-Id と If-Match（Attempt の revision）が必須。学生への応答に鍵・YES/NO・口頭バンク・
+状態を変える要求は X-Request-Id と If-Match（Attempt の revision。M9 のバッチはバッチの数）が必須。学生への応答に鍵・YES/NO・口頭バンク・
 他人の成績を入れない。テストでは Config に `materials_resolver`・`grading_machine_inputs`・`quiz_machine_scorer`
 を属性として足して差し替える。
 """
@@ -20,9 +25,11 @@ from __future__ import annotations
 
 from n1.api.deps import mutation_headers, open_db, require_user
 from n1.api.router import Request, Response, Router
-from n1.contracts import AttemptState, Forbidden
+from n1.contracts import AttemptState, Forbidden, InvalidRequest
 from n1.core import attempts
+from n1.core.manifest import get_exam_version
 from n1.grading import grade as grade_mod
+from n1.grading import m9 as m9_mod
 from n1.grading import oral as oral_mod
 from n1.grading import quiz as quiz_mod
 
@@ -171,3 +178,75 @@ def post_finalize(req: Request) -> Response:
             expected_revision=revision, resolver=_resolver(req), machine_inputs=_machine_inputs(req),
         )
         return Response.json(result, headers=_headers(replayed, result["attempt"]["revision"]))
+
+
+@router.post("/attempts/{attempt_id}/grade/refresh_ready")
+def post_refresh_ready(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        request_id, revision = mutation_headers(req)
+        result, replayed = grade_mod.refresh_ready_request(
+            conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+            resolver=_resolver(req), machine_inputs=_machine_inputs(req),
+        )
+        # 取り直しは Attempt の revision を進めない
+        return Response.json(result, headers=_headers(replayed, revision))
+
+
+# ---------------------------------------------------------------- M9
+
+def _professor_exam_version(conn, req: Request, user_id: str):
+    ev = get_exam_version(conn, req.path_params["exam_version_id"])
+    if not attempts.is_course_professor(conn, ev.course_id, user_id):
+        raise Forbidden("このコースの教授だけが操作できる")
+    return ev
+
+
+@router.post("/exam_versions/{exam_version_id}/m9/batches")
+def post_m9_batch(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        request_id, count = mutation_headers(req)
+        body = req.json()
+        if not isinstance(body, dict) or set(body) != {"cutoff_jst"}:
+            raise InvalidRequest("本文は {cutoff_jst}（+09:00 の時刻）")
+        view, existed = m9_mod.run_batch(
+            conn, ev.exam_version_id, body["cutoff_jst"], actor_id=user.user_id,
+            request_id=request_id, expected_count=count,
+        )
+        return Response.json(view, status=200 if existed else 201,
+                             headers=_headers(existed, m9_mod.batch_count(conn, ev.exam_version_id)))
+
+
+@router.get("/exam_versions/{exam_version_id}/m9/batches")
+def get_m9_batches(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        batches = m9_mod.list_batches(conn, ev.exam_version_id)
+        return Response.json({"exam_version_id": ev.exam_version_id, "batches": batches},
+                             headers=_headers(False, len(batches)))
+
+
+@router.get("/m9/batches/{batch_id}")
+def get_m9_batch(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        view = m9_mod.batch_view(conn, req.path_params["batch_id"])
+        ev = get_exam_version(conn, view["exam_version_id"])
+        if not attempts.is_course_professor(conn, ev.course_id, user.user_id):
+            raise Forbidden("このコースの教授だけが読める")
+        # 保存した母集団・seed から抽選を再生し、保存結果と一致するか（P3-7）。一致しなければ 409
+        view["reproduced"] = m9_mod.m9_draw(conn, view["batch_id"])["reproduced"]
+        return Response.json(view)
+
+
+@router.get("/attempts/{attempt_id}/m9")
+def get_m9_classification(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        return Response.json({"attempt_id": att.attempt_id, "classification": m9_mod.classification(conn, att.attempt_id)},
+                             headers=_headers(False, att.revision))

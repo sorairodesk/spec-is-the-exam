@@ -44,11 +44,12 @@ from n1.core import canonical, db, evidence, manifest as manifest_mod
 from n1.core.db import new_id
 from n1.core.evidence import EvidenceError, EvidenceStore
 
-from . import supervisor
+from . import remote, supervisor
 from .compare import CaseVerdict
 from .suite import SuiteCase, score
 
 PURPOSES = RUN_PURPOSES
+CODE_ROLES = ("original", "mutant")
 CONTRACT_ITEM = "public/library_contract.py"
 INDEX_ITEM = "cases/index.json"
 # worker が受け取れるファイル名（runner/harness/main.py の FILE_RE と同じ）
@@ -70,16 +71,32 @@ class Runner(Protocol):
 
 
 class PodmanRunner:
-    """隔離 worker（podman）で動かす。イメージはマニフェストの image_digest（Image ID）で指す。"""
+    """隔離 worker（podman）で動かす。イメージはマニフェストの image_digest（Image ID）で指す。
+
+    環境変数 N1_RUNNER_SOCKET があれば、podman をこのプロセスでは呼ばず、そのソケットで待つ
+    別プロセスの実行器（n1.runner.remote）に Run を頼む。
+
+    data_dir はアプリのデータディレクトリ（serve --data）。このプロセスで podman を呼ぶとき、監督記録を
+    その下の runs/ に置く（環境変数 N1_DATA_DIR があればそちらが優先）。実行器に頼むときは渡さず、
+    置き場所は実行器の側（--data か N1_DATA_DIR）で決める。
+    """
 
     name = "podman"
+
+    def __init__(self, data_dir: str | Path | None = None):
+        self.data_dir = data_dir
 
     def run(self, *, code_files, cases, limits_id, run_meta, contract, image_digest):
         m = _HEX64.match(image_digest or "")
         if m is None:
             raise InvalidRequest("マニフェストの runner.image_digest が sha256 の Image ID ではない")
-        res = supervisor.run_cases(code_files=code_files, case_scripts=[c.script for c in cases],
-                                   limits_id=limits_id, run_meta=run_meta, contract=contract, image=m.group(2))
+        kwargs = dict(code_files=code_files, case_scripts=[c.script for c in cases], limits_id=limits_id,
+                      run_meta=run_meta, contract=contract, image=m.group(2))
+        sock = remote.socket_path()
+        if sock:
+            res = remote.run_cases(sock, **kwargs)
+        else:
+            res = supervisor.run_cases(**kwargs, data_dir=self.data_dir)
         return res, score(res, cases)
 
 
@@ -103,12 +120,15 @@ def current_mode() -> str:
     return _default_mode
 
 
-def make_runner(runner: Any = None) -> Runner:
-    """None なら configure した方式、文字列なら "podman"・"fake"、それ以外は実行器そのもの。"""
+def make_runner(runner: Any = None, *, data_dir: str | Path | None = None) -> Runner:
+    """None なら configure した方式、文字列なら "podman"・"fake"、それ以外は実行器そのもの。
+
+    data_dir は "podman" のときの監督記録の置き場所（PodmanRunner を参照）。
+    """
     if runner is None:
         runner = _default_mode
     if runner == "podman":
-        return PodmanRunner()
+        return PodmanRunner(data_dir)
     if runner == "fake":
         from .fake import FakeRunner
         return FakeRunner()
@@ -504,12 +524,16 @@ def _observation(cr, verdict: CaseVerdict | None) -> dict:
 
 def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str, purpose: str,
                  runner: Any = None, code_files: Mapping[str, bytes] | None = None,
-                 store: EvidenceStore | None = None, materials_repo: str | Path | None = None) -> RunRecord:
+                 store: EvidenceStore | None = None, materials_repo: str | Path | None = None,
+                 code_role: str | None = None) -> RunRecord:
     """snapshot のコードで契約ケースを走らせ、runs・run_cases に記録する（interfaces §9.6）。
 
     - runner：None なら configure() した方式（Config.runner_mode）、"podman"・"fake"、または実行器。
+      "podman" のとき、監督記録は DB と同じデータディレクトリ（serve --data）の runs/ に置く。
     - code_files：purpose='mutation' では必須で、snapshot の tree の代わりに実行する（証拠 Git にも入れる）。
       ほかの purpose で渡すと InvalidRequest。
+    - code_role：purpose='mutation' で、コードが原版（"original"）か変異版（"mutant"）か。RunMeta に入れて
+      実行器へ渡し、result_json にも残す。podman は使わず、fake が返す観測を選ぶのに使う。
     - store：証拠の Git。None なら DB と同じディレクトリの evidence.git（なければ evidence.configure の既定）。
     - materials_repo：マニフェストの git:<commit>:materials/... を読むリポジトリ。None ならこの checkout。
     取引の中から呼ぶと RuntimeError（コンテナの実行中に書き込み取引を持たないため）。
@@ -522,6 +546,8 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
         raise InvalidRequest("purpose=mutation には code_files（実行するコード）が要る")
     if purpose != "mutation" and code_files is not None:
         raise InvalidRequest("code_files を渡せるのは purpose=mutation だけ（ほかは snapshot のコードを使う）")
+    if code_role is not None and (purpose != "mutation" or code_role not in CODE_ROLES):
+        raise InvalidRequest("code_role は purpose=mutation で %s のどれか" % (CODE_ROLES,))
 
     snap = conn.execute("SELECT * FROM snapshots WHERE snapshot_id=?", (snapshot_id,)).fetchone()
     if snap is None or snap["attempt_id"] != attempt_id:
@@ -567,9 +593,9 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
         if purpose != "mutation":
             _scoring(index, purpose, cases, {})  # 索引の食い違いはコンテナを動かす前に断る
 
-        impl = make_runner(runner)
+        impl = make_runner(runner, data_dir=_data_dir_of(conn))
         run_id = new_id("run_")
-        meta = supervisor.RunMeta(run_id, ev["exam_version_id"], attempt_id, snapshot_id)
+        meta = supervisor.RunMeta(run_id, ev["exam_version_id"], attempt_id, snapshot_id, code_role)
         # ここから DB の取引を持たずに実行する
         res, verdicts = impl.run(code_files=run_files, cases=cases, limits_id=limits_id, run_meta=meta,
                                  contract=contract, image_digest=run_cfg.get("image_digest", ""))
@@ -595,6 +621,7 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
             "code_sha256": _code_sha256(run_files),
             "skipped_files": skipped,
             "base_snapshot_id": snapshot_id if mutation else None,
+            "code_role": code_role,
             "contract_sha256": assets.used[CONTRACT_ITEM],
             "case_ids": [c.case_id for c in cases],
             "script_sha256": {c.case_id: canonical.sha256(c.script) for c in cases},
@@ -644,6 +671,22 @@ def _db_path(conn: sqlite3.Connection) -> str | None:
     return None
 
 
+def _data_dir_of(conn: sqlite3.Connection) -> str | None:
+    """DB のあるディレクトリ。アプリは serve --data（Config.data_dir）の直下に DB を置く（AppContext）。"""
+    path = _db_path(conn)
+    return str(Path(path).parent) if path else None
+
+
+def _role_from_run_id(run_id: Any) -> str | None:
+    """L4 の build_quiz_pair が付ける run_id の末尾（"-orig"・"-mut"）から、原版か変異版かを読む。"""
+    if isinstance(run_id, str):
+        if run_id.endswith("-orig"):
+            return "original"
+        if run_id.endswith("-mut"):
+            return "mutant"
+    return None
+
+
 def mutation_runner(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str, runner: Any = None,
                     store: EvidenceStore | None = None, materials_repo: str | Path | None = None
                     ) -> Callable[..., RunResult]:
@@ -656,22 +699,26 @@ def mutation_runner(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: s
       台本がマニフェストのものと同じであること（違えば InvalidRequest）。返す RunResult は、渡された
       case_scripts の分だけを、その順で持つ。
     - limits_id はマニフェストの runner.limits_id と同じであること（違えば InvalidRequest）。
-    - run_meta.run_id は使わない。返す RunResult.run_id は runs に記録した run_id。
+    - run_meta.run_id は記録に使わない。返す RunResult.run_id は runs に記録した run_id。
+      末尾が "-orig"・"-mut"（L4 の build_quiz_pair の付け方）なら、原版・変異版として contract_run の
+      code_role に渡す（fake が観測を選ぶのに使う。podman の実行には影響しない）。
     - 同じコードは同じ Run を返す（冪等）。原版と変異版のように別スレッドから並行に呼べるよう、
       DB がファイルなら呼び出しごとに別の接続を開く。呼び出し側が書き込み取引を持ったまま呼ばない。
     """
     path = _db_path(conn)
     store = store or evidence_store_for(conn)
 
-    def run(*, code_files, case_scripts, limits_id, run_meta=None):  # noqa: ARG001 run_meta は使わない
+    def run(*, code_files, case_scripts, limits_id, run_meta=None):
         try:
             wanted = [(s["case_id"], canonical.sha256(s)) for s in case_scripts]
         except (KeyError, TypeError, ValueError) as exc:
             raise InvalidRequest("case_scripts の台本が不正: %s" % exc) from exc
+        role = _role_from_run_id(getattr(run_meta, "run_id", None))
         own = db.connect(path) if path else conn
         try:
             rec = contract_run(own, attempt_id=attempt_id, snapshot_id=snapshot_id, purpose="mutation",
-                               runner=runner, code_files=code_files, store=store, materials_repo=materials_repo)
+                               runner=runner, code_files=code_files, store=store, materials_repo=materials_repo,
+                               code_role=role)
         finally:
             if own is not conn:
                 own.close()

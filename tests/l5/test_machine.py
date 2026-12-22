@@ -1,9 +1,11 @@
 """機械の枠を runs・run_cases から読む（interfaces §9.6、設計 §6）。"""
 
 import json
+import unittest
 from fractions import Fraction as F
+from unittest import mock
 
-from n1.contracts import StateConflict
+from n1.contracts import NotFound, StateConflict
 from n1.grading import grade, machine
 from n1.grading.score import Pending, grade_json
 
@@ -30,6 +32,14 @@ def suite_verdicts(ids, failed=()):
 
 
 class MachineBase(FlowBase):
+    def setUp(self):
+        super().setUp()
+        # L3 の p1_trace の有無に左右されないよう、既定では未接続にしておく
+        self.trace_fn = None
+        patcher = mock.patch.object(machine, "p1_trace_provider", lambda: self.trace_fn)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def inputs(self):
         return machine.runs_machine_inputs(self.conn, "a1")
 
@@ -103,7 +113,9 @@ class P2SuiteTest(MachineBase):
         raw = self.inputs()
         self.assertEqual((raw["f2p"]["passed"], raw["f2p"]["denominator"]), (3, 3))
         self.assertEqual((raw["p2p"]["passed"], raw["p2p"]["denominator"]), (4, 5))
-        self.assertEqual(raw["p2_run_id"], "r-f2p")
+        # F2P と P2P が別の Run なので p2_run_id は置かず、個別の列に置く
+        self.assertIsNone(raw["p2_run_id"])
+        self.assertEqual((raw["f2p_run_id"], raw["p2p_run_id"]), ("r-f2p", "r-p2p"))
         g = self.sub()
         self.assertEqual(sub_of(g, "p2_revision.f2p"), F(5))
         self.assertEqual(sub_of(g, "p2_revision.p2p"), F(4))
@@ -114,6 +126,8 @@ class P2SuiteTest(MachineBase):
         raw = self.inputs()
         self.assertEqual((raw["f2p"]["passed"], raw["f2p"]["run_id"]), (2, "r-p2c"))
         self.assertEqual((raw["p2p"]["passed"], raw["p2p"]["run_id"]), (5, "r-p2c"))
+        # 1つの Run で両方を数えたときだけ p2_run_id に置く
+        self.assertEqual(raw["p2_run_id"], "r-p2c")
 
     def test_infra_error_specific_falls_back_to_ok_whole(self):
         add_run(self.conn, "r-f2p", "snap-a1-p2", "f2p", {}, status="infra_error")
@@ -183,8 +197,9 @@ class GradeRecordTest(MachineBase):
         add_day4_rows(self.conn, "a1")
         resp, _ = self.final(inputs=self.with_trace)
         row = self.conn.execute("SELECT * FROM grades WHERE grade_id=?", (resp["grade_id"],)).fetchone()
-        self.assertEqual((row["p1_run_id"], row["p2_run_id"]), ("r-p1", "r-f2p"))
+        self.assertEqual((row["p1_run_id"], row["p2_run_id"]), ("r-p1", None))
         comp = json.loads(row["components_json"])
+        self.assertEqual(comp["run_ids"], {"p1": "r-p1", "p2": None, "f2p": "r-f2p", "p2p": "r-p2p"})
         self.assertTrue(comp["machine"]["fake_runner"])
         self.assertEqual({k: v["runner"] for k, v in comp["machine"]["runs"].items()},
                          {"p1_contract": "fake", "f2p": "fake", "p2p": "fake"})
@@ -209,3 +224,130 @@ class GradeRecordTest(MachineBase):
         g = self.sub()
         self.assertEqual(sub_of(g, "p1_contract"), F(20, 22) * 10)
         self.assertIsInstance(sub_of(g, "p1_trace"), Pending)
+
+
+class P1TraceTest(MachineBase):
+    """P1-TRACE は L3 の p1_trace を lazy import して confirmed/required×10 にする（stub で確かめる）。"""
+
+    def use(self, result=None, *, raises=None):
+        calls = []
+
+        def fn(conn, attempt_id):
+            calls.append(attempt_id)
+            if raises is not None:
+                raise raises
+            return result
+
+        self.trace_fn = fn
+        return calls
+
+    def trace(self, **kw):
+        base = {"confirmed": 9, "required": 10, "pending": False, "snapshot_id": "snap-a1-p1", "items": []}
+        return {**base, **kw}
+
+    def test_confirmed_over_required(self):
+        calls = self.use(self.trace())
+        raw = self.inputs()
+        self.assertEqual(calls, ["a1"])
+        self.assertEqual(raw["p1_trace"], {"passed": 9, "denominator": 10, "snapshot_id": "snap-a1-p1"})
+        self.assertEqual(machine_score(self, "p1_trace"), F(9))
+
+    def test_snapshot_none_is_accepted(self):
+        self.use(self.trace(confirmed=3, required=4, snapshot_id=None))
+        self.assertEqual(machine_score(self, "p1_trace"), F(3, 4) * 10)
+
+    def test_pending_is_pending(self):
+        self.use(self.trace(pending=True))
+        self.assertIn("未判定", self.inputs()["p1_trace"]["pending"])
+        self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
+    def test_required_zero_is_pending(self):
+        self.use(self.trace(confirmed=0, required=0))
+        self.assertIn("required が 0", self.inputs()["p1_trace"]["pending"])
+        self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
+    def test_invalid_counts_are_pending(self):
+        for bad in ({"confirmed": 11}, {"confirmed": -1}, {"confirmed": "9"}, {"required": True}):
+            with self.subTest(bad=bad):
+                self.use(self.trace(**bad))
+                self.assertIn("pending", self.inputs()["p1_trace"])
+
+    def test_non_mapping_is_pending(self):
+        self.use(None)
+        self.assertIn("戻り値が不正", self.inputs()["p1_trace"]["pending"])
+
+    def test_snapshot_mismatch_is_pending(self):
+        self.use(self.trace(snapshot_id="snap-other"))
+        self.assertIn("snapshot", self.inputs()["p1_trace"]["pending"])
+
+    def test_state_conflict_is_pending(self):
+        self.use(raises=StateConflict("凍結前"))
+        self.assertIn("凍結前", self.inputs()["p1_trace"]["pending"])
+
+    def test_store_errors_are_pending_not_crash(self):
+        # 証拠の Git が無い・凍結した版を読めないときも、成績の計算は落とさず P1-TRACE だけ未判定にする
+        for exc in (RuntimeError("証拠の Git が見つからない"), NotFound("版を読めない")):
+            with self.subTest(exc=type(exc).__name__):
+                self.use(raises=exc)
+                self.assertIn(str(exc), self.inputs()["p1_trace"]["pending"])
+                self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
+    def test_real_l3_without_evidence_git_is_pending(self):
+        # 本物の L3 の p1_trace でも、証拠の Git が無い fixture では未判定になり、成績の計算は落ちない
+        from n1.specgate import p1_trace
+        self.trace_fn = p1_trace
+        self.assertIn("pending", self.inputs()["p1_trace"])
+        self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
+    def test_missing_function_is_unconnected(self):
+        self.trace_fn = None
+        self.assertNotIn("p1_trace", self.inputs())
+        self.add_all()
+        self.fill_all()
+        self.ready(inputs=None)
+        add_day4_rows(self.conn, "a1")
+        with self.assertRaises(StateConflict) as cm:
+            self.final(inputs=None)
+        self.assertIn("P1 追跡 が未接続", str(cm.exception))
+
+    def add_all(self):
+        add_run(self.conn, "r-p1", "snap-a1-p1", "p1_contract", p1_verdicts(failed=SCORED[:2]))
+        add_run(self.conn, "r-p2c", "snap-a1-p2", "p2_contract",
+                {**suite_verdicts(C2_F2P), **suite_verdicts(C2_P2P, failed=C2_P2P[:1])})
+
+    def test_final_with_default_inputs(self):
+        # 既定の MachineInputs（inputs=None）で、契約 Run と P1 追跡の stub から FINAL まで進む
+        self.use(self.trace())
+        self.add_all()
+        self.fill_all()
+        self.ready(inputs=None)
+        add_day4_rows(self.conn, "a1")
+        resp, _ = self.final(inputs=None)
+        row = self.conn.execute("SELECT * FROM grades WHERE grade_id=?", (resp["grade_id"],)).fetchone()
+        self.assertEqual((row["p1_run_id"], row["p2_run_id"]), ("r-p1", "r-p2c"))
+        # 合計は固定値スタブ（20/22・9/10・3/3・4/5）と同じ
+        total = grade_json(grade.current_grade(self.conn, "a1", machine_inputs=stub_machine_inputs)["grade"])
+        self.assertEqual(resp["grade"], total)
+
+
+class ProviderTest(unittest.TestCase):
+    """p1_trace_provider 自体（patch しない。DB を使わないので TempDirTest を継がない）。"""
+
+    def test_absent_module_attribute(self):
+        import types
+        with mock.patch.dict("sys.modules", {"n1.specgate": types.SimpleNamespace()}):
+            self.assertIsNone(machine.p1_trace_provider())
+
+    def test_present_function(self):
+        import types
+
+        def fn(conn, attempt_id):
+            return {}
+
+        with mock.patch.dict("sys.modules", {"n1.specgate": types.SimpleNamespace(p1_trace=fn)}):
+            self.assertIs(machine.p1_trace_provider(), fn)
+
+    def test_not_callable(self):
+        import types
+        with mock.patch.dict("sys.modules", {"n1.specgate": types.SimpleNamespace(p1_trace=3)}):
+            self.assertIsNone(machine.p1_trace_provider())

@@ -208,7 +208,8 @@ class NotConnectedTest(UiTest):
     def test_auto_detect_without_modules_is_not_connected(self):
         # L3・L4・L5 の有無に依らず「モジュールがないとき」を作る（None を置くと import が ModuleNotFoundError になる）
         absent = {name: None for name in ("n1.specgate", "n1.generation", "n1.change", "n1.mutation",
-                                          "n1.grading", "n1.grading.oral", "n1.grading.quiz", "n1.grading.grade")}
+                                          "n1.grading", "n1.grading.oral", "n1.grading.quiz", "n1.grading.grade",
+                                          "n1.grading.m9")}
         with mock.patch.dict(sys.modules, absent):
             detected = svc.Services.detect()
         self.assertFalse(detected.spec.gate_connected)

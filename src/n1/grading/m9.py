@@ -21,6 +21,7 @@
 - 後続の抽選（P2-7 の修正）：各答案を初回の当選率 p0 = k0 / n0 で独立に選ぶ。乱数は正規 JSON
   {"attempt_id", "cutoff_jst", "seed"} の SHA-256 を [0, 1) の値にしたもので、値 < p0 なら当選。
   下限 min_k は後続には適用しない。これで後続バッチの答案の当選率は初回の当選率を超えない。
+  マニフェストの m9.later_batch_rule が "later_bernoulli_initial_rate" でなければ、後続の抽選は 409。
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ import sys
 from fractions import Fraction
 from typing import Any, Mapping
 
-from n1.contracts import Forbidden, InvalidRequest, NotFound, StateConflict
+from n1.contracts import Forbidden, InvalidRequest, NotFound, RevisionConflict, StateConflict
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
@@ -81,7 +82,8 @@ def m9_config(manifest: Mapping) -> dict:
         raise StateConflict("マニフェストの m9.min_k が不正")
     if not isinstance(rate, Mapping) or not all(isinstance(rate.get(k), int) for k in ("num", "den")) or rate["den"] <= 0:
         raise StateConflict("マニフェストの m9.rate が不正")
-    return {"min_k": min_k, "rate": Fraction(rate["num"], rate["den"])}
+    # 後続の抽選の規則（P2-7）。初回の抽選だけなら照らさず、後続の抽選をするときに一致を求める
+    return {"min_k": min_k, "rate": Fraction(rate["num"], rate["den"]), "later_batch_rule": cfg.get("later_batch_rule")}
 
 
 # ---------------------------------------------------------------- 抽選（純粋）
@@ -168,6 +170,32 @@ def _class_size(conn: sqlite3.Connection, course_id: str) -> int:
     return size
 
 
+BATCH_OPERATION = "m9.batch"
+
+
+def batch_scope(exam_version_id: str) -> str:
+    """X-Request-Id の scope（Attempt ではなく ExamVersion ごと）。"""
+    return f"m9_batch:{exam_version_id}"
+
+
+def batch_count(conn: sqlite3.Connection, exam_version_id: str) -> int:
+    """ExamVersion のバッチの数。HTTP では If-Match の版として使う。"""
+    return conn.execute("SELECT COUNT(*) FROM m9_batches WHERE exam_version_id=?", (exam_version_id,)).fetchone()[0]
+
+
+def list_batches(conn: sqlite3.Connection, exam_version_id: str) -> list[dict]:
+    rows = conn.execute("SELECT batch_id, cutoff_jst FROM m9_batches WHERE exam_version_id=?", (exam_version_id,)).fetchall()
+    return [batch_view(conn, r["batch_id"]) for r in sorted(rows, key=lambda r: parse_cutoff(r["cutoff_jst"]))]
+
+
+def _record_request(conn, exam_version_id: str, request: tuple[str, str] | None, actor_id: str, batch_id: str) -> None:
+    if request is None:
+        return
+    stored = {"response": {"batch_id": batch_id}, "actor_id": actor_id, "operation": BATCH_OPERATION}
+    conn.execute("INSERT INTO idempotency(scope, request_id, body_sha, response_json) VALUES (?,?,?,?)",
+                 (batch_scope(exam_version_id), request[0], request[1], json.dumps(stored, ensure_ascii=False)))
+
+
 def run_batch(
     conn: sqlite3.Connection,
     exam_version_id: str,
@@ -175,26 +203,47 @@ def run_batch(
     *,
     actor_id: str,
     now_utc: str | None = None,
+    request_id: str | None = None,
+    expected_count: int | None = None,
 ) -> tuple[dict, bool]:
-    """締切 cutoff_jst のバッチを作り、分類と抽選を同じ取引で固定する。(バッチ, 既存か)。"""
+    """締切 cutoff_jst のバッチを作り、分類と抽選を同じ取引で固定する。(バッチ, 既存か)。
+
+    request_id を渡すと X-Request-Id として冪等に記録する（同じ ID で締切が違えば 409、別の利用者なら 403）。
+    expected_count を渡すと、新しいバッチを作る前に既存のバッチの数と照らす（違えば 409）。
+    同じ締切のバッチが既にあれば、数を問わず保存したものを返す。
+    """
     cutoff = parse_cutoff(cutoff_jst)
     ev = get_exam_version(conn, exam_version_id)
     if not attempts.is_course_professor(conn, ev.course_id, actor_id):
         raise Forbidden("M9 のバッチを作れるのはコースの教授だけ")
     if conn.in_transaction:
         raise RuntimeError("run_batch は取引の外から呼ぶ")
+    request = None
+    if request_id is not None:
+        body_sha = canonical.sha256({"operation": BATCH_OPERATION, "exam_version_id": exam_version_id,
+                                     "cutoff_jst": cutoff_jst})
+        request = (request_id, body_sha)
     now = _utc(now_utc or utc_now())
     if cutoff > now:
         raise StateConflict("締切がまだ来ていない")
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if request is not None:
+            replay = attempts.find_replay(conn, batch_scope(exam_version_id), request[0], request[1],
+                                          actor_id=actor_id, operation=BATCH_OPERATION)
+            if replay is not None:
+                conn.execute("ROLLBACK")
+                return batch_view(conn, replay["response"]["batch_id"]), True
         existing = conn.execute(
             "SELECT batch_id, cutoff_jst FROM m9_batches WHERE exam_version_id=?", (exam_version_id,)
         ).fetchall()
         for row in existing:
             if parse_cutoff(row["cutoff_jst"]) == cutoff:
-                conn.execute("ROLLBACK")
+                _record_request(conn, exam_version_id, request, actor_id, row["batch_id"])
+                conn.execute("COMMIT")
                 return batch_view(conn, row["batch_id"]), True
+        if expected_count is not None and expected_count != len(existing):
+            raise RevisionConflict(f"バッチの数が一致しない（現在 {len(existing)}）")
         if existing:
             last = max(parse_cutoff(r["cutoff_jst"]) for r in existing)
             if cutoff <= last:
@@ -229,6 +278,8 @@ def run_batch(
             selected = draw_initial(seed, cutoff_jst, pool, k)
         else:
             rule = RULE_LATER
+            if cfg["later_batch_rule"] != RULE_LATER:
+                raise StateConflict(f"マニフェストの m9.later_batch_rule が {RULE_LATER} ではない（後続の抽選をしない）")
             selected = draw_later(seed, cutoff_jst, pool, p0)
             k = len(selected)
         population = {
@@ -263,6 +314,7 @@ def run_batch(
                               "counts": {c: len(v) for c, v in classes.items()}, "selected": selected}).decode("utf-8"),
              utc_now()),
         )
+        _record_request(conn, exam_version_id, request, actor_id, batch_id)
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:

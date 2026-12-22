@@ -684,13 +684,49 @@ def student_grade(state: str, final: Any) -> Raw:
     )
 
 
-def professor_grade(view: dict, final: Any) -> Raw:
-    """教授向け：L5 の grade_view をそのまま表にする（値は L5 の計算結果）。"""
+P1_TRACE_SLOT = "P1-TRACE"  # L5 の score.SLOTS の枠 ID
+P1_TRACE_STATUS = {
+    "confirmed": "確認できた",
+    "pending": "保留（P1 が未凍結）",
+}
+
+
+def p1_trace_text(trace: Any) -> str:
+    """L3 の p1_trace の結果を「確認 n / 必須 m」の 1 行にする。数えるのは L3。"""
+    if not isinstance(trace, dict):
+        return ""
+    if trace.get("pending"):
+        return f"保留（P1 が未凍結。必須 {trace.get('required')}）"
+    return f"確認 {trace.get('confirmed')} / 必須 {trace.get('required')}"
+
+
+def p1_trace_items(trace: Any) -> Raw:
+    """確認できなかった必須の組（教授だけ）。status は L3 の理由をそのまま出す。"""
+    items = [i for i in (trace.get("items") or []) if i.get("status") != "confirmed"] if isinstance(trace, dict) else []
+    if not items:
+        return Raw("")
+    rows = "".join(
+        f'<tr><td class="mono">{e(i.get("r_id"))}</td><td class="mono">{e(i.get("ac_id"))}</td>'
+        f'<td>{e(P1_TRACE_STATUS.get(i.get("status"), i.get("status")))}</td></tr>'
+        for i in items
+    )
+    return Raw('<h3>P1-TRACE：確認できなかった必須の組</h3>'
+               '<table><tr><th>R</th><th>AC</th><th>理由</th></tr>' + rows + "</table>")
+
+
+def professor_grade(view: dict, final: Any, *, trace: Any = None, trace_note: str | None = None) -> Raw:
+    """教授向け：L5 の grade_view をそのまま表にする（値は L5 の計算結果）。
+
+    P1-TRACE の行には、L3 の p1_trace の確認数と必須数（trace）か、読めなかった理由（trace_note）を添える。
+    """
     slots = view.get("slots") or []
     rows = []
     for s in slots:
         sub = s.get("sub") or {}
         sub_text = "<br>".join(f'<span class="mono">{e(k)}</span>：{e(score_text(v))}' for k, v in sub.items())
+        if s.get("slot_id") == P1_TRACE_SLOT and (trace is not None or trace_note):
+            extra = p1_trace_text(trace) if trace is not None else f"P1-TRACE を読めない：{trace_note}"
+            sub_text = (sub_text + "<br>" if sub_text else "") + f'<span class="p1-trace">{e(extra)}</span>'
         rows.append(
             f'<tr><td class="mono">{e(s.get("slot_id"))}</td><td>{e(s.get("part"))}</td><td>{e(s.get("points"))}</td>'
             f'<td>{e(score_text(s.get("value")))}</td><td>{sub_text}</td></tr>'
@@ -704,6 +740,7 @@ def professor_grade(view: dict, final: Any) -> Raw:
         f'<tr><th>正解鍵の版</th><td class="mono">{e(view.get("answer_key_version") or "—")}</td></tr>'
         '</table>',
     ]
+    parts.append(str(p1_trace_items(trace)))
     pending = view.get("pending") or []
     if pending:
         parts.append("<h3>未判定の枠</h3><ul>" + "".join(f"<li>{e(p)}</li>" for p in pending) + "</ul>")
@@ -711,6 +748,95 @@ def professor_grade(view: dict, final: Any) -> Raw:
         parts.append(f'<p>確定済み（{e(jst(final.get("finalized_at_utc")))}、{e(final.get("finalized_by"))}）。'
                      f'確定した合計：{e(score_text((final.get("components") or {}).get("total")))}</p>')
     return join_raw(parts)
+
+
+P1_CONTRACT_PENDING_STUDENT = ("準備保留：Part 1 は凍結しました。P1 契約テストの実行が実行環境の障害で終わらず、"
+                               "その点は準備保留です。あなたの操作は要りません。")
+P1_CONTRACT_PENDING_PROFESSOR = ("準備保留：Part 1 は凍結済みです。P1 契約の Run が infra_error で終わったため、"
+                                 "P1 契約の点は準備保留です（ほかの枠は採点できます）。")
+
+
+def p1_contract_pending(*, for_professor: bool, infra_reason: str | None) -> Raw:
+    """P1 契約の Run が infra_error のときの注記。障害の理由は教授にだけ出す。"""
+    if not for_professor:
+        return Raw(f'<p class="pending-notice">{e(P1_CONTRACT_PENDING_STUDENT)}</p>')
+    reason = f'<p class="hint">障害の理由：<span class="mono">{e(infra_reason or "記録なし")}</span></p>'
+    return Raw(f'<p class="pending-notice">{e(P1_CONTRACT_PENDING_PROFESSOR)}</p>{reason}')
+
+
+# ---------------------------------------------------------------- M9（教授だけ）
+
+M9_CATEGORIES = {"flag": "① 要確認（全件精読）", "sample_pool": "② 抽選の母集団", "excluded": "③ 対象外"}
+M9_RULES = {
+    "initial_sample": "初回の抽選",
+    "later_bernoulli_initial_rate": "後続の抽選（初回の当選率）",
+    "no_draw": "抽選なし（母集団が 0 件）",
+}
+
+
+def default_cutoff_jst(now: datetime.datetime | None = None) -> str:
+    """M9 バッチの締切の既定値：現在の JST の 1 分前（秒は 0）。"""
+    now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(JST)
+    cutoff = (now - datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
+    return cutoff.strftime("%Y-%m-%dT%H:%M:%S+09:00")
+
+
+def m9_batch_form(exam_version_id: str, request_id: str, batch_count: int, default_cutoff: str, *, connected: bool,
+                  back: str = "") -> Raw:
+    """M9 バッチを走らせるフォーム。revision はバッチの数（L5 の If-Match と同じ）。back は戻り先の Attempt。"""
+    if not connected:
+        return not_connected("M9 バッチ（L5）")
+    later = ('<p class="hint">2 回目以降のバッチの締切は 00:00 JST で、前のバッチより後にします（L5 が検めます）。</p>'
+             if batch_count else "")
+    return Raw(
+        f'<form method="post" action="/ui/exam_versions/{e(exam_version_id)}/m9/batches">'
+        f'{hidden("request_id", request_id)}{hidden("revision", batch_count)}'
+        + (hidden("back", back) if back else "")
+        + ''
+        '<p class="hint">締切の時点で READY の答案を分類し、抽選を固定します。同じ締切で走らせ直しても引き直しません。</p>'
+        + later
+        + f'<label>締切（JST、+09:00）<input type="text" name="cutoff_jst" value="{e(default_cutoff)}" size="28"></label> '
+        '<button type="submit">M9 バッチを走らせる</button></form>'
+    )
+
+
+def m9_classification(cls: Any) -> Raw:
+    if not isinstance(cls, dict):
+        return Raw('<p class="hint">この答案はまだどの M9 バッチにも入っていません。</p>')
+    selected = "当選（精読する）" if cls.get("selected") else "非当選"
+    if cls.get("category") == "flag":
+        selected = "全件精読"
+    elif cls.get("category") == "excluded":
+        selected = "—"
+    return Raw(
+        '<table>'
+        f'<tr><th>区分</th><td>{e(M9_CATEGORIES.get(cls.get("category"), cls.get("category")))}</td></tr>'
+        f'<tr><th>理由</th><td>{e(cls.get("reason") or "—")}</td></tr>'
+        f'<tr><th>抽選</th><td>{e(selected)}</td></tr>'
+        f'<tr><th>バッチの締切</th><td class="mono">{e(cls.get("cutoff_jst"))}</td></tr>'
+        f'<tr><th>バッチ</th><td class="mono">{e(cls.get("batch_id"))}</td></tr>'
+        '</table>'
+    )
+
+
+def m9_batches(batches: list[Any]) -> Raw:
+    if not batches:
+        return Raw('<p class="hint">M9 バッチはまだありません。</p>')
+    rows = []
+    for b in batches:
+        pop = b.get("population") or {}
+        selected = b.get("selected") or []
+        rows.append(
+            f'<tr><td class="mono">{e(b.get("cutoff_jst"))}</td>'
+            f'<td>{e(M9_RULES.get(pop.get("rule"), pop.get("rule")))}</td>'
+            f'<td>{len(pop.get("flag") or [])}</td><td>{len(pop.get("pool") or [])}</td>'
+            f'<td>{len(pop.get("excluded") or [])}</td><td>{e(pop.get("k"))}</td>'
+            f'<td class="mono">{e(", ".join(str(s) for s in selected) or "—")}</td></tr>'
+        )
+    return Raw(
+        '<table><tr><th>締切</th><th>抽選</th><th>① 要確認</th><th>② 母集団</th><th>③ 対象外</th>'
+        '<th>抽選数</th><th>当選した答案</th></tr>' + "".join(rows) + "</table>"
+    )
 
 
 Q4_LEVELS = (("0", "0"), ("1/2", "1/2"), ("1", "1"))  # L5 の Q4_PART_LEVELS（0・1/2・1）

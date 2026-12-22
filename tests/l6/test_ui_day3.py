@@ -10,17 +10,22 @@
 
 from __future__ import annotations
 
+import dataclasses
+import datetime
 import importlib.util
 import json
+import re
+import time
 from pathlib import Path
 
 from n1.api.app import Config, make_app
 from n1.api.deps import COOKIE_NAME, sign_session
 from n1.api.testing import Client
-from n1.contracts import AttemptState
+from n1.contracts import AttemptState, NotFound
 from n1.core import attempts
 from n1.core.db import new_id
 from n1.web import services as svc
+from n1.web import views
 
 from l6_helpers import (
     SECRET_MARKER,
@@ -30,6 +35,14 @@ from l6_helpers import (
     hidden_value,
     stub_freeze,
 )
+
+
+def hidden_cutoff(html: str) -> str:
+    """M9 バッチのフォームの締切の欄（既定値）。"""
+    m = re.search(r'name="cutoff_jst" value="([^"]*)"', html)
+    if not m:
+        raise AssertionError("M9 バッチの締切の欄がない")
+    return m.group(1)
 
 
 def _load_l5_helpers():
@@ -247,9 +260,15 @@ class StubDay3FlowTest(UiTest):
         page = self.page(prof)
         self.assertIn("成績の表示（L5）：未接続", page)
         self.assertIn("教授の枠の記録（L5）：未接続", page)
-        for action in ("oral", "professor_inputs", "ready", "finalize"):
+        for action in ("oral", "professor_inputs", "ready", "finalize", "refresh_ready"):
             r = form_post(prof, f"/ui/attempts/{self.aid}/{action}", {"request_id": "ui-" + action, "revision": "5"})
             self.assertEqual(r.status, 503, action)
+        # M9：一覧は「未接続」、バッチの POST は教授なら 503、学生なら 403
+        home = prof.get("/ui/").text
+        self.assertIn("M9 の表示（L5）：未接続", home)
+        batch = {"request_id": "ui-m9", "revision": "0", "cutoff_jst": "2026-12-22T00:00:00+09:00"}
+        self.assertEqual(form_post(prof, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 503)
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 403)
 
     def test_freeze_p2_pending_shows_notice(self):
         """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「出題準備保留」を出す。"""
@@ -433,10 +452,54 @@ class RealL4L5UiTest(L5.TempDirTest):
 
         self.assertEqual(form_post(p1, "/ui/attempts/a1/ready", {"request_id": "ui-r1", "revision": "6"}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
-        self.assertIn("成績を確定（FINAL）する", self.page("p1"))
-        # M8・M9 の行（Day 4）がなければ L5 が 409
+        page = self.page("p1")
+        for text in ("成績を確定（FINAL）する", "成績を取り直す（refresh_ready）", "M9 バッチを走らせる",
+                     "この答案はまだどの M9 バッチにも入っていません"):
+            self.assertIn(text, page)
+        # M9 の分類がなければ L5 が 409
         self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f1", "revision": "7"}).status, 409)
-        L5.add_day4_rows(self.conn, "a1")
+
+        # 成績の取り直し：READY のまま（revision は進まない）。学生は 403
+        self.assertEqual(form_post(self.client("s1"), "/ui/attempts/a1/refresh_ready", {"request_id": "ui-rs", "revision": "7"}).status, 403)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/refresh_ready", {"request_id": "ui-rr", "revision": "7"}).status, 303)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
+
+        # M9 バッチ：フォームの締切の既定値は現在の JST の 1 分前。ここでは READY（M8 の記録、追記のみで
+        # 時刻を戻せない）より後の締切が要るので、1 秒待って現在の時刻（秒まで）を締切にする
+        page = self.page("p1")
+        default = datetime.datetime.fromisoformat(hidden_cutoff(page))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertTrue(datetime.timedelta(0) < now - default <= datetime.timedelta(minutes=2), default)
+        time.sleep(1.1)
+        cutoff = datetime.datetime.now(views.JST).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S+09:00")
+        batch = {"request_id": hidden_value(page, "request_id"), "revision": "0", "back": "/ui/attempts/a1",
+                 "cutoff_jst": cutoff}
+        self.assertEqual(form_post(self.client("s1"), "/ui/exam_versions/ev1/m9/batches", batch).status, 403)
+        self.assertEqual(form_post(self.client("p9"), "/ui/exam_versions/ev1/m9/batches", batch).status, 403)
+        r = form_post(p1, "/ui/exam_versions/ev1/m9/batches", batch)
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(r.header("Location"), "/ui/attempts/a1")
+        self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", batch).status, 303)  # 同じフォームの再送
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM m9_batches").fetchone()[0], 1)
+        # 古いバッチの数（0）で新しい要求を送ると L5 が 409。未来の締切も 409
+        stale = dict(batch, request_id="ui-m9-stale", cutoff_jst="2026-01-02T00:00:00+09:00")
+        self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", stale).status, 409)
+        future = dict(batch, request_id="ui-m9-future", revision="1", cutoff_jst="2999-01-01T00:00:00+09:00")
+        self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", future).status, 409)
+
+        page = self.page("p1")
+        for text in ("② 抽選の母集団", "要確認なし", "初回の抽選", "2 回目以降のバッチの締切は 00:00 JST"):
+            self.assertIn(text, page)
+        self.assertIn(batch["cutoff_jst"], page)
+        home = self.page("p1", "/ui/")
+        self.assertIn("M9（精読の抜き取り）", home)
+        self.assertIn(batch["cutoff_jst"], home)
+        # 学生には M9 も取り直しも出さない
+        student_page = self.page("s1")
+        for word in ("M9", "抽選", "refresh_ready", "成績を取り直す"):
+            self.assertNotIn(word, student_page)
+        self.assertNotIn("M9", self.page("s1", "/ui/"))
+
         self.assertEqual(form_post(self.client("s1"), "/ui/attempts/a1/finalize", {"request_id": "ui-fs", "revision": "7"}).status, 403)
         self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f2", "revision": "7"}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("FINAL", 8))
@@ -448,5 +511,95 @@ class RealL4L5UiTest(L5.TempDirTest):
         # 学生：FINAL の後は合計だけ
         student_page = self.page("s1")
         self.assertIn("81.59", student_page)
-        for word in ("口頭試問", "C2-Q1", "P1 判断", "成績（教授）", "未判定の枠", "1795"):
+        for word in ("口頭試問", "C2-Q1", "P1 判断", "成績（教授）", "未判定の枠", "1795", "M9"):
             self.assertNotIn(word, student_page)
+        # FINAL の後も、教授には M9 の区分を出す（取り直しのボタンは出さない）
+        page = self.page("p1")
+        self.assertIn("② 抽選の母集団", page)
+        self.assertNotIn("成績を取り直す", page)
+
+    # ---------------------------------------------------------------- P1-TRACE・P1 契約の準備保留
+
+    def install_p1_trace(self, func):
+        detected = svc.Services.detect()
+        svc.install(self.app.ctx, dataclasses.replace(
+            detected, grading=dataclasses.replace(detected.grading, p1_trace=func)))
+
+    def test_p1_trace_is_shown_in_professor_breakdown(self):
+        calls = []
+
+        def trace(conn, attempt_id):
+            calls.append(attempt_id)
+            return {"confirmed": 7, "required": 9, "pending": False, "snapshot_id": "snap-a1-p1", "items": [
+                {"r_id": "R1", "ac_id": "A1", "symbol": "borrow", "test_id": "t1", "status": "confirmed"},
+                {"r_id": "R3", "ac_id": "A7", "symbol": None, "test_id": None, "status": "no_test"},
+            ]}
+
+        self.install_p1_trace(trace)
+        page = self.page("p1")
+        self.assertIn("P1-TRACE", page)
+        self.assertIn("確認 7 / 必須 9", page)
+        self.assertIn("P1-TRACE：確認できなかった必須の組", page)
+        self.assertIn("A7", page)
+        self.assertIn("no_test", page)
+        self.assertEqual(calls, ["a1"])
+        # 学生には内訳を出さない（p1_trace も呼ばない）
+        student_page = self.page("s1")
+        for word in ("P1-TRACE", "確認 7", "no_test"):
+            self.assertNotIn(word, student_page)
+        self.assertEqual(calls, ["a1"])
+
+        self.install_p1_trace(lambda conn, attempt_id: {"confirmed": 0, "required": 9, "pending": True,
+                                                        "snapshot_id": None, "items": []})
+        self.assertIn("保留（P1 が未凍結。必須 9）", self.page("p1"))
+
+        def unreadable(conn, attempt_id):
+            raise NotFound("凍結した仕様を読めない")
+
+        self.install_p1_trace(unreadable)
+        page = self.page("p1")
+        self.assertIn("P1-TRACE を読めない：凍結した仕様を読めない（not_found）", page)
+        self.assertIn("成績（教授）", page)  # 成績の表は落とさない
+
+    def test_p1_contract_infra_error_shows_preparation_pending(self):
+        page = self.page("p1")
+        self.assertNotIn("P1 契約の準備保留", page)
+        # runs は追記のみなので、障害の Run は時刻を明示して入れる（後で足す ok の Run より前）
+        self.conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json,"
+            " created_at_utc) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("run-p1-infra", "ev1", "a1", "snap-a1-p1", "p1_contract", "P1", "infra_error",
+             json.dumps({"runner": "podman", "infra_reason": "worker_timeout", "scoring": None}), "2026-01-01T00:00:00.000Z"),
+        )
+        page = self.page("p1")
+        self.assertIn("P1 契約の準備保留", page)
+        self.assertIn("P1 契約の Run が infra_error で終わったため", page)
+        self.assertIn("worker_timeout", page)  # 障害の理由は教授にだけ
+        student_page = self.page("s1")
+        self.assertIn("P1 契約の準備保留", student_page)
+        self.assertIn("その点は準備保留です", student_page)
+        self.assertNotIn("worker_timeout", student_page)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("FROZEN", 2))  # 凍結は済んだまま
+
+        # 後で動かし直して ok になれば、準備保留は消える
+        L5.add_run(self.conn, "run-p1-ok", "snap-a1-p1", "p1_contract", {})
+        self.assertNotIn("P1 契約の準備保留", self.page("p1"))
+
+
+class M9ViewTest(UiTest):
+    def test_default_cutoff_is_one_minute_before_now_in_jst(self):
+        now = datetime.datetime(2026, 12, 22, 3, 0, 30, tzinfo=datetime.timezone.utc)
+        self.assertEqual(views.default_cutoff_jst(now), "2026-12-22T11:59:00+09:00")
+        midnight = datetime.datetime(2026, 12, 21, 15, 0, 10, tzinfo=datetime.timezone.utc)
+        self.assertEqual(views.default_cutoff_jst(midnight), "2026-12-21T23:59:00+09:00")
+
+    def test_auto_detect_binds_real_l5_m9_and_refresh(self):
+        import n1.grading.grade as grade_mod
+        import n1.grading.m9 as m9_mod
+        import n1.specgate as specgate
+
+        detected = svc.Services.detect().grading
+        self.assertIs(detected.refresh_ready_request, grade_mod.refresh_ready_request)
+        for name in ("run_batch", "list_batches", "batch_count", "classification"):
+            self.assertIs(getattr(detected, name), getattr(m9_mod, name), name)
+        self.assertIs(detected.p1_trace, specgate.p1_trace)
