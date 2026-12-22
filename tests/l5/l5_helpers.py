@@ -49,7 +49,7 @@ M9 = {
     "min_k": 2,
     "rate": {"num": 1, "den": 20},
     "order": "attempt_id_asc",
-    "later_batch_rule": "P2-7 で確定",
+    "later_batch_rule": "later_bernoulli_initial_rate",
 }
 GRADING = {"p1": 40, "p2": 60, "rounding": "display_half_up_2"}
 RUNNER = {"image_digest": "test", "limits_id": "L-2026.12.22-1", "scorer_commit": "test"}
