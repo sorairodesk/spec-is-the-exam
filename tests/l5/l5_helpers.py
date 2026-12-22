@@ -163,8 +163,10 @@ def to_predicting(conn, attempt_id: str, student_id: str) -> None:
     for slot, kind in ((1, "YES"), (2, "NO")):
         qid = f"quiz-{attempt_id}-{slot}"
         effects.append((
-            "INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id) VALUES (?,?,?,?,?,?,?)",
-            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2"),
+            "INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id, problem_json)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2",
+             canonical.dumps({"quiz_id": qid, "slot": slot}).decode("utf-8")),
         ))
         effects.append((
             "INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES (?,?)",

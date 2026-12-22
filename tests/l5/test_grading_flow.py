@@ -200,9 +200,15 @@ class Q4Test(FlowBase):
         self.assertIsInstance(status[2]["score"], Pending)
 
     def test_rescore_and_levels(self):
-        self.q4(1, 1, 1)
-        with self.assertRaises(StateConflict):
-            self.q4(1, 0, 0)
+        first, _ = self.q4(1, 1, 1)
+        self.assertEqual(first["seq"], 1)
+        # 訂正は seq を1つ進めた行の追記。今の点は seq が最大の行（L1 39d8dbc の quiz_scores.seq）
+        second, _ = self.q4(1, 0, 0)
+        self.assertEqual(second["seq"], 2)
+        rows = self.conn.execute("SELECT seq, q4_mech FROM quiz_scores WHERE quiz_id='quiz-a1-1' ORDER BY seq").fetchall()
+        self.assertEqual([(r["seq"], r["q4_mech"]) for r in rows], [(1, "1"), (2, "0")])
+        status = quiz.quiz_status(self.conn, "a1")[1]
+        self.assertEqual((status["record"]["seq"], status["record"]["q4_a"]), (2, "0"))
         for a, b in ((2, 0), ({"num": 1, "den": 3}, 0), (0.5, 0), (None, 1), ("pending", 1)):
             with self.subTest(a=a, b=b), self.assertRaises(InvalidRequest):
                 self.q4(2, a, b)

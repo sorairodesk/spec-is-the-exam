@@ -5,8 +5,9 @@
   渡さなければ毎回探す）。無ければ「未接続」として 409 を返す（L4 に依頼中）。
 - Q4 は教授が二部分（q4_a・q4_b）にそれぞれ 0・1/2・1 を付ける。YES は (mechanism, effect)、
   NO は (invariance, contrast) に当たる。`quiz_scores.q4_mech` に a、`q4_effect` に b を入れる。
-- `quiz_scores` は (quiz_id, answer_id) が主キーで追記のみなので、教授が Q4 を付けたときに
-  Q1–Q3 の機械の点と合わせて1行だけ書く。訂正はできない（スキーマの課題として報告する）。
+- `quiz_scores` は追記のみで、主キーは (quiz_id, answer_id, seq)。教授が Q4 を付けたときに
+  Q1–Q3 の機械の点と合わせて1行書く。訂正（ORAL_PENDING の間だけ）は seq を1つ進めた行の追記で行い、
+  (quiz_id, answer_id) の seq が最大の行を今の点とする。
 """
 
 from __future__ import annotations
@@ -54,7 +55,10 @@ def latest_answer(conn: sqlite3.Connection, quiz_id: str) -> sqlite3.Row | None:
 
 
 def _score_row(conn: sqlite3.Connection, quiz_id: str, answer_id: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM quiz_scores WHERE quiz_id=? AND answer_id=?", (quiz_id, answer_id)).fetchone()
+    """(quiz_id, answer_id) の今の点（seq が最大の行）。"""
+    return conn.execute(
+        "SELECT * FROM quiz_scores WHERE quiz_id=? AND answer_id=? ORDER BY seq DESC LIMIT 1", (quiz_id, answer_id)
+    ).fetchone()
 
 
 def _get_quiz(conn: sqlite3.Connection, quiz_id: str) -> sqlite3.Row:
@@ -117,16 +121,19 @@ def record_q4(
             raise StateConflict("Quiz の回答がない")
         if body.get("answer_id") not in (None, answer["answer_id"]):
             raise StateConflict("answer_id が最新の回答ではない")
-        if _score_row(conn, quiz_id, answer["answer_id"]) is not None:
-            raise StateConflict("この回答は採点済み（訂正は未対応）")
+        prev = _score_row(conn, quiz_id, answer["answer_id"])
+        seq = 1 if prev is None else prev["seq"] + 1      # 訂正は前の seq に1を足した行を追記する
         machine = _machine(machine_scorer or default_machine_scorer(), conn, quiz_id, answer["answer_id"])
         conn.execute(
-            "INSERT INTO quiz_scores(quiz_id, answer_id, q1, q2, q3, q4_mech, q4_effect, scored_by) VALUES (?,?,?,?,?,?,?,?)",
-            (quiz_id, answer["answer_id"], machine["q1"], machine["q2"], machine["q3"], q4_db_value(a), q4_db_value(b), scored_by),
+            "INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q2, q3, q4_mech, q4_effect, scored_by)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (quiz_id, answer["answer_id"], seq, machine["q1"], machine["q2"], machine["q3"],
+             q4_db_value(a), q4_db_value(b), scored_by),
         )
         return {
             "quiz_id": quiz_id,
             "answer_id": answer["answer_id"],
+            "seq": seq,
             "slot": q["slot"],
             **machine,
             "q4": score_json(q4_points(a, b)),
@@ -170,6 +177,7 @@ def quiz_status(conn: sqlite3.Connection, attempt_id: str) -> dict[int, dict]:
             "quiz_id": q["quiz_id"],
             "record": {
                 "answer_id": answer["answer_id"],
+                "seq": row["seq"],
                 "q1": row["q1"], "q2": row["q2"], "q3": row["q3"],
                 "q4_a": row["q4_mech"], "q4_b": row["q4_effect"],
                 "scored_by": row["scored_by"],
