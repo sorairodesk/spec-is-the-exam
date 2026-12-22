@@ -14,6 +14,7 @@ from n1.api.ui import _detail as detail_tools
 from n1.contracts import SPEC_SCHEMA, Attempt, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
+from n1.web.format import state_label
 from n1.web.strings import t
 
 router = Router()
@@ -61,7 +62,7 @@ def owner_in_spec_state(req: Request, conn, user) -> tuple[Attempt, bool, bool]:
     att, is_owner, is_prof = common.load_attempt(conn, req, user)
     common.require_owner(is_owner)
     if att.state not in common.GENERATION_STATES:
-        raise StateConflict(t("msg_spec_state", state=att.state.value))
+        raise StateConflict(t("msg_spec_state", state=state_label(att.state.value)))
     return att, is_owner, is_prof
 
 

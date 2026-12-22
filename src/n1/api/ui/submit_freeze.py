@@ -13,6 +13,7 @@ from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.core import attempts
 from n1.web import services as svc
 from n1.web import views
+from n1.web.format import state_label
 from n1.web.strings import t
 
 router = Router()
@@ -167,7 +168,7 @@ def freeze(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state != AttemptState.AUTHORING:
-            raise StateConflict(t("msg_freeze_state", state=att.state.value))
+            raise StateConflict(t("msg_freeze_state", state=state_label(att.state.value)))
         do_freeze = svc.require(services.spec.freeze, t("nc_freeze_p1"))
         files, submission = collect_submission(form, uploads, services.intake)
         do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
@@ -193,7 +194,7 @@ def freeze_p2(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state != AttemptState.REVISING:
-            raise StateConflict(t("msg_freeze_p2_state", state=att.state.value))
+            raise StateConflict(t("msg_freeze_p2_state", state=state_label(att.state.value)))
         do_freeze = svc.require(services.spec.freeze_p2, t("nc_freeze_p2"))
         files, submission = collect_submission(form, uploads, services.intake)
         after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id,

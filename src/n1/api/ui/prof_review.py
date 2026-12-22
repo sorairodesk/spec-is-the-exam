@@ -13,6 +13,7 @@ from n1.web import services as svc
 from n1.web.pages import prof_m8 as m8_page
 from n1.web.pages import prof_m9 as m9_page
 from n1.web.pages import prof_review as page
+from n1.web.format import state_label
 from n1.web.strings import t
 
 router = Router()
@@ -60,7 +61,7 @@ def student(req: Request) -> Response:
         name = conn.execute("SELECT display_name FROM users WHERE user_id=?", (att.student_id,)).fetchone()
         title = (name["display_name"] if name else None) or att.student_id
         back = f'<p><a class="btn" href="/ui/roster">{t("prof_back")}</a></p>'
-        head = f'<p class="hint">{t("prof_state")}: {att.state.value}</p>'
+        head = f'<p class="hint">{t("prof_state")}: {escape(state_label(att.state.value))}</p>'
         if att.state not in common.GRADING_STATES:
             return common.html_response(title, back + head, user=user)
         grade = prof_data.student_grade(req, conn, att.attempt_id)

@@ -10,6 +10,7 @@ from n1.booking import service as booking
 from n1.contracts import InvalidRequest, StateConflict
 from n1.web.pages import booking_student as pages
 from n1.web.pages.common_stages import stage_open
+from n1.web.format import state_label
 from n1.web.strings import t
 
 router = Router()
@@ -43,7 +44,7 @@ def reserve(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if not stage_open(att.state.value, pages.PICK_STAGE):
-            raise StateConflict(t("booking_state_conflict", state=att.state.value))
+            raise StateConflict(t("booking_state_conflict", state=state_label(att.state.value)))
         if not slot_id:
             raise InvalidRequest("slot")
         booking.reserve(conn, att.attempt_id, user.user_id, slot_id)

@@ -12,6 +12,7 @@ from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
+from n1.web.format import state_label
 from n1.web.strings import t
 from n1.web.views import e
 
@@ -100,7 +101,7 @@ def change_view(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         if att.state not in common.CHANGE_VISIBLE_STATES:
-            raise StateConflict(t("msg_card_not_released", state=att.state.value))
+            raise StateConflict(t("msg_card_not_released", state=state_label(att.state.value)))
         change = svc.for_ctx(req.ctx).change
         parts = []
         card_title = t("detail_card")
@@ -131,7 +132,7 @@ def submit_prediction(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state != AttemptState.CHANGE_OPEN:
-            raise StateConflict(t("msg_prediction_state", state=att.state.value))
+            raise StateConflict(t("msg_prediction_state", state=state_label(att.state.value)))
         change = svc.for_ctx(req.ctx).change
         submit = svc.require(change.submit_prediction, t("nc_submit_prediction"))
         card_for = svc.require(change.card_for_attempt, t("nc_card_show"))

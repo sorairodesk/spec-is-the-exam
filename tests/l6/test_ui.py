@@ -47,14 +47,14 @@ class LoginAndListTest(UiTest):
         self.assertIn("<h1>Student</h1>", page.text)
         aid = self.student_attempt(student)
         self.assertIn(f'href="/ui/attempts/{aid}"', page.text)
-        self.assertIn("DRAFT", page.text)
+        self.assertIn("before first draft", page.text)
 
     def test_professor_login_lists_course_attempts_and_release_slot(self):
         prof = self.login("professor")
         page = prof.get("/ui/").text
         self.assertIn("<h1>Professor</h1>", page)
         self.assertIn("Demo Student", page)
-        self.assertIn("Releasing the change card (L4): Not connected", page)
+        self.assertIn("Releasing the change card: Not connected", page)
 
     def test_switch_roles_inside_own_course(self):
         client = self.login("student")
@@ -110,7 +110,7 @@ class DraftTest(UiTest):
         self.assertEqual(hidden_value(page, "revision"), "0")
         self.assertTrue(hidden_value(page, "request_id").startswith("ui-"))
         self.assertIn('aria-current="step"', page)
-        self.assertIn("DRAFT (current)", page)
+        self.assertIn("before first draft (current)", page)
 
     def test_save_draft_moves_to_authoring_and_shows_snapshot(self):
         r = self.save_draft(self.student, self.aid)
@@ -121,7 +121,7 @@ class DraftTest(UiTest):
         expected_doc = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理する", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}}
         self.assertEqual(api["snapshots"][0]["spec_sha"], canonical.sha256(expected_doc))
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("AUTHORING (current)", page)
+        self.assertIn("authoring (Part 1) (current)", page)
         self.assertIn("DRAFT0", page)
         self.assertIn(api["snapshots"][0]["spec_sha"][:12], page)
         self.assertIn("貸出期間を管理する", page)  # 初稿の本文が編集欄・並列表示に出る
@@ -192,7 +192,7 @@ class NotConnectedTest(UiTest):
 
     def test_authoring_page_shows_not_connected_slots(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        for label in ("Format gate (L3): Not connected", "Saving the spec (L3): Not connected", "Code generation (L3): Not connected", "Part 1 submission (freeze, L3): Not connected"):
+        for label in ("Format gate: Not connected", "Saving the spec: Not connected", "Code generation: Not connected", "Part 1 submission: Not connected"):
             self.assertIn(label, page)
         self.assertIn("replay of a stored artifact", page)  # 生成方式の表示欄は未接続でも出す
 
@@ -209,7 +209,7 @@ class NotConnectedTest(UiTest):
         # L3・L4・L5 の有無に依らず「モジュールがないとき」を作る（None を置くと import が ModuleNotFoundError になる）
         absent = {name: None for name in ("n1.specgate", "n1.generation", "n1.change", "n1.mutation",
                                           "n1.grading", "n1.grading.oral", "n1.grading.quiz", "n1.grading.grade",
-                                          "n1.grading.m9")}
+                                          "n1.grading.m9", "n1.grading.m8")}
         with mock.patch.dict(sys.modules, absent):
             detected = svc.Services.detect()
         self.assertFalse(detected.spec.gate_connected)
@@ -353,7 +353,7 @@ class FlowWithStubsTest(UiTest):
                       {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
         self.assertEqual(r.status, 303, r.text)
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("FROZEN (current)", page)
+        self.assertIn("frozen (Part 1 submitted) (current)", page)
         self.assertIn("Wait until the professor releases the change card", page)
         self.assertNotIn("C2", page)  # 公開前に選定カードを学生に出さない
         self.assertEqual(self.student.get(f"/ui/attempts/{self.aid}/change").status, 409)
@@ -440,10 +440,10 @@ class FlowWithStubsTest(UiTest):
         self.assertNotIn("Submit the impact prediction", card.text)
 
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("REVISING (current)", page)
+        self.assertIn("revising (Part 2) (current)", page)
         self.assertIn("Submitted impact prediction", page)
         self.assertIn("Revise the spec (Part 2)", page)
-        self.assertIn("Part 2 submission (freeze, L3): Not connected", page)
+        self.assertIn("Part 2 submission: Not connected", page)
         self.assertIn("F13", page)  # 記録済みのゲート結果（P1）
         self.assertNotIn(SECRET_MARKER, page)
 
