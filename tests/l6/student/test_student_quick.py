@@ -1,0 +1,112 @@
+"""学生の6画面目 Quick check（/ui/attempts/{id}/quick）。スタブの L4（student_quiz・submit_answers）を使う。"""
+
+from __future__ import annotations
+
+import re
+
+from n1.contracts import AttemptState
+from n1.core import attempts
+from n1.web import services as svc
+
+from l6_helpers import SECRET_MARKER, StubChange, UiTest, form_post, hidden_value, stub_freeze
+from test_ui_day3 import StubQuizFlow
+
+
+class QuickCheckTest(UiTest):
+    def setUp(self):
+        super().setUp()
+        self.flow = StubQuizFlow()
+        self.change = StubChange()
+        self.install(quiz=True)
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.student_id = self.student.get("/demo/switch?role=student").json()["user_id"]
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+        conn = self.app.ctx.connect()
+        self.addCleanup(conn.close)
+        self.conn = conn
+        stub_freeze(conn, self.aid, actor_id=self.student_id, request_id="fz", expected_revision=1)
+        att = attempts.get_attempt(conn, self.aid)
+        prof = conn.execute("SELECT user_id FROM enrollments WHERE course_id=? AND role='professor'", (att.course_id,)).fetchone()[0]
+        self.change.release(conn, att.exam_version_id, prof)
+        self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "x"},
+                                      actor_id=self.student_id, request_id="pr", expected_revision=3)
+        self.url = f"/ui/attempts/{self.aid}/quick"
+
+    def install(self, *, quiz: bool):
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(freeze=stub_freeze, freeze_p2=self.flow.freeze_p2),
+            change=svc.ChangeSlot(release=self.change.release, card_for_attempt=self.change.card_for_attempt,
+                                  submit_prediction=self.change.submit_prediction),
+            quiz=svc.QuizSlot(student_quiz=self.flow.student_quiz, submit_answers=self.flow.submit_answers) if quiz else svc.QuizSlot(),
+        ))
+
+    def freeze_p2(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        self.assertEqual(r.status, 303, r.text)
+
+    def test_not_ready_before_the_quiz_exists(self):
+        page = self.student.get(self.url).text
+        self.assertIn("Not ready", page)
+        self.assertNotIn('<form method="post"', page)
+
+    def test_not_ready_when_no_problems(self):
+        self.freeze_p2()
+        self.flow.student_quiz = lambda conn, attempt_id: []
+        self.install(quiz=True)
+        self.assertIn("Not ready", self.student.get(self.url).text)
+
+    def test_not_connected_is_not_shown_as_ready(self):
+        self.freeze_p2()
+        self.install(quiz=False)
+        page = self.student.get(self.url).text
+        self.assertIn("Not connected", page)
+        self.assertNotIn("Submit answers", page)
+
+    def test_one_question_per_screen_and_stage_bar(self):
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        self.assertIn("Question 1 of 2", page)
+        self.assertIn("days = 21", page)
+        self.assertIn("days = 21", page)
+        self.assertIn('name="p1_q1"', page)
+        self.assertNotIn('name="p2_q1"', page)
+        self.assertNotIn(SECRET_MARKER, page)
+        self.assertEqual(page.count("btn-advance"), 1)
+        bar = re.search(r'<ol class="stage-bar".*?</ol>', page, re.S).group(0)
+        self.assertEqual(bar.count("stage done"), 5)
+        self.assertEqual(bar.count("stage current"), 1)
+
+    def test_two_steps_then_submit_to_l4(self):
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        r = form_post(self.student, self.url, {
+            "request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"), "step": "1",
+            "p1_q1": "YES", "p1_q2_0": "success", "p1_q2_1": "2", "p1_q3": "O1", "p1_q4": "reason 1",
+        })
+        self.assertEqual(r.status, 200, r.text)
+        self.assertIn("Question 2 of 2", r.text)
+        self.assertIn("Submit answers", r.text)
+        self.assertIn('name="p1_q4" value="reason 1"', r.text)  # 前の答えを持ち回る
+        self.assertEqual(self.flow.submissions, [])
+        r = form_post(self.student, self.url, {
+            "request_id": hidden_value(r.text, "request_id"), "revision": hidden_value(r.text, "revision"), "step": "2",
+            "p1_q1": "YES", "p1_q2_0": "success", "p1_q2_1": "2", "p1_q3": "O1", "p1_q4": "reason 1",
+            "p2_q1": "NO", "p2_q2_0": "success", "p2_q2_1": "3", "p2_q3": "O2", "p2_q4": "reason 2",
+        })
+        self.assertEqual(r.status, 303, r.text)
+        answers = self.flow.submissions[0]["body"]["answers"]
+        self.assertEqual([a["quiz_id"] for a in answers], [f"quiz-{self.aid}-1", f"quiz-{self.aid}-2"])
+        self.assertEqual(answers[1]["q1"], "NO")
+        self.assertEqual(attempts.get_attempt(self.conn, self.aid).state, AttemptState.ORAL_PENDING)
+        self.assertIn("Submitted.", self.student.get(self.url).text)
+
+    def test_unknown_step_is_422(self):
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        r = form_post(self.student, self.url, {
+            "request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"), "step": "9",
+        })
+        self.assertEqual(r.status, 422, r.text)
