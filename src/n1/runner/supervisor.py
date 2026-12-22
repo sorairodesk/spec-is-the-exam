@@ -584,14 +584,17 @@ def parse_channel(chan: bytes, run_id: str, nonces: dict[str, str], run_nonce: s
 # ---------------------------------------------------------------- Run
 
 def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_id: str,
-              run_meta: RunMeta) -> RunResult:
+              run_meta: RunMeta, contract: bytes | None = None, image: str | None = None) -> RunResult:
     """worker 1 つ = Run 1 つ。ケースごとに worker 内で学生プロセスを作る。
 
     run_id・case_id は安全な識別子（^[A-Za-z0-9._-]{1,128}$、".." を含まない）でなければ ValueError。
     case_id の重複も ValueError。code_files の library_contract.py は、学生が出したものがあっても
-    公式の契約（CONTRACT_PATH）で必ず置き換える。置き換えた契約の sha256 を監督記録に残す。
+    公式の契約で必ず置き換える。置き換えた契約の sha256 を監督記録に残す。
+    契約は contract（承認済みマニフェストが指す実体）を使い、省略時は CONTRACT_PATH を読む。
+    image は podman に渡すイメージ（タグか Image ID）。省略時は IMAGE。
     """
-    contract = CONTRACT_PATH.read_bytes()
+    if contract is None:
+        contract = CONTRACT_PATH.read_bytes()
     code_files = dict(code_files)
     replaced = CONTRACT_NAME in code_files and code_files[CONTRACT_NAME] != contract
     code_files[CONTRACT_NAME] = contract
@@ -628,7 +631,7 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
 
     note = "contract=%s sha256=%s%s" % (CONTRACT_NAME, hashlib.sha256(contract).hexdigest(),
                                          " (submitted copy replaced)" if replaced else "")
-    rec, _out, _err, chan = run_container(run_id=run_id, lim=lim, stdin_bytes=payload, record_dir=rdir,
+    rec, _out, _err, chan = run_container(run_id=run_id, lim=lim, stdin_bytes=payload, record_dir=rdir, image=image,
                                           summary_parser=summary_parser, note=note)
     if not rec.launched:
         return RunResult(run_id, "n1.run/v1", "infra_error", "supervisor: %s" % rec.error, rec.image_digest,
