@@ -1,0 +1,7 @@
+.booking-choices { display: grid; gap: var(--space-4); margin-bottom: var(--space-6); }
+.booking-field { margin-bottom: var(--space-5); }
+.booking-field label.field { display: block; margin-bottom: var(--space-2); color: var(--ink-muted); }
+.booking-table { width: 100%; }
+.booking-table td { vertical-align: top; }
+.booking-table form.inline { display: inline-flex; gap: var(--space-3); align-items: center; }
+.booking-table .input { min-width: 14ch; }
