@@ -2,6 +2,57 @@
 
 鍵の版（`answer_key_version`）ごとに、足したファイル、置き換えた旧版、理由を書く。旧版のファイルは消さず、内容も変えない。旧版の sha256（ファイルのバイト列）は `MANIFEST-ASSETS.json` の `x_superseded` と、各訂正版の `x_supersedes` に記録している。
 
+## K-2026.12.22-3（2026-12-22）
+
+Day 3 の追補である。生成器は `tools/build_v3.py` で、実行するとまず `tools/build_v2.py` を走らせ、K-2026.12.22-1 と K-2026.12.22-2 の資産が1バイトも変わらずに再現できることを確かめてから、新しいファイルを足す。`expected/` には何も足さず、何も変えていない。
+
+### 足したファイルと置き換えた旧版
+
+| 足したファイル | 置き換えた旧版 | 依頼 | 理由 |
+| --- | --- | --- | --- |
+| `mutation/templates/*.v3.json`（6件） | 各 `*.v2.json`（sha256 は各 v3 の `x_supersedes` に正準 JSON で記録） | 2 | `slot_order` を足した。YES と NO の問題を `quiz_slot_1`・`quiz_slot_2` のどちらに置くかを、テンプレートごとに固定する（設計 §5.1「表示順を Day 1 の資産で固定する」）。ほかの項目は v2 と同じで、生成器が項目ごとに照合している |
+| `fixtures/demo/spec-c2-p2.json` | なし | 1 | デモの合成 C2 の P2 仕様。開発用の `fixtures/dev/spec-1.json` を C2 に合わせて改訂し、A2 を21日にして、確定済みの期限を変えない A8 を足した。`revision.parent_spec_sha` は spec-1 の正準 SHA |
+| `generation/replay/default.json` | なし | 1 | 一致する仕様がないときの再生データ。P1 の参照実装と P1 の学生テスト |
+| `generation/replay/dev1-p1.json` | なし | 1 | `fixtures/dev/spec-1.json` に一致する再生データ。中身は default と同じ |
+| `generation/replay/demo-c2-p2.json` | なし | 1 | `fixtures/demo/spec-c2-p2.json` に一致する再生データ。C2 の参照実装と P2 の学生テスト |
+
+### 枠の並び順（依頼2）
+
+| テンプレート | `slot_order` | 決め方 |
+| --- | --- | --- |
+| MUT-C2-A2-01 | YES, NO | `fixtures/quiz/quiz-1.v2.json` の `order` |
+| MUT-C1-A3-01 | NO, YES | `fixtures/quiz/quiz-2.v2.json` の `order` |
+| MUT-C6-A4-01 | YES, NO | `fixtures/quiz/quiz-3.v2.json` の `order` |
+| MUT-SH-A5-01 | NO, YES | この版で定義 |
+| MUT-SH-A1-01 | YES, NO | この版で定義 |
+| MUT-SH-A7-01 | NO, YES | この版で定義（予備） |
+
+`slot_order[i]` の問題を `quiz_slot_{i+1}` に置く。学生版の組でも参照の組でも同じ順にする。枠1がいつも YES だと位置が正解の手がかりになるので、YES 先と NO 先を混ぜた。共通テンプレートの3件は優先順位（A5、A1、A7）の順に NO 先・YES 先・NO 先とした。
+
+### 再生データ（依頼1）
+
+- 形式は `n1.replay/v1`（interfaces §9.5）。`files` に `library_submission.py` を、`x_test_files` に `test_library_submission.py` を置く。
+- コードは参照実装（`reference/p1`・`reference/c2`）のバイト列をそのまま写した。写した元のパスと sha256 は `x_source` にある。学生テストは教材担当が仕様の `trace` の `test_id` に合わせて書いた。
+- `x_saved_artifact` に、保存済みの生成物であること、Claude API を呼んでいないこと、デモ専用であることを書いた。
+- 学生テストは、隔離したコンテナ（`python:3.12-slim`、ネットワークなし）で参照実装に対して実行し、P1 は6件、P2 は7件がすべて通った。ホストでは import も実行もしていない。
+
+### 鍵の版の読み方（依頼3）
+
+各ファイルの `answer_key_version` は、そのファイルを出した版、または最後に中身を変えた版である。`expected/cases/*` と `expected/g4/g4.json` は K-2026.12.22-2 と K-2026.12.22-3 で中身を変えていないので、K-2026.12.22-1 のままが正しい。いま有効な鍵の版は `MANIFEST-ASSETS.json` のトップレベルの `answer_key_version` で決まる。照合では版の一致を求めず、ファイルの版がトップレベルの版以下であることと、sha256 がマニフェストと一致することを確かめる。マニフェストの各項目に、そのファイルが名乗る版を `x_issued_in_key` として足した。
+
+### 生成器と道具
+
+| ファイル | 変更 |
+| --- | --- |
+| `tools/build_v3.py` | 新規。この版のファイルを足す |
+| `tools/manifest.py` | `X.vN.json` が1つ前の版を置き換える規則を、v3 以降にも広げた。各項目に `x_issued_in_key` を足し、トップレベルの版より新しくないことを確かめる。鍵の版を K-2026.12.22-3 にした |
+| `MANIFEST-ASSETS.json` | 作り直した。前版は commit `3e45904` にある |
+
+### 変えていないもの
+
+- `expected/` の全ファイル。G2 の57件と G4 の5行の期待値は同じ。
+- 台本、参照実装、カード、台帳、規則、辞書、固定クイズ。
+
 ## K-2026.12.22-2（2026-12-22）
 
 PR #4 の自動レビュー（codex）の指摘への訂正版である。生成器は `tools/build_v2.py` で、実行するとまず初版の生成器を走らせ、初版の資産が1バイトも変わらずに再現できることを確かめてから訂正版を足す。
