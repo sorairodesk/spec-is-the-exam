@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from n1.api.app import Config, make_app
 from n1.api.testing import Client
-from n1.contracts import AttemptState
+from n1.contracts import AttemptState, InvalidRequest
 from n1.core import attempts
 from n1.core.db import new_id, utc_now
 from n1.web import services as svc
@@ -90,11 +90,21 @@ def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
 
 
 class StubChange:
+    """L4（PR #6、d259f2b）の n1.change の公開関数と同じ形のスタブ。
+
+    - release(conn, exam_version_id, actor)：取引の外から呼ぶ（L4 は取引中なら RuntimeError）
+    - card_for_attempt：card_id・title・variant・invariant・examples・choice_ids・prediction_fixed。
+      options は予測の確定後だけ。秘密の項目は L4 は返さないが、UI の許可リストを試すために混ぜる。
+    - submit_prediction(..., none_change=False, none_keep=False)：「なし」の明示、理由 1 つ以上を L4 と同じく検める。
+    """
+
     def __init__(self):
         self.views = []
         self.predictions = []
 
     def release(self, conn, exam_version_id, actor):
+        if conn.in_transaction:
+            raise RuntimeError("release は取引の外から呼ぶ")
         card = conn.execute("SELECT selected_card FROM exam_versions WHERE exam_version_id=?", (exam_version_id,)).fetchone()[0]
         conn.execute(
             "INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by, released_at_utc) VALUES (?,?,?,?,?)",
@@ -109,7 +119,8 @@ class StubChange:
 
     def card_for_attempt(self, conn, attempt_id):
         # 実物のカード（materials/cards/C2.json）に近い形。学生に出してはいけない項目を混ぜる。
-        return {
+        fixed = conn.execute("SELECT 1 FROM predictions WHERE attempt_id=?", (attempt_id,)).fetchone() is not None
+        card = {
             "card_id": "C2",
             "title": "標準貸出期間の変更",
             "variant": "新規貸出の標準期間を14日から21日にする。",
@@ -117,14 +128,31 @@ class StubChange:
             "examples": [{"input": "12/01に新規貸出", "before": "2026-12-15", "after": "2026-12-22", "x_key": SECRET_MARKER}],
             "affected_acs": [SECRET_MARKER + "-affected"],
             "keep_acs": [SECRET_MARKER + "-keep"],
-            "options": [{"id": "O1", "title": "定数を変える", "recommended": True}],
             "eligibility": {"eligible": True, "note": SECRET_MARKER},
             "visibility": "staff_until_release",
             "choice_ids": ["A2", "A8", "A9"],
+            "prediction_fixed": fixed,
         }
+        if fixed:
+            card["options"] = [{"id": "O1", "title": "定数を1か所で変える", "recommended": True, "cost": "既存の期限の保存に頼る",
+                                "x_key": SECRET_MARKER}]
+        return card
 
-    def submit_prediction(self, conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision):
-        self.predictions.append({"change_set": change_set, "keep_set": keep_set, "reasons": reasons})
+    def submit_prediction(self, conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision,
+                          none_change=False, none_keep=False):
+        # L4 の validate と同じ規則（「なし」は明示、理由は 1 つ以上）
+        for items, flag in ((change_set, none_change), (keep_set, none_keep)):
+            if not items and not flag:
+                raise InvalidRequest("集合が空。「なし」なら明示する")
+            if items and flag:
+                raise InvalidRequest("「なし」と ID の指定が両立しない")
+        if not reasons or any(not str(v).strip() for v in reasons.values()):
+            raise InvalidRequest("reasons に理由を 1 つ以上書く")
+        unknown = set(reasons) - {"change", "keep", "A2", "A8", "A9"}
+        if unknown:
+            raise InvalidRequest(f"reasons に未知のキー: {sorted(unknown)}")
+        self.predictions.append({"change_set": change_set, "keep_set": keep_set, "reasons": reasons,
+                                 "none_change": none_change, "none_keep": none_keep})
         release = conn.execute(
             "SELECT c.change_release_id FROM change_releases c JOIN attempts a ON a.exam_version_id=c.exam_version_id WHERE a.attempt_id=?",
             (attempt_id,),

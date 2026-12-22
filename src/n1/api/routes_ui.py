@@ -506,6 +506,11 @@ def _public_card(card: Any) -> tuple[Any, list[str]]:
     safe = {k: svc.get(card, k) for k in views.CARD_PUBLIC_KEYS}
     examples = svc.get(card, "examples") or []
     safe["examples"] = [{k: svc.get(ex, k) for k in views.EXAMPLE_PUBLIC_KEYS} for ex in examples] if isinstance(examples, (list, tuple)) else []
+    # 変更票の案は予測の確定後だけ（L4 も確定前は入れないが、UI でも重ねて絞る）
+    fixed = svc.get(card, "prediction_fixed") is True
+    safe["prediction_fixed"] = fixed
+    options = svc.get(card, "options") if fixed else None
+    safe["options"] = [{k: svc.get(o, k) for k in views.OPTION_PUBLIC_KEYS} for o in options] if isinstance(options, (list, tuple)) else []
     choice_ids = svc.get(card, "choice_ids") or []
     choices = [str(c) for c in choice_ids] if isinstance(choice_ids, (list, tuple)) else []
     return safe, choices
@@ -551,14 +556,32 @@ def submit_prediction(req: Request) -> Response:
         submit = svc.require(change.submit_prediction, "影響予測の提出（L4）")
         card_for = svc.require(change.card_for_attempt, "変更カードの表示（L4）")
         _, choices = _public_card(card_for(conn, att.attempt_id))
-        change_set, keep_set, reasons = _prediction_from_form(form, choices)
-        submit(conn, att.attempt_id, change_set=change_set, keep_set=keep_set, reasons=reasons,
+        pred = _prediction_from_form(form, choices)
+        submit(conn, att.attempt_id, change_set=pred.change_set, keep_set=pred.keep_set, reasons=pred.reasons,
+               none_change=pred.none_change, none_keep=pred.none_keep,
                actor_id=user.user_id, request_id=request_id, expected_revision=revision)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
 
 
-def _prediction_from_form(form: dict[str, list[str]], choices: list[str]) -> tuple[list[str], list[str], dict[str, str]]:
-    """画面の選択を 2 集合にする。未知の ID・重複は 422（設計 §3.2）。「なし」は明示だけ認める。"""
+@dataclasses.dataclass(frozen=True)
+class PredictionForm:
+    """L4 の submit_prediction に渡す引数。「なし」は none_change・none_keep で明示する。"""
+
+    change_set: list[str]
+    keep_set: list[str]
+    reasons: dict[str, str]
+    none_change: bool
+    none_keep: bool
+
+
+REASON_SLOTS = ("change", "keep")  # 枠全体の理由（L4 の REASON_SLOTS と同じ）
+
+
+def _prediction_from_form(form: dict[str, list[str]], choices: list[str]) -> PredictionForm:
+    """画面の選択を 2 集合にする。未知の ID・重複は 422（設計 §3.2）。「なし」は明示だけ認める。
+
+    理由は ID ごとの欄と枠全体の欄（change・keep）から集め、1つもなければ 422（L4 と同じ規則）。
+    """
     known = set(choices)
     for key in form:
         if key.startswith("choice_") and key[len("choice_"):] not in known:
@@ -575,13 +598,21 @@ def _prediction_from_form(form: dict[str, list[str]], choices: list[str]) -> tup
             keep_set.append(cid)
         elif value != "none":
             raise InvalidRequest(f"{cid} の選択が不正")
-        reason = _one(form, f"reason_{cid}").strip()
-        if reason:
-            reasons[cid] = reason
+    for slot in [*choices, *REASON_SLOTS]:
+        reason = _one(form, f"reason_{slot}")
+        if not reason.strip():
+            continue
+        if len(reason) > views.MAX_REASON_CHARS:
+            raise InvalidRequest(f"理由（{slot}）が長すぎる（{views.MAX_REASON_CHARS} 字まで）")
+        reasons[slot] = reason.strip()
+    flags = {}
     for selected, flag, label in ((change_set, "none_change", "変更"), (keep_set, "none_keep", "維持")):
         explicit_none = _one(form, flag) == "1"
         if not selected and not explicit_none:
             raise InvalidRequest(f"{label}する ID を選ぶか、「なし」を明示する")
         if selected and explicit_none:
             raise InvalidRequest(f"{label}する ID を選んだうえで「なし」も選んでいる")
-    return change_set, keep_set, reasons
+        flags[flag] = explicit_none
+    if not reasons:
+        raise InvalidRequest("理由を1つ以上書く（ID ごとの欄か、変更の理由・維持の理由）")
+    return PredictionForm(change_set, keep_set, reasons, flags["none_change"], flags["none_keep"])

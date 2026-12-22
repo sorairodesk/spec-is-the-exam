@@ -304,8 +304,7 @@ class FlowWithStubsTest(UiTest):
         self.assertEqual(self.student.get(f"/ui/attempts/{self.aid}/change").status, 409)
 
         # 学生は公開できない
-        prof_home = None
-        ev = self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
+        ev =self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
         self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 403)
 
         # 教授が公開（L4 スタブ）
@@ -325,7 +324,11 @@ class FlowWithStubsTest(UiTest):
         self.assertEqual(self.change.views, [self.aid])
         for text in ("標準貸出期間の変更", "14日から21日", "2026-12-22", "A2", "A8", "A9"):
             self.assertIn(text, card.text)
-        for hidden in (SECRET_MARKER, "affected_acs", "keep_acs", "recommended", "eligibility", "定数を変える", "staff_until_release"):
+        self.assertIn("C2", card.text)  # 公開後はカード ID を見せる（L4 の学生向け項目）
+        self.assertIn("理由は1つ以上必須です", card.text)
+        # 予測の確定前は変更票の案・推奨の印を出さない
+        for hidden in (SECRET_MARKER, "affected_acs", "keep_acs", "recommended", "eligibility", "定数を1か所で変える",
+                       "★ 推奨", "staff_until_release"):
             self.assertNotIn(hidden, card.text)
 
         rid = hidden_value(card.text, "request_id")
@@ -339,14 +342,28 @@ class FlowWithStubsTest(UiTest):
         both = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
                          [("request_id", rid), ("revision", rev), ("choice_A2", "change"), ("choice_A2", "keep")])
         self.assertEqual(both.status, 422)
+        no_reason = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
+            "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "reason_A2": "   ",
+        })
+        self.assertEqual(no_reason.status, 422)  # 理由が空白だけ
+        self.assertIn("理由を1つ以上書く", no_reason.text)
         self.assertEqual(self.change.predictions, [])
 
         ok = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
             "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "choice_A9": "keep",
-            "reason_A2": "R3 の期間が変わる",
+            "reason_A2": "R3 の期間が変わる", "reason_keep": "", "reason_change": "",
         })
         self.assertEqual(ok.status, 303, ok.text)
-        self.assertEqual(self.change.predictions[0], {"change_set": ["A2"], "keep_set": ["A8", "A9"], "reasons": {"A2": "R3 の期間が変わる"}})
+        self.assertEqual(self.change.predictions[0], {"change_set": ["A2"], "keep_set": ["A8", "A9"], "reasons": {"A2": "R3 の期間が変わる"},
+                                                      "none_change": False, "none_keep": False})
+
+        # 予測の確定後は変更票の案と推奨を見せる（L4 は確定後だけ options を返す）
+        card = self.student.get(f"/ui/attempts/{self.aid}/change")
+        self.assertEqual(card.status, 200)
+        for text in ("O1", "定数を1か所で変える", "★ 推奨", "既存の期限の保存に頼る"):
+            self.assertIn(text, card.text)
+        self.assertNotIn(SECRET_MARKER, card.text)
+        self.assertNotIn("影響予測を提出する", card.text)
 
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         self.assertIn("REVISING（現在）", page)
@@ -365,6 +382,42 @@ class FlowWithStubsTest(UiTest):
         again = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
                           {"request_id": "ui-late", "revision": "4", "choice_A2": "change", "none_keep": "1"})
         self.assertEqual(again.status, 409)
+
+    def _open_change(self) -> tuple[str, str]:
+        """凍結（L3 スタブ）と公開（L4 スタブ）を済ませ、学生のカード画面の (request_id, revision) を返す。"""
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        form_post(self.student, f"/ui/attempts/{self.aid}/freeze",
+                  {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        ev = self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
+        form_post(self.student, "/ui/switch", {"role": "professor"})
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 303)
+        form_post(self.student, "/ui/switch", {"role": "student"})
+        card = self.student.get(f"/ui/attempts/{self.aid}/change").text
+        return hidden_value(card, "request_id"), hidden_value(card, "revision")
+
+    def test_explicit_none_is_passed_to_l4(self):
+        rid, rev = self._open_change()
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
+            "request_id": rid, "revision": rev, "choice_A8": "keep", "none_change": "1",
+            "reason_change": "変更カードは R3 だけで、示された AC はどれも変わらない",
+        })
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(self.change.predictions, [{
+            "change_set": [], "keep_set": ["A8"], "none_change": True, "none_keep": False,
+            "reasons": {"change": "変更カードは R3 だけで、示された AC はどれも変わらない"},
+        }])
+
+    def test_none_and_ids_together_and_long_reason_are_422(self):
+        rid, rev = self._open_change()
+        both = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
+            "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "none_keep": "1", "reason_keep": "x",
+        })
+        self.assertEqual(both.status, 422)
+        long = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
+            "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "reason_keep": "あ" * 4001,
+        })
+        self.assertEqual(long.status, 422)
+        self.assertEqual(self.change.predictions, [])
 
 
 class StaffAssetsTest(UiTest):

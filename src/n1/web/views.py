@@ -410,13 +410,17 @@ def freeze_form(att: Any, request_id: str, *, connected: bool) -> Raw:
     )
 
 
-# 学生に見せてよいカードの項目（未公開の影響集合 affected_acs・keep_acs、推奨案の印、適格性の内訳は出さない）
-CARD_PUBLIC_KEYS = ("title", "variant", "invariant")
+# 学生に見せてよいカードの項目。L4 の card_for_attempt（STUDENT_CARD_FIELDS）と同じ。
+# 影響集合 affected_acs・keep_acs、適格性の内訳、公開範囲は出さない。
+CARD_PUBLIC_KEYS = ("card_id", "title", "variant", "invariant")
 EXAMPLE_PUBLIC_KEYS = ("input", "before", "after")
+# 変更票の案は予測の確定後だけ見せる（L4 の AFTER_PREDICTION_FIELDS）。推奨の印と代償もこのときだけ。
+OPTION_PUBLIC_KEYS = ("id", "title", "recommended", "cost")
+MAX_REASON_CHARS = 4000  # L4 の上限と同じ
 
 
 def change_card(card: Any) -> Raw:
-    parts = [f'<h3>{e(get(card, "title"))}</h3>', "<table>"]
+    parts = [f'<h3><span class="mono">{e(get(card, "card_id") or "")}</span> {e(get(card, "title"))}</h3>', "<table>"]
     for key, label in (("variant", "変えること"), ("invariant", "変えないこと")):
         parts.append(f'<tr><th>{e(label)}</th><td>{e(get(card, key))}</td></tr>')
     parts.append("</table>")
@@ -426,6 +430,15 @@ def change_card(card: Any) -> Raw:
             "<tr>" + "".join(f"<td>{e(get(ex, k))}</td>" for k in EXAMPLE_PUBLIC_KEYS) + "</tr>" for ex in examples
         )
         parts.append('<h3>例</h3><table><tr><th>入力</th><th>変更前</th><th>変更後</th></tr>' + rows + "</table>")
+    options = get(card, "options")
+    if get(card, "prediction_fixed") and isinstance(options, (list, tuple)) and options:
+        rows = "".join(
+            f'<tr><td class="mono">{e(get(o, "id"))}</td><td>{e(get(o, "title"))}</td>'
+            f'<td>{"★ 推奨" if get(o, "recommended") is True else "—"}</td><td>{e(get(o, "cost"))}</td></tr>'
+            for o in options
+        )
+        parts.append('<h3>変更票の案（予測の確定後に公開）</h3>'
+                     '<table><tr><th>案</th><th>内容</th><th>推奨</th><th>代償</th></tr>' + rows + "</table>")
     return join_raw(parts)
 
 
@@ -444,15 +457,19 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
                 f'<td><label><input type="radio" name="{e(name)}" value="{v}"{" checked" if v == "none" else ""}> {label}</label></td>'
                 for v, label in (("change", "変更"), ("keep", "維持"), ("none", "選ばない"))
             )
-            + f'<td><input type="text" name="reason_{e(cid)}" aria-label="{e(cid)} の理由"></td></tr>'
+            + f'<td><input type="text" name="reason_{e(cid)}" maxlength="{MAX_REASON_CHARS}" aria-label="{e(cid)} の理由"></td></tr>'
         )
     return Raw(
         f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/prediction">'
         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
         '<p class="hint">変更と維持のどちらかが空になるときは、下の「なし」を明示して選んでください。提出すると固定され、改訂（Part 2）が始まります。</p>'
-        '<table><tr><th>ID</th><th colspan="3">選択</th><th>理由</th></tr>' + "".join(rows) + "</table>"
+        '<p class="hint"><strong>理由は1つ以上必須です。</strong>ID ごとの欄か、下の「変更の理由」「維持の理由」の少なくとも1つに書いてください。'
+        f'1欄 {MAX_REASON_CHARS} 字まで。</p>'
+        '<table><tr><th>ID</th><th colspan="3">選択</th><th>理由（ID ごと）</th></tr>' + "".join(rows) + "</table>"
         '<p><label><input type="checkbox" name="none_change" value="1"> 変更する ID は「なし」</label> '
         '<label><input type="checkbox" name="none_keep" value="1"> 維持する ID は「なし」</label></p>'
+        f'<p><label>変更の理由<br><textarea name="reason_change" rows="2" maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
+        f'<p><label>維持の理由<br><textarea name="reason_keep" rows="2" maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
         '<button type="submit">影響予測を提出する</button></form>'
     )
 
