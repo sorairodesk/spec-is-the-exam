@@ -179,8 +179,11 @@ def attempt_rows(rows: Iterable[Any], *, show_student: bool) -> Raw:
     return Raw("<table>" + head + "".join(body) + "</table>")
 
 
-def exam_version_rows(rows: Iterable[dict], *, release_connected: bool) -> Raw:
-    """教授だけに出す。選定カードと公開の状態、公開ボタン（L4）。"""
+def exam_version_rows(rows: Iterable[dict], *, release_connected: bool, request_id: str) -> Raw:
+    """教授だけに出す。選定カードと公開の状態、公開ボタン（L4）。
+
+    公開のフォームは HTTP の公開と同じく、要求 ID（X-Request-Id）と公開の件数（If-Match。0 か 1）を持つ。
+    """
     body = []
     for r in rows:
         if r["release"] is not None:
@@ -189,14 +192,14 @@ def exam_version_rows(rows: Iterable[dict], *, release_connected: bool) -> Raw:
         elif not release_connected:
             status = "未公開"
             action = str(not_connected("変更カードの公開（L4）"))
-        elif r["frozen_count"] == 0:
-            status = "未公開"
-            action = '<span class="hint">凍結済みの Attempt がまだありません。</span>'
         else:
             status = "未公開"
+            hint = ('<p class="hint">凍結済みの Attempt はまだありませんが、公開はできます。</p>'
+                    if r["frozen_count"] == 0 else "")
             action = (
                 f'<form method="post" action="/ui/exam_versions/{e(r["exam_version_id"])}/release">'
-                f'<button type="submit">変更カード {e(r["selected_card"])} をクラスに公開する</button></form>'
+                f'{hidden("request_id", request_id)}{hidden("revision", 0)}'
+                f'{hint}<button type="submit">変更カード {e(r["selected_card"])} をクラスに公開する</button></form>'
             )
         body.append(
             f'<tr><td class="mono">{e(r["exam_version_id"])}</td><td>{e(r["selected_card"])}</td>'
@@ -501,3 +504,326 @@ def prediction_summary(row: Any) -> Raw:
 
 def panel(heading: str, body: Any) -> str:
     return f'<section class="panel"><h2>{e(heading)}</h2>{body}</section>'
+
+
+def post_button(action: str, request_id: str, revision: Any, label: str, hint: str = "") -> Raw:
+    """状態を変えるだけのボタン（本文なし）。要求 ID と revision を隠し欄で持つ。"""
+    return Raw(
+        f'<form method="post" action="{e(action)}">{hidden("request_id", request_id)}{hidden("revision", revision)}'
+        + (f'<p class="hint">{e(hint)}</p>' if hint else "")
+        + f'<button type="submit">{e(label)}</button></form>'
+    )
+
+
+def freeze_p2_form(att: Any, request_id: str, *, connected: bool) -> Raw:
+    if not connected:
+        return not_connected("Part 2 提出（凍結、L3）")
+    return post_button(f"/ui/attempts/{att.attempt_id}/freeze_p2", request_id, att.revision,
+                       "改訂を提出して Part 2 を凍結する",
+                       "保存済みの改訂（仕様・コード・テスト）の版を確定し、変異の問題へ進みます。戻せません。")
+
+
+# ---------------------------------------------------------------- 実行の記録（Run）
+
+RUN_PURPOSES = {
+    "p1_contract": "P1 契約",
+    "p2_contract": "P2 契約",
+    "f2p": "F2P",
+    "p2p": "P2P",
+    "mutation": "変異",
+}
+FAKE_RUN_LABEL = "偽の実行（fake）"
+
+
+def run_runner(result_json: str | None) -> str | None:
+    try:
+        result = json.loads(result_json or "")
+    except ValueError:
+        return None
+    runner = result.get("runner") if isinstance(result, dict) else None
+    return runner if isinstance(runner, str) else None
+
+
+def runs_table(runs: list[Any]) -> Raw:
+    """Run の記録。結果の中身（ケースごとの合否・期待値）は出さず、目的・状態・実行方式だけを示す。
+
+    runner が "fake" の Run は、隔離 worker で学生コードを動かしていない偽の実行だと明示する（interfaces §9.6）。
+    """
+    if not runs:
+        return Raw('<p class="hint">実行の記録はまだありません。</p>')
+    rows = []
+    any_fake = False
+    for r in runs:
+        runner = run_runner(r["result_json"])
+        if runner == "fake":
+            any_fake = True
+            runner_cell = f'<strong class="fake-run">⚠ {e(FAKE_RUN_LABEL)}</strong>'
+        else:
+            runner_cell = e(runner or "—")
+        rows.append(
+            f'<tr><td>{e(RUN_PURPOSES.get(r["purpose"], r["purpose"]))}</td><td>{e(r["phase"] or "—")}</td>'
+            f'<td>{e(r["status"])}</td><td>{runner_cell}</td><td>{e(jst(r["created_at_utc"]))}</td></tr>'
+        )
+    warn = ('<p class="fake-run" role="note"><strong>⚠ 偽の実行を含みます。</strong>'
+            '偽の実行（fake）は隔離 worker で学生のコードを動かしていません。結果は動作確認用の作り物です。</p>'
+            if any_fake else "")
+    return Raw(
+        warn + '<table><tr><th>目的</th><th>段階</th><th>状態</th><th>実行方式</th><th>時刻</th></tr>'
+        + "".join(rows) + "</table>"
+    )
+
+
+# ---------------------------------------------------------------- 変異の問題（学生）
+
+def _json_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def quiz_problem(problem: Any) -> str:
+    """学生向けの 1 問。L4 の student_view の項目のうち、ここに書いたものだけを出す。
+
+    鍵・YES/NO の区別・case_id・AC・purpose は、L4 が入れていても出さない。
+    """
+    slot = get(problem, "slot")
+    mutation = get(problem, "mutation") or {}
+    steps = get(problem, "input") or []
+    parts = [f'<h3>問題 {e(slot)}</h3>']
+    parts.append(
+        '<table>'
+        f'<tr><th>ファイル</th><td class="mono">{e(get(mutation, "file"))}</td></tr>'
+        f'<tr><th>行</th><td>{e(get(mutation, "line"))}</td></tr>'
+        f'<tr><th>元の行</th><td><code>{e(get(mutation, "before"))}</code></td></tr>'
+        f'<tr><th>変異後の行</th><td><code>{e(get(mutation, "after"))}</code></td></tr>'
+        '</table>'
+    )
+    if isinstance(steps, (list, tuple)) and steps:
+        rows = "".join(
+            f'<tr><td>{i}</td><td class="mono">{e(get(s, "call"))}</td><td class="mono">{e(_json_text(get(s, "args")))}</td>'
+            f'<td class="mono">{e(get(s, "bind") or "")}</td></tr>'
+            for i, s in enumerate(steps)
+        )
+        parts.append('<h4>指定入力（手順）</h4><table><tr><th>#</th><th>呼び出し</th><th>引数</th><th>名前</th></tr>'
+                     + rows + "</table>")
+    return "".join(parts)
+
+
+def _quiz_inputs(problem: Any) -> str:
+    slot = get(problem, "slot")
+    prefix = f"p{slot}"
+    q1, q2, q3, q4 = (get(problem, k) or {} for k in ("q1", "q2", "q3", "q4"))
+    choices = get(q1, "choices") or []
+    parts = [f'<fieldset><legend>Q1 {e(get(q1, "prompt"))}</legend>']
+    for c in choices:
+        parts.append(f'<label><input type="radio" name="{prefix}_q1" value="{e(c)}"> {e(c)}</label> ')
+    parts.append("</fieldset>")
+    fmt = get(q2, "format") or {}
+    items = get(fmt, "items") or []
+    parts.append(f'<fieldset><legend>Q2 {e(get(q2, "prompt"))}</legend>')
+    for i, item in enumerate(items):
+        parts.append(f'<label>{e(item)} <input type="text" name="{prefix}_q2_{i}"></label><br>')
+    parts.append("</fieldset>")
+    parts.append(f'<fieldset><legend>Q3 {e(get(q3, "prompt"))}</legend>')
+    for o in get(q3, "options") or []:
+        op = get(o, "op")
+        parts.append(
+            f'<label><input type="radio" name="{prefix}_q3" value="{e(get(o, "id"))}"> '
+            f'<span class="mono">{e(get(o, "id"))}</span>{" " + "<code>" + e(op) + "</code>" if op else ""} {e(get(o, "text"))}</label><br>'
+        )
+    parts.append("</fieldset>")
+    parts.append(f'<fieldset><legend>Q4 {e(get(q4, "prompt"))}</legend>'
+                 f'<textarea name="{prefix}_q4" rows="4" maxlength="{MAX_REASON_CHARS}"></textarea></fieldset>')
+    return "".join(parts)
+
+
+def quiz_form(att: Any, problems: list[Any], request_id: str, *, submit_connected: bool) -> Raw:
+    parts = ['<p class="hint">2 問とも答えてから提出します。提出すると口頭試問の待ちに進み、答えは変えられません。'
+             '点数と正誤はここには出しません。</p>']
+    body = "".join(quiz_problem(p) + _quiz_inputs(p) for p in problems)
+    if not submit_connected:
+        return Raw("".join(parts) + body + str(not_connected("変異の問題の解答（L4）")))
+    return Raw(
+        "".join(parts)
+        + f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/quiz">'
+        f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+        + body + '<p><button type="submit">2 問の答えを提出する</button></p></form>'
+    )
+
+
+def quiz_submitted(rows: list[Any]) -> Raw:
+    if not rows:
+        return Raw('<p class="hint">答えの記録はありません。</p>')
+    items = "".join(f'<li>問題 {e(r["slot"])}：提出済み（{e(jst(r["submitted_at_utc"]))}）</li>' for r in rows)
+    return Raw(f'<ul>{items}</ul><p class="hint">点数と正誤は成績の確定まで表示しません。</p>')
+
+
+# ---------------------------------------------------------------- 成績
+
+def score_text(score: Any) -> str:
+    """L5 の score_json（{num, den, display} か {pending, reason}）を文字にする。計算はしない。"""
+    if not isinstance(score, dict):
+        return "—"
+    if score.get("pending"):
+        return f"未判定（{score.get('reason') or '理由なし'}）"
+    if score.get("display") is not None:
+        return str(score["display"])
+    if "num" in score and "den" in score:
+        return f"{score['num']}/{score['den']}"
+    return "—"
+
+
+def student_grade(state: str, final: Any) -> Raw:
+    """学生の成績：FINAL の前は何も出さず、FINAL の後は合計だけ。"""
+    if state != "FINAL" or not isinstance(final, dict):
+        return Raw('<p>成績は教授が確定（FINAL）したあとに、合計だけを表示します。内訳は表示しません。</p>')
+    total = (final.get("components") or {}).get("total")
+    return Raw(
+        '<table>'
+        f'<tr><th>合計</th><td class="grade-total">{e(score_text(total))}</td></tr>'
+        f'<tr><th>確定</th><td>{e(jst(final.get("finalized_at_utc")))}</td></tr>'
+        '</table>'
+    )
+
+
+def professor_grade(view: dict, final: Any) -> Raw:
+    """教授向け：L5 の grade_view をそのまま表にする（値は L5 の計算結果）。"""
+    slots = view.get("slots") or []
+    rows = []
+    for s in slots:
+        sub = s.get("sub") or {}
+        sub_text = "<br>".join(f'<span class="mono">{e(k)}</span>：{e(score_text(v))}' for k, v in sub.items())
+        rows.append(
+            f'<tr><td class="mono">{e(s.get("slot_id"))}</td><td>{e(s.get("part"))}</td><td>{e(s.get("points"))}</td>'
+            f'<td>{e(score_text(s.get("value")))}</td><td>{sub_text}</td></tr>'
+        )
+    parts = [
+        '<table><tr><th>枠</th><th>部</th><th>配点</th><th>値</th><th>内訳</th></tr>' + "".join(rows) + "</table>",
+        '<table>'
+        f'<tr><th>P1</th><td>{e(score_text(view.get("p1")))}</td></tr>'
+        f'<tr><th>P2</th><td>{e(score_text(view.get("p2")))}</td></tr>'
+        f'<tr><th>合計</th><td class="grade-total">{e(score_text(view.get("total")))}</td></tr>'
+        f'<tr><th>正解鍵の版</th><td class="mono">{e(view.get("answer_key_version") or "—")}</td></tr>'
+        '</table>',
+    ]
+    pending = view.get("pending") or []
+    if pending:
+        parts.append("<h3>未判定の枠</h3><ul>" + "".join(f"<li>{e(p)}</li>" for p in pending) + "</ul>")
+    if isinstance(final, dict):
+        parts.append(f'<p>確定済み（{e(jst(final.get("finalized_at_utc")))}、{e(final.get("finalized_by"))}）。'
+                     f'確定した合計：{e(score_text((final.get("components") or {}).get("total")))}</p>')
+    return join_raw(parts)
+
+
+Q4_LEVELS = (("0", "0"), ("1/2", "1/2"), ("1", "1"))  # L5 の Q4_PART_LEVELS（0・1/2・1）
+ORAL_LEVELS = (("0", "0"), ("5/2", "2.5"), ("5", "5"))  # L5 の LEVELS_5
+ORAL_PARTS = {"q1": (("score", "点"),), "q2": (("result", "結果"), ("basis", "根拠"))}  # L5 の ORAL_QUESTIONS
+ORAL_MODES = (("in_person", "対面"), ("remote", "遠隔"), ("sync_written", "同期の筆記"))
+MAX_ORAL_MEMO = 2000  # L5 の上限と同じ
+PROFESSOR_FIELDS = (  # L5 の PROFESSOR_FIELDS と段階
+    ("p1_judgment.reason_alternative", "P1 判断：理由と別案", (("0", "0"), ("5", "5"), ("10", "10")), False),
+    ("p1_judgment.cost_responsibility", "P1 判断：代償と責任", (("0", "0"), ("5", "5"), ("10", "10")), False),
+    ("p2_revision.spec_revision", "P2 改訂：仕様の改訂", ORAL_LEVELS, True),
+    ("p2_turn_decision", "P2 転換判断", (("0", "0"), ("5", "5"), ("10", "10")), True),
+)
+
+
+def _select(name: str, levels: Iterable[tuple[str, str]], *, blank: str | None = None) -> str:
+    opts = [f'<option value="">{e(blank)}</option>'] if blank is not None else []
+    opts += [f'<option value="{e(v)}">{e(label)}</option>' for v, label in levels]
+    return f'<select name="{e(name)}">' + "".join(opts) + "</select>"
+
+
+def quiz_scoring(att: Any, view: dict, answers: dict, request_id: str, *, q4_connected: bool) -> Raw:
+    """教授：Quiz 2 問の答えと採点の状態、Q4 の入力（ORAL_PENDING の間だけ）。"""
+    quiz = view.get("quiz") or {}
+    parts = []
+    for slot in sorted(quiz, key=str):
+        s = quiz[slot] or {}
+        quiz_id = s.get("quiz_id")
+        record = s.get("record")
+        parts.append(f'<h3>Quiz {e(slot)}</h3><p>点：{e(score_text(s.get("score")))}</p>')
+        answer = answers.get(quiz_id) if quiz_id else None
+        if answer is not None:
+            parts.append(
+                '<table>'
+                f'<tr><th>Q1</th><td>{e(answer["q1"])}</td></tr>'
+                f'<tr><th>Q2</th><td class="mono">{e(answer["q2_json"])}</td></tr>'
+                f'<tr><th>Q3</th><td class="mono">{e(answer["q3_json"])}</td></tr>'
+                f'<tr><th>Q4</th><td><pre class="answer">{e(answer["q4_text"])}</pre></td></tr>'
+                f'<tr><th>提出</th><td>{e(jst(answer["submitted_at_utc"]))}</td></tr>'
+                '</table>'
+            )
+        if isinstance(record, dict):
+            parts.append(f'<p class="hint">採点済み：Q1 {e(record.get("q1"))}・Q2 {e(record.get("q2"))}・Q3 {e(record.get("q3"))}・'
+                         f'Q4 a {e(record.get("q4_a"))}・b {e(record.get("q4_b"))}（{e(record.get("scored_by"))}）</p>')
+        elif answer is not None and att.state.value == "ORAL_PENDING":
+            if not q4_connected:
+                parts.append(str(not_connected("Q4 の採点（L5）")))
+            else:
+                parts.append(
+                    f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/quizzes/{e(quiz_id)}/q4">'
+                    f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("answer_id", answer["answer_id"])}'
+                    f'<label>Q4 a {_select("q4_a", Q4_LEVELS)}</label> <label>Q4 b {_select("q4_b", Q4_LEVELS)}</label> '
+                    '<button type="submit">Q4 を採点する（Q1–Q3 は機械採点）</button></form>'
+                )
+    return Raw("".join(parts) or '<p class="hint">Quiz はまだありません。</p>')
+
+
+def oral_panel(att: Any, card: dict, request_id: str, *, record_connected: bool) -> Raw:
+    """教授：口頭カード（対象 SHA・条項・質問版）と、問ごとの記録フォーム（ORAL_PENDING の間だけ）。"""
+    target = card.get("target") or {}
+    parts = [
+        '<table>'
+        f'<tr><th>カード</th><td class="mono">{e(card.get("card"))}</td></tr>'
+        f'<tr><th>条項</th><td class="mono">{e(card.get("clause_id"))}</td></tr>'
+        f'<tr><th>仕様 SHA</th><td class="mono">{e(target.get("spec_sha"))}</td></tr>'
+        f'<tr><th>コード SHA</th><td class="mono">{e(target.get("code_sha"))}</td></tr>'
+        f'<tr><th>テスト SHA</th><td class="mono">{e(target.get("student_test_sha"))}</td></tr>'
+        '</table>'
+    ]
+    variants = card.get("variants") or {}
+    questions = card.get("questions") or {}
+    open_ = att.state.value == "ORAL_PENDING"
+    for q, names in ORAL_PARTS.items():
+        status = questions.get(q) or {}
+        parts.append(f'<h3>問 {e(q)}</h3><p>今の記録：{e(score_text(status.get("score")))}</p>')
+        for p in status.get("problems") or []:
+            parts.append(f'<p class="not-connected">照合の問題：{e(p)}</p>')
+        if not open_:
+            continue
+        if not record_connected:
+            parts.append(str(not_connected("口頭の記録（L5）")))
+            continue
+        form = [
+            f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/oral">',
+            hidden("request_id", request_id), hidden("revision", att.revision), hidden("question_id", q),
+            hidden("clause_id", card.get("clause_id") or ""),
+            hidden("target_spec_sha", target.get("spec_sha") or ""),
+            hidden("target_code_sha", target.get("code_sha") or ""),
+            hidden("target_student_test_sha", target.get("student_test_sha") or ""),
+            "<fieldset><legend>質問版</legend>",
+        ]
+        for v in variants.get(q) or []:
+            form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> '
+                        f'<span class="mono">{e(get(v, "id"))}</span> {e(get(v, "text"))}</label><br>')
+        form.append("</fieldset>")
+        for name, label in names:
+            form.append(f'<label>{e(label)} {_select("part_" + name, ORAL_LEVELS)}</label> ')
+        form.append(f'<label>方式 {_select("mode", ORAL_MODES)}</label>')
+        form.append(f'<p><label>メモ<br><textarea name="memo" rows="2" maxlength="{MAX_ORAL_MEMO}"></textarea></label></p>')
+        form.append(f'<button type="submit">問 {e(q)} を記録する</button></form>')
+        parts.append("".join(form))
+    return Raw("".join(parts))
+
+
+def professor_inputs_form(att: Any, request_id: str, *, include_p2: bool) -> Raw:
+    rows = []
+    for name, label, levels, is_p2 in PROFESSOR_FIELDS:
+        if is_p2 and not include_p2:
+            continue
+        rows.append(f'<tr><th>{e(label)}</th><td>{_select(name, levels, blank="変えない")}</td></tr>')
+    return Raw(
+        f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/professor_inputs">'
+        f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+        '<p class="hint">選んだ枠だけを記録します。値の検査と合計は L5 が行います。</p>'
+        '<table>' + "".join(rows) + '</table><button type="submit">教授の枠を記録する</button></form>'
+    )

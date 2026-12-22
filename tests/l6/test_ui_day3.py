@@ -1,0 +1,441 @@
+"""L6 の Day 3 分：REVISING の先（P2 の凍結、変異の問題、口頭、Q4、教授の枠、READY・FINAL）と、
+公開の冪等・If-Match、偽の実行（fake Run）の明示。
+
+- スタブの流れ（StubDay3FlowTest）：合成デモの Attempt を L3・L4 のスタブで進め、画面の配線と、
+  学生に鍵・YES/NO の区別・case_id・AC を出さないことを確かめる。
+- 本物の L4・L5（RealL4L5UiTest）：L5 のテストと同じ教材の ExamVersion（MANIFEST-ASSETS の entry、
+  GitResolver で HEAD に固定）を作り、UI から本物の release・record_oral・record_q4・record_professor_inputs・
+  mark_ready・finalize を呼ぶ。UI は値を判定せず、L4・L5 の結果をそのまま表示することを確かめる。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+from n1.api.app import Config, make_app
+from n1.api.deps import COOKIE_NAME, sign_session
+from n1.api.testing import Client
+from n1.contracts import AttemptState
+from n1.core import attempts
+from n1.core.db import new_id
+from n1.web import services as svc
+
+from l6_helpers import (
+    SECRET_MARKER,
+    StubChange,
+    UiTest,
+    form_post,
+    hidden_value,
+    stub_freeze,
+)
+
+
+def _load_l5_helpers():
+    """L5 のテスト部品（教材の ExamVersion と ORAL_PENDING までの fixture）を、写さずにそのまま使う。
+
+    run_tests.py は tests/<層> だけを sys.path に入れるので、ファイルの場所から読み込む。
+    読むのはテストの部品だけで、学生コードではない。
+    """
+    path = Path(__file__).resolve().parents[1] / "l5" / "l5_helpers.py"
+    spec = importlib.util.spec_from_file_location("l5_helpers_for_l6", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ---------------------------------------------------------------- スタブ（L3 の freeze_p2、L4 の student_quiz・submit_answers）
+
+class StubQuizFlow:
+    """L3 の freeze_p2 と、L4 の student_quiz・submit_answers の提案の形のスタブ。
+
+    student_quiz は prepare.student_view の形に quiz_id を足したもの。学生に出してはいけない項目
+    （鍵・YES/NO の区別・case_id・AC・purpose）を混ぜ、UI の許可リストを試す。
+    """
+
+    def __init__(self):
+        self.freezes = []
+        self.submissions = []
+
+    def freeze_p2(self, conn, attempt_id, *, actor_id, request_id, expected_revision):
+        self.freezes.append({"attempt_id": attempt_id, "request_id": request_id, "expected_revision": expected_revision})
+        p1 = conn.execute("SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+        p2 = new_id("s_")
+        effects = [(
+            "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (p2, attempt_id, "P2", "6" * 64, "7" * 64, "8" * 64, p1["snapshot_id"], p1["git_ref"]),
+        )]
+        for slot in (1, 2):
+            qid = f"quiz-{attempt_id}-{slot}"
+            effects.append(("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id) VALUES (?,?,?,?,?,?,?)",
+                            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2")))
+            effects.append(("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES (?,?)", (qid, json.dumps({"kind": "YES"}))))
+        return attempts.transition(conn, attempt_id, to_state=AttemptState.PREDICTING, expected_revision=expected_revision,
+                                   request_id=request_id, body_sha="freeze_p2", actor_id=actor_id, effects=effects)
+
+    def student_quiz(self, conn, attempt_id):
+        out = []
+        for slot in (1, 2):
+            out.append({
+                "slot": slot,
+                "quiz_id": f"quiz-{attempt_id}-{slot}",
+                "points": {"q1": 1, "q2": 1, "q3": 1, "q4": 2},
+                "mutation": {"file": "library_submission.py", "line": 40 + slot, "before": "days = 21", "after": f"days = {20 + slot}"},
+                "input": [{"call": "borrow", "args": {"copy_id": "c1", "borrower_id": "b1", "on": "2026-12-01"}, "bind": "r"}],
+                "q1": {"prompt": "変異で結果が変わるか", "choices": ["YES", "NO"]},
+                "q2": {"prompt": "変異後の結果", "format": {"kind": "outcome_count", "step": 0,
+                                                      "items": ["指定の手順の結果（success か例外の型名）", "最後の一覧の件数"]}},
+                "q3": {"prompt": "どの検査で捕まるか", "options": [{"id": "O1", "op": "borrow", "text": "期限の検査"},
+                                                                {"id": "O2", "op": None, "text": "捕まらない"}]},
+                "q4": {"prompt": "理由を説明する"},
+                # 以下は UI が出してはいけない項目
+                "answer_key": SECRET_MARKER + "-key",
+                "kind": SECRET_MARKER + "-yesno",
+                "case_id": SECRET_MARKER + "-case",
+                "ac_id": SECRET_MARKER + "-ac",
+                "purpose": SECRET_MARKER + "-purpose",
+            })
+        return out
+
+    def submit_answers(self, conn, attempt_id, answers, *, actor_id, request_id, expected_revision):
+        self.submissions.append({"answers": answers, "request_id": request_id, "expected_revision": expected_revision})
+        effects = [
+            ("INSERT INTO quiz_answers(answer_id, quiz_id, q1, q2_json, q3_json, q4_text, submitted_at_utc) VALUES (?,?,?,?,?,?,?)",
+             (new_id("ans_"), quiz_id, a["q1"], json.dumps(a["q2"], ensure_ascii=False), json.dumps(a["q3"]), a["q4"], "2026-12-24T01:00:00Z"))
+            for quiz_id, a in answers.items()
+        ]
+        return attempts.transition(conn, attempt_id, to_state=AttemptState.ORAL_PENDING, expected_revision=expected_revision,
+                                   request_id=request_id, body_sha="answers", actor_id=actor_id, effects=effects)
+
+
+class StubDay3FlowTest(UiTest):
+    def setUp(self):
+        super().setUp()
+        self.flow = StubQuizFlow()
+        self.change = StubChange()
+        self.install(quiz=True)
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.student_id = self.student.get("/demo/switch?role=student").json()["user_id"]
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+        self._to_revising()
+
+    def install(self, *, quiz: bool, freeze_p2: bool = True):
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(freeze=stub_freeze, freeze_p2=self.flow.freeze_p2 if freeze_p2 else None),
+            change=svc.ChangeSlot(release=self.change.release, card_for_attempt=self.change.card_for_attempt,
+                                  submit_prediction=self.change.submit_prediction),
+            quiz=svc.QuizSlot(student_quiz=self.flow.student_quiz, submit_answers=self.flow.submit_answers) if quiz else svc.QuizSlot(),
+        ))
+
+    def _to_revising(self):
+        """AUTHORING（revision 1）から REVISING（revision 4）まで、スタブを直接呼んで進める。"""
+        conn = self.app.ctx.connect()
+        self.addCleanup(conn.close)
+        self.conn = conn
+        stub_freeze(conn, self.aid, actor_id=self.student_id, request_id="fz", expected_revision=1)
+        att = attempts.get_attempt(conn, self.aid)
+        self.ev = att.exam_version_id
+        prof = conn.execute("SELECT user_id FROM enrollments WHERE course_id=? AND role='professor'", (att.course_id,)).fetchone()[0]
+        self.change.release(conn, self.ev, prof)
+        self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "期間"},
+                                      actor_id=self.student_id, request_id="pr", expected_revision=3)
+        self.assertEqual(attempts.get_attempt(conn, self.aid).state, AttemptState.REVISING)
+
+    def page(self, client=None) -> str:
+        r = (client or self.student).get(f"/ui/attempts/{self.aid}")
+        self.assertEqual(r.status, 200, r.text)
+        return r.text
+
+    def answer_fields(self, page: str) -> dict:
+        fields = {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")}
+        for slot in (1, 2):
+            fields.update({f"p{slot}_q1": "YES", f"p{slot}_q2_0": " success ", f"p{slot}_q2_1": "2",
+                           f"p{slot}_q3": "O1", f"p{slot}_q4": f"問題 {slot} の理由"})
+        return fields
+
+    def test_freeze_p2_quiz_and_answers(self):
+        page = self.page()
+        self.assertIn("改訂を提出して Part 2 を凍結する", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(self.flow.freezes[0]["expected_revision"], 4)
+
+        # PREDICTING：2 問を表示する。鍵・YES/NO の区別・case_id・AC・purpose は出さない
+        page = self.page()
+        self.assertIn("PREDICTING（現在）", page)
+        for text in ("問題 1", "問題 2", "library_submission.py", "days = 21", "days = 22", "borrow", "変異で結果が変わるか",
+                     "最後の一覧の件数", "期限の検査", "捕まらない", "理由を説明する", 'name="p1_q2_1"', 'name="p2_q3"'):
+            self.assertIn(text, page)
+        self.assertNotIn(SECRET_MARKER, page)
+        self.assertNotIn("MUT-C2-A2-01", page)
+
+        # 教授には解答中とだけ出す
+        prof = Client(self.app)
+        prof.cookies = dict(self.student.cookies)
+        prof.get("/demo/switch?role=professor")
+        self.assertIn("学生が変異の問題に答えています", self.page(prof))
+        r = form_post(prof, f"/ui/attempts/{self.aid}/quiz", self.answer_fields(page))
+        self.assertEqual(r.status, 403)  # 解答は本人だけ
+
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", self.answer_fields(page))
+        self.assertEqual(r.status, 303, r.text)
+        sub = self.flow.submissions[0]
+        self.assertEqual(sub["expected_revision"], 5)
+        self.assertEqual(sub["answers"][f"quiz-{self.aid}-1"],
+                         {"q1": "YES", "q2": ["success", "2"], "q3": "O1", "q4": "問題 1 の理由"})
+        self.assertEqual(set(sub["answers"]), {f"quiz-{self.aid}-1", f"quiz-{self.aid}-2"})
+
+        # ORAL_PENDING：学生には提出済みと成績の待ちだけ（点・正誤・答えの中身は出さない）
+        page = self.page()
+        self.assertIn("ORAL_PENDING（現在）", page)
+        self.assertIn("提出済み", page)
+        self.assertIn("成績は教授が確定（FINAL）したあとに、合計だけを表示します", page)
+        self.assertNotIn("問題 1 の理由", page)
+        self.assertNotIn("口頭試問", page)
+        self.assertNotIn(SECRET_MARKER, page)
+
+        # PREDICTING を過ぎた後の解答は 409（解答のフォームはもう出さない）
+        self.assertNotIn('action="/ui/attempts/' + self.aid + '/quiz"', page)
+        again = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", {"request_id": "ui-late", "revision": "6"})
+        self.assertEqual(again.status, 409)
+
+    def test_professor_cannot_freeze_p2_and_wrong_state_is_409(self):
+        prof = Client(self.app)
+        prof.cookies = dict(self.student.cookies)
+        prof.get("/demo/switch?role=professor")
+        r = form_post(prof, f"/ui/attempts/{self.aid}/freeze_p2", {"request_id": "ui-x", "revision": "4"})
+        self.assertEqual(r.status, 403)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", {"request_id": "ui-y", "revision": "4"})
+        self.assertEqual(r.status, 409)  # REVISING では解答できない
+        self.assertEqual(self.flow.freezes, [])
+        self.assertEqual(self.flow.submissions, [])
+
+    def test_not_connected_freeze_p2_quiz_and_grading_are_503(self):
+        self.install(quiz=False, freeze_p2=False)
+        page = self.page()
+        self.assertIn("Part 2 提出（凍結、L3）：未接続", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+                      {"request_id": hidden_value(page, "request_id"), "revision": "4"})
+        self.assertEqual(r.status, 503)
+        self.assertIn("未接続", r.text)
+
+        self.flow.freeze_p2(self.conn, self.aid, actor_id=self.student_id, request_id="fz2", expected_revision=4)
+        page = self.page()
+        self.assertIn("変異の問題の表示（L4）：未接続", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", {"request_id": "ui-q", "revision": "5"})
+        self.assertEqual(r.status, 503)
+
+        # 教授：L5 が未接続なら成績・口頭・教授の枠は「未接続」、POST は 503
+        prof = Client(self.app)
+        prof.cookies = dict(self.student.cookies)
+        prof.get("/demo/switch?role=professor")
+        page = self.page(prof)
+        self.assertIn("成績の表示（L5）：未接続", page)
+        self.assertIn("教授の枠の記録（L5）：未接続", page)
+        for action in ("oral", "professor_inputs", "ready", "finalize"):
+            r = form_post(prof, f"/ui/attempts/{self.aid}/{action}", {"request_id": "ui-" + action, "revision": "5"})
+            self.assertEqual(r.status, 503, action)
+
+    def test_freeze_p2_pending_shows_notice(self):
+        """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「出題準備保留」を出す。"""
+        calls = []
+
+        def pending_freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision):
+            # L3 と同じく、P2 は凍結して残し、状態は変えない
+            calls.append(expected_revision)
+            p1 = conn.execute("SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+            conn.execute(
+                "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (new_id("s_"), attempt_id, "P2", "6" * 64, "7" * 64, "8" * 64, p1["snapshot_id"], p1["git_ref"]),
+            )
+            return attempts.get_attempt(conn, attempt_id)
+
+        svc.install(self.app.ctx, svc.Services(spec=svc.SpecGateSlot(freeze_p2=pending_freeze_p2)))
+        page = self.page()
+        self.assertNotIn("出題準備保留", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(calls, [4])
+        self.assertIn("出題準備保留", r.text)
+        self.assertIn("REVISING（現在）", r.text)
+        # 読み直しても出す（P2 は凍結済みで REVISING のまま）
+        self.assertIn("出題準備保留", self.page())
+
+    def test_detect_wires_l3_freeze_p2(self):
+        """自動検出は UI 向けの n1.specgate.freeze_p2（-> Attempt）をつなぐ。HTTP 向けの service.freeze_p2 ではない。"""
+        import n1.specgate as specgate
+
+        detected = svc.Services.detect()
+        self.assertIs(detected.spec.freeze_p2, specgate.freeze_p2)
+        self.assertIsNot(detected.spec.freeze_p2, specgate.service.freeze_p2)
+
+    def test_fake_run_is_labelled(self):
+        # Run がなければ出さない。setUp の stub_freeze は P1 の契約 Run（fake）を書くので、Run のない別の訪問者で確かめる
+        other = self.login("student")
+        other_aid = self.student_attempt(other)
+        fresh = other.get(f"/ui/attempts/{other_aid}")
+        self.assertEqual(fresh.status, 200, fresh.text)
+        self.assertNotIn("偽の実行", fresh.text)
+        self.conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json) VALUES (?,?,?,?,?,?,?)",
+            ("run-fake", self.ev, self.aid, "p1_contract", "P1", "ok",
+             json.dumps({"runner": "fake", "cases": [{"case_id": SECRET_MARKER, "expected": SECRET_MARKER}]})),
+        )
+        self.conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json) VALUES (?,?,?,?,?,?,?)",
+            ("run-real", self.ev, self.aid, "p2_contract", "P2", "ok", json.dumps({"runner": "worker"})),
+        )
+        page = self.page()
+        self.assertIn("偽の実行（fake）", page)
+        self.assertIn("隔離 worker で学生のコードを動かしていません", page)
+        self.assertIn("P1 契約", page)
+        self.assertIn("worker", page)
+        self.assertNotIn(SECRET_MARKER, page)  # 結果の中身（ケース・期待値）は出さない
+
+
+# ---------------------------------------------------------------- 本物の L4・L5
+
+L5 = _load_l5_helpers()
+SECRET = b"k" * 32
+
+
+class RealL4L5UiTest(L5.TempDirTest):
+    def setUp(self):
+        super().setUp()
+        config = Config(data_dir=self.tmp / "data", secret=SECRET)
+        config.grading_machine_inputs = L5.stub_machine_inputs
+        config.quiz_machine_scorer = L5.stub_machine_scorer
+        self.app = make_app(config)
+        self.conn = self.app.ctx.connect()
+        self.addCleanup(self.conn.close)
+        L5.seed_course(self.conn)
+        if self._testMethodName != "test_release_with_no_frozen_attempt":
+            L5.add_frozen_attempt(self.conn, "a1", "s1")
+        svc.install(self.app.ctx, svc.Services.detect())
+
+    def client(self, user_id: str) -> Client:
+        c = Client(self.app)
+        c.cookies[COOKIE_NAME] = sign_session(SECRET, user_id)
+        return c
+
+    def page(self, user_id: str, path: str = "/ui/attempts/a1") -> str:
+        r = self.client(user_id).get(path)
+        self.assertEqual(r.status, 200, r.text)
+        return r.text
+
+    def releases(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM change_releases WHERE exam_version_id='ev1'").fetchone()[0]
+
+    def test_release_is_idempotent_and_checks_count(self):
+        home = self.page("p1", "/ui/")
+        fields = {"request_id": hidden_value(home, "request_id"), "revision": hidden_value(home, "revision")}
+        self.assertEqual(fields["revision"], "0")
+        self.assertEqual(form_post(self.client("s1"), "/ui/exam_versions/ev1/release", fields).status, 403)
+        self.assertEqual(form_post(self.client("p9"), "/ui/exam_versions/ev1/release", fields).status, 403)
+
+        r = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", fields)
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(self.releases(), 1)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("CHANGE_OPEN", 3))
+        # 同じフォームの再送：元の公開を返し、行も遷移も増やさない
+        again = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", fields)
+        self.assertEqual(again.status, 303, again.text)
+        self.assertEqual(self.releases(), 1)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("CHANGE_OPEN", 3))
+        # 新しい要求で古い件数（0）を送ると、L4 が件数違いで断る
+        stale = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", {"request_id": "ui-new", "revision": "0"})
+        self.assertEqual(stale.status, 409, stale.text)
+        home = self.page("p1", "/ui/")
+        self.assertIn("公開済み", home)
+        self.assertNotIn("をクラスに公開する", home)  # 公開済みの行にはボタンを出さない
+
+    def test_release_with_no_frozen_attempt(self):
+        # setUp はこの試験だけ Attempt を作らない（凍結済み 0 件）
+        home = self.page("p1", "/ui/")
+        self.assertIn("凍結済みの Attempt はまだありませんが、公開はできます", home)
+        fields = {"request_id": hidden_value(home, "request_id"), "revision": hidden_value(home, "revision")}
+        r = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", fields)
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(self.releases(), 1)
+
+    def oral_fields(self, question: str, request_id: str, **over) -> dict:
+        body = L5.oral_body("a1", question)
+        fields = {
+            "request_id": request_id, "revision": "6", "question_id": question,
+            "clause_id": body["clause_id"], "question_variant_id": body["question_variant_id"],
+            "target_spec_sha": body["target_spec_sha"], "target_code_sha": body["target_code_sha"],
+            "target_student_test_sha": body["target_student_test_sha"], "memo": body["memo"], "mode": "in_person",
+        }
+        fields.update({"part_score": "5/2"} if question == "q1" else {"part_result": "5", "part_basis": "5/2"})
+        fields.update(over)
+        return fields
+
+    def test_professor_grades_through_ui_and_student_sees_total_only(self):
+        L5.setup_oral_pending(self.conn, "a1", "s1")
+        p1 = self.client("p1")
+        page = self.page("p1")
+        for text in ("ORAL_PENDING（現在）", "口頭試問", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz の答えと Q4 の採点",
+                     "説明", "成績（教授）", "未判定", "教授の枠", "採点を終えて READY にする"):
+            self.assertIn(text, page)
+        # 学生の画面には口頭・Quiz の記録・鍵・内訳を出さない
+        student_page = self.page("s1")
+        for word in ("口頭試問", "C2-Q1", "Q4 を採点", "成績（教授）", "answer_key", "教授の枠"):
+            self.assertNotIn(word, student_page)
+        self.assertIn("成績は教授が確定（FINAL）したあとに、合計だけを表示します", student_page)
+        self.assertEqual(self.client("s2").get("/ui/attempts/a1").status, 403)
+
+        # 口頭：三点照合の不一致は L5 が 409、学生は 403、同じ要求の再送は記録を増やさない
+        bad = form_post(p1, "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-o0", target_code_sha="0" * 64))
+        self.assertEqual(bad.status, 409, bad.text)
+        self.assertEqual(form_post(self.client("s1"), "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-os")).status, 403)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-o1")).status, 303)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-o1")).status, 303)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/oral", self.oral_fields("q2", "ui-o2")).status, 303)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM orals").fetchone()[0], 2)  # 口頭の記録は a1 だけ
+
+        # READY は足りないと L5 が 409
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/ready", {"request_id": "ui-r0", "revision": "6"}).status, 409)
+
+        # Q4：他の Attempt の Quiz は 404
+        q4 = {"request_id": "ui-q1", "revision": "6", "q4_a": "1", "q4_b": "1/2", "answer_id": "ans-a1-1"}
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/quizzes/quiz-a2-1/q4", q4).status, 404)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/quizzes/quiz-a1-1/q4", q4).status, 303)
+        q4b = {"request_id": "ui-q2", "revision": "6", "q4_a": "0", "q4_b": "1/2", "answer_id": "ans-a1-2"}
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/quizzes/quiz-a1-2/q4", q4b).status, 303)
+
+        # 教授の枠：選んだ欄だけを送る。値の検査は L5（範囲外は 422）
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/professor_inputs",
+                                   {"request_id": "ui-g0", "revision": "6", "p2_turn_decision": "7"}).status, 422)
+        inputs = {"request_id": "ui-g1", "revision": "6", "p1_judgment.reason_alternative": "10",
+                  "p1_judgment.cost_responsibility": "5", "p2_revision.spec_revision": "5/2", "p2_turn_decision": "10"}
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/professor_inputs", inputs).status, 303)
+
+        page = self.page("p1")
+        self.assertIn("81.59", page)  # L5 の計算結果（L5 のテストと同じ入力）を表示する
+        self.assertIn("採点済み", page)
+
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/ready", {"request_id": "ui-r1", "revision": "6"}).status, 303)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
+        self.assertIn("成績を確定（FINAL）する", self.page("p1"))
+        # M8・M9 の行（Day 4）がなければ L5 が 409
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f1", "revision": "7"}).status, 409)
+        L5.add_day4_rows(self.conn, "a1")
+        self.assertEqual(form_post(self.client("s1"), "/ui/attempts/a1/finalize", {"request_id": "ui-fs", "revision": "7"}).status, 403)
+        self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f2", "revision": "7"}).status, 303)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("FINAL", 8))
+
+        page = self.page("p1")
+        self.assertIn("確定済み", page)
+        self.assertNotIn("教授の枠を記録する", page)  # FINAL の後は教授の枠を出さない
+
+        # 学生：FINAL の後は合計だけ
+        student_page = self.page("s1")
+        self.assertIn("81.59", student_page)
+        for word in ("口頭試問", "C2-Q1", "P1 判断", "成績（教授）", "未判定の枠", "1795"):
+            self.assertNotIn(word, student_page)

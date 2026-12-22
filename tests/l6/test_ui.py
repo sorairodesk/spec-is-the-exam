@@ -207,14 +207,21 @@ class NotConnectedTest(UiTest):
 
     def test_auto_detect_without_modules_is_not_connected(self):
         # L3・L4・L5 の有無に依らず「モジュールがないとき」を作る（None を置くと import が ModuleNotFoundError になる）
-        absent = {name: None for name in ("n1.specgate", "n1.generation", "n1.change")}
+        absent = {name: None for name in ("n1.specgate", "n1.generation", "n1.change", "n1.mutation",
+                                          "n1.grading", "n1.grading.oral", "n1.grading.quiz", "n1.grading.grade")}
         with mock.patch.dict(sys.modules, absent):
             detected = svc.Services.detect()
         self.assertFalse(detected.spec.gate_connected)
         self.assertIsNone(detected.spec.generate)
+        self.assertIsNone(detected.spec.freeze_p2)
         self.assertIsNone(detected.generation.provider)
         for name in ("release", "record_view", "card_for_attempt", "submit_prediction"):
             self.assertIsNone(getattr(detected.change, name), name)
+        for name in svc.QUIZ_NAMES:
+            self.assertIsNone(getattr(detected.quiz, name), name)
+        for names in svc.GRADING_SOURCES.values():
+            for name in names:
+                self.assertIsNone(getattr(detected.grading, name), name)
 
     @unittest.skipUnless(importlib.util.find_spec("n1.specgate") is not None, "L3（n1.specgate）がまだない")
     def test_auto_detect_binds_real_l3_generate(self):
@@ -357,7 +364,12 @@ class FlowWithStubsTest(UiTest):
         form_post(self.student, "/ui/switch", {"role": "professor"})
         prof_home = self.student.get("/ui/").text
         self.assertIn("変更カード C2 をクラスに公開する", prof_home)
-        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 303)
+        release_fields = {"request_id": hidden_value(prof_home, "request_id"), "revision": hidden_value(prof_home, "revision")}
+        self.assertEqual(release_fields["revision"], "0")  # If-Match は公開済みの件数（未公開なので 0）
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", release_fields).status, 303)
+        call = self.change.releases[0]
+        self.assertEqual(call["expected_release_count"], 0)
+        self.assertEqual(call["idempotency"], (f"change_release:{ev}", release_fields["request_id"], call["idempotency"][2]))
         self.assertIn("公開済み", self.student.get("/ui/").text)
         prof_change = self.student.get(f"/ui/attempts/{self.aid}/change")
         self.assertEqual(prof_change.status, 200)
@@ -415,7 +427,7 @@ class FlowWithStubsTest(UiTest):
         self.assertIn("REVISING（現在）", page)
         self.assertIn("提出した影響予測", page)
         self.assertIn("仕様の改訂（Part 2）", page)
-        self.assertIn("改訂の提出（L4）：未接続", page)
+        self.assertIn("Part 2 提出（凍結、L3）：未接続", page)
         self.assertIn("F13", page)  # 記録済みのゲート結果（P1）
         self.assertNotIn(SECRET_MARKER, page)
 
@@ -436,7 +448,9 @@ class FlowWithStubsTest(UiTest):
                   {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
         ev = self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
         form_post(self.student, "/ui/switch", {"role": "professor"})
-        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 303)
+        home = self.student.get("/ui/").text
+        fields = {"request_id": hidden_value(home, "request_id"), "revision": hidden_value(home, "revision")}
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", fields).status, 303)
         form_post(self.student, "/ui/switch", {"role": "student"})
         card = self.student.get(f"/ui/attempts/{self.aid}/change").text
         return hidden_value(card, "request_id"), hidden_value(card, "revision")
