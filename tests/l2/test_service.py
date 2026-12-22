@@ -322,10 +322,10 @@ class FakeScoreTest(ServiceTestBase):
         self.assertEqual(service.contract_scores(self.conn, a), {})
 
 
-def mutation_template(tid):
+def mutation_template(tid, version="v2"):
     from n1.mutation import directory_reader, load_template
     materials = REPO / "materials"
-    doc = json.loads((materials / "mutation" / "templates" / ("%s.v2.json" % tid)).read_text(encoding="utf-8"))
+    doc = json.loads((materials / "mutation" / "templates" / ("%s.%s.json" % (tid, version))).read_text(encoding="utf-8"))
     return load_template(doc, directory_reader(materials))
 
 
@@ -456,12 +456,87 @@ class FakeMutationTest(ServiceTestBase):
         self.assertEqual(box["orig"].run_id, box["orig2"].run_id)
         self.assertNotEqual(box["orig"].run_id, box["mut"].run_id)
         self.assertEqual(len(self.run_rows(s)), 2)
-        # L4 の build_quiz_pair にそのまま渡せる（fake は観測が空なので切替か保留になる）
+        # L4 の build_quiz_pair にそのまま渡せる（型の食い違いや台本の不一致にならない）
         try:
             out = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
         except Exception as exc:  # noqa: BLE001
             out = exc
         self.assertNotIsInstance(out, (TypeError, InvalidRequest))
+
+    def test_fake_observations_follow_l0_expected(self):
+        """fake の変異の Run は L0 の期待値どおりの観測を返す（原版は steps、変異版は x_mutant_steps）。"""
+        from n1.runner import compare
+        a, s = self.setup_p2()
+        orig = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                    code_files=submission("c2"), store=self.store, code_role="original")
+        mutant = {"library_submission.py": submission("c2")["library_submission.py"] + b"\n# mutant\n"}
+        mut = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                   code_files=mutant, store=self.store, code_role="mutant")
+        self.assertEqual((orig.runner, mut.runner), ("fake", "fake"))
+        self.assertEqual((orig.result["code_role"], mut.result["code_role"]), ("original", "mutant"))
+        expected_dir = REPO / "materials" / "expected" / "cases" / "mutation"
+        differs = 0
+        for rec, key in ((orig, "steps"), (mut, "x_mutant_steps")):
+            res = rec.to_run_result([c.case_id for c in rec.cases])
+            self.assertEqual(len(res.cases), 18)
+            for cr in res.cases:
+                with self.subTest(role=key, case=cr.case_id):
+                    exp = json.loads((expected_dir / ("%s.expected.json" % cr.case_id)).read_text(encoding="utf-8"))
+                    self.assertEqual(cr.outcome, "completed")
+                    steps = exp.get(key, exp["steps"])
+                    self.assertEqual(len(cr.steps), len(steps))
+                    self.assertEqual(compare({"case_id": cr.case_id, "steps": steps}, cr).verdict, "pass")
+                    if key == "x_mutant_steps" and exp.get(key) is not None and exp[key] != exp["steps"]:
+                        differs += 1
+                        self.assertEqual(compare(exp, cr).verdict, "fail")
+        self.assertGreater(differs, 0)
+
+    def test_code_role_only_for_mutation(self):
+        a, s = self.setup_p2()
+        with self.assertRaises(InvalidRequest):
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p2_contract", runner="fake",
+                                 store=self.store, code_role="original")
+        with self.assertRaises(InvalidRequest):
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                 code_files=submission("c2"), store=self.store, code_role="other")
+        self.assertEqual(self.run_rows(s), [])
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                   code_files=submission("c2"), store=self.store)
+        self.assertIsNone(rec.result["code_role"])
+        # code_role が無ければ原版の観測（steps）を返す
+        self.assertTrue(all(c.outcome == "completed" and c.observation["steps"] for c in rec.cases))
+
+    def test_fake_build_quiz_pair_adopts_student_revision(self):
+        """fake でも L4 の build_quiz_pair が学生版のペアを採用する（original_not_completed で止まらない）。"""
+        from n1.mutation import QuizPair, build_quiz_pair
+        a, s = self.setup_p2()
+        t = mutation_template("MUT-C2-A2-01", "v3")
+        runner = FakeRunner()
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner=runner, store=self.store)
+        pair = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
+        self.assertIsInstance(pair, QuizPair, pair)
+        self.assertEqual((pair.source, pair.fallback_reason), ("student_revision", None))
+        self.assertEqual(pair.image_digest, "fake")
+        orig = service.get_run(self.conn, pair.original_run_id)
+        mut = service.get_run(self.conn, pair.mutant_run_id)
+        self.assertEqual((orig.result["code_role"], mut.result["code_role"]), ("original", "mutant"))
+        self.assertEqual((orig.runner, mut.runner), ("fake", "fake"))
+        self.assertEqual(len(runner.calls), 2)
+        # 2 回目も同じ（決定的）。Run は作り直さない
+        again = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
+        self.assertEqual((again.original_run_id, again.mutant_run_id), (pair.original_run_id, pair.mutant_run_id))
+        self.assertEqual(len(runner.calls), 2)
+
+    def test_fake_reference_pair_is_built(self):
+        """学生版が切り替わったときの参照ペアも fake で作れる（参照実装の原版を変異版と取り違えない）。"""
+        from n1.mutation import QuizPair, build_reference_pair, directory_reader
+        a, s = self.setup_p2("c1")
+        t = mutation_template("MUT-C2-A2-01", "v3")
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="fake", store=self.store)
+        pair = build_reference_pair(t, directory_reader(REPO / "materials"), "ast_unmatched", runner=run,
+                                    limits_id=LID)
+        self.assertIsInstance(pair, QuizPair)
+        self.assertEqual((pair.source, pair.fallback_reason), ("reference", "ast_unmatched"))
 
     def test_mutation_runner_rejects_mismatch(self):
         a, s = self.setup_p2()
