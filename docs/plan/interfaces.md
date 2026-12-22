@@ -388,13 +388,15 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - `from_zip(data: bytes) -> Submission`。ZIP 自体は 8 MiB まで。シンボリックリンク（外部属性で判定）、絶対パス、`..`、暗号化、展開後の合計 16 MiB 超え、エントリ 2,000 個超えを拒否する。圧縮率の高い爆弾は、展開しながら上限で止める。`source={"kind": "zip", "sha256": ZIP の sha256}`。
 - `from_github(url: str, ref: str, *, fetch=None) -> Submission`。
   - URL は `https://github.com/<owner>/<repo>`（末尾の `/`・`.git` は許す）だけ。owner・repo は `[A-Za-z0-9_.-]`。
-  - `ref` はブランチ・タグ・40桁の SHA。`https://api.github.com/repos/<owner>/<repo>/commits/<ref>` で SHA を決め、`https://codeload.github.com/<owner>/<repo>/zip/<SHA>` を取得して `from_zip` に通す。リダイレクトは github.com と codeload.github.com の中だけ。トークンは送らず、受け取らない。
+  - `ref` はブランチ・タグ・40桁の SHA。`https://api.github.com/repos/<owner>/<repo>/commits/<ref>` で SHA を決め、`https://codeload.github.com/<owner>/<repo>/zip/<SHA>` を取得して `from_zip` に通す。リダイレクトは github.com・api.github.com・codeload.github.com の中だけ（名前を変えたリポジトリでは commits API がリダイレクトを返すため、api.github.com を加えた。12/22 L3 の報告で追認）。トークンは送らず、受け取らない。
   - 非公開・存在しない・上限超え・時間切れ（合計 30 秒）は拒否する。
   - hook、submodule、LFS、中のスクリプトは動かさない（ZIP を読むだけなので動かない）。
   - `source={"kind": "github", "repo": "owner/repo", "ref": ref, "commit_sha": SHA, "zip_sha256": …}`。提出のあとに push されても、凍結した版は変わらない。
   - `fetch(url) -> (status, headers, body)` は差し替え口。テストはネットワークを使わない。
 - 拒否は `IntakeError(reason)`。HTTP と画面では 422 にし、理由をそのまま見せる。
 - 凍結に `source=None` を足し、渡されたら凍結版の commit に `submission_source.json`（正規 JSON）として残す。P1・P2 とも同じ。
+- 提出のパスは、プロジェクトの最上位からの相対パスのまま凍結する。提出の `tests/test_x.py` は、凍結版では `tests/tests/test_x.py` に置かれる。証拠には学生のフォルダ構成をそのまま残したいので、これを正とする。
+- 中身が同じで `source` だけが違う再送は、冪等として、すでにある凍結版を返す。新しい `source` は残らない。
 
 **実行（L2）**
 - `read_code_tree` はサブフォルダの `.py` も相対パスのまま渡す。
