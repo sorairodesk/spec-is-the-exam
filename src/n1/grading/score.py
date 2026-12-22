@@ -25,6 +25,7 @@ from fractions import Fraction
 from typing import Any, Iterable, Mapping
 
 from n1.contracts import InvalidRequest, StateConflict
+from n1.grading.rubric import V1, Rubric
 
 
 @dataclass(frozen=True)
@@ -41,18 +42,9 @@ LEVELS_10 = (Fraction(0), Fraction(5), Fraction(10))
 LEVELS_5 = (Fraction(0), Fraction(5, 2), Fraction(5))
 Q4_PART_LEVELS = (Fraction(0), HALF, Fraction(1))
 
-# (slot_id, part, 満点)。rubric-internal.json の slots と同じ順・同じ点。
-SLOTS: tuple[tuple[str, str, int], ...] = (
-    ("P1-CONTRACT", "p1", 10),
-    ("P1-TRACE", "p1", 10),
-    ("P1-JUDGMENT", "p1", 20),
-    ("P2-PREDICT", "p2", 10),
-    ("P2-REVISION", "p2", 15),
-    ("P2-MUTATION", "p2", 10),
-    ("P2-TURN-DECISION", "p2", 10),
-    ("P2-ORAL", "p2", 15),
-)
-PART_POINTS = {"p1": 40, "p2": 60}
+# v1 の枠と部の点。値は rubric.V1（rubric-internal.json と同じ）から出す。v2 は rubric.load がマニフェストから読む。
+SLOTS: tuple[tuple[str, str, int], ...] = tuple((s.slot_id, s.part, int(s.points)) for s in V1.slots)
+PART_POINTS = {part: int(points) for part, points in V1.part_points().items()}
 P1_CONTRACT_DENOMINATOR = 22
 
 # YES/NO の Q4 の二部分の名前（rubric-internal.json の mutation_composition.q4_parts）。
@@ -204,10 +196,10 @@ def quiz_points(q1: Any, q2: Any, q3: Any, q4_a: Any, q4_b: Any) -> Score:
 ORAL_QUESTIONS = {"q1": ("score",), "q2": ("result", "basis")}
 
 
-def oral_question_points(question_id: str, parts: Mapping[str, Any]) -> tuple[Fraction, dict]:
-    """問ごとの点と、正規化した部分点（{名前: {num, den}}）。問1 は score、問2 は result + basis。"""
+def oral_question_points(question_id: str, parts: Mapping[str, Any], rubric: Rubric = V1) -> tuple[Fraction, dict]:
+    """問ごとの点と、正規化した部分点（{名前: {num, den}}）。v1：問1 は score、問2 は result + basis。v2：どちらも score。"""
     try:
-        names = ORAL_QUESTIONS[question_id]
+        names = rubric.oral_parts[question_id]
     except KeyError as exc:
         raise InvalidRequest(f"question_id は q1 か q2: {question_id!r}") from exc
     if not isinstance(parts, Mapping) or set(parts) != set(names):
@@ -218,60 +210,70 @@ def oral_question_points(question_id: str, parts: Mapping[str, Any]) -> tuple[Fr
 
 # ---------------------------------------------------------------- 成績
 
-def check_grading(grading: Mapping | None) -> None:
-    """マニフェストの grading が P1 40・P2 60・表示 half-up であることを確かめる（枠の合計と食い違えば 409）。"""
+def check_grading(grading: Mapping | None, rubric: Rubric = V1) -> None:
+    """マニフェストの grading が rubric の既定の P1・P2 と一致し、表示が half-up であることを確かめる。
+
+    試験ごとの配点（exam_points）の和ではなく、rubric の既定の和と比べる（interfaces §9.9）。
+    """
     if not isinstance(grading, Mapping):
         raise StateConflict("マニフェストに grading がない")
-    for part, points in PART_POINTS.items():
+    for part, points in rubric.part_points().items():
         if grading.get(part) != points:
             raise StateConflict(f"マニフェストの grading.{part} が枠の合計 {points} と一致しない")
     if grading.get("rounding") != "display_half_up_2":
         raise StateConflict("マニフェストの grading.rounding が display_half_up_2 ではない")
 
 
-def slot_values(sub: Mapping[str, Score]) -> dict[str, dict]:
-    """内訳（sub）から枠の値を作る。sub のキーは次のとおり（欠ければ未判定）。
+def slot_values(sub: Mapping[str, Score], rubric: Rubric = V1, points: Mapping[str, int] | None = None) -> dict[str, dict]:
+    """内訳（sub）から枠の値を作る（欠ければ未判定）。
 
-    p1_contract, p1_trace, p1_judgment.reason_alternative, p1_judgment.cost_responsibility,
-    p2_predict, p2_revision.f2p, p2_revision.p2p, p2_revision.spec_revision,
-    p2_mutation.slot1, p2_mutation.slot2, p2_turn_decision, p2_oral.q1, p2_oral.q2
+    sub の値は rubric の既定の満点の尺度。points（項目→点）があれば、各 sub の値と満点に
+    「項目の点 ÷ 項目の既定の点」をかける。枠の "points" は配点後の満点。
     """
-    groups = {
-        "P1-CONTRACT": ("p1_contract",),
-        "P1-TRACE": ("p1_trace",),
-        "P1-JUDGMENT": ("p1_judgment.reason_alternative", "p1_judgment.cost_responsibility"),
-        "P2-PREDICT": ("p2_predict",),
-        "P2-REVISION": ("p2_revision.f2p", "p2_revision.p2p", "p2_revision.spec_revision"),
-        "P2-MUTATION": ("p2_mutation.slot1", "p2_mutation.slot2"),
-        "P2-TURN-DECISION": ("p2_turn_decision",),
-        "P2-ORAL": ("p2_oral.q1", "p2_oral.q2"),
-    }
+    factors = rubric.factors(points)
     out = {}
-    for slot_id, part, points in SLOTS:
-        items = {k: sub.get(k, Pending(f"{k} が未入力")) for k in groups[slot_id]}
-        value = total(items.values())
-        if not isinstance(value, Pending) and not (0 <= value <= points):
-            raise StateConflict(f"{slot_id} が満点 {points} の範囲外")
-        out[slot_id] = {"part": part, "points": points, "value": value, "sub": items}
+    for slot in rubric.slots:
+        items = {s.key: sub.get(s.key, Pending(f"{s.key} が未入力")) for s in slot.subs}
+        raw = total(items.values())
+        if not isinstance(raw, Pending) and not (0 <= raw <= slot.points):
+            raise StateConflict(f"{slot.slot_id} が満点 {slot.points} の範囲外")
+        scaled = {k: (v if isinstance(v, Pending) else v * factors[k]) for k, v in items.items()}
+        out[slot.slot_id] = {
+            "part": slot.part,
+            "points": sum((s.points * factors[s.key] for s in slot.subs), Fraction(0)),
+            "value": total(scaled.values()),
+            "sub": scaled,
+        }
     return out
 
 
-def compute_grade(sub: Mapping[str, Score], grading: Mapping | None) -> dict:
-    """枠・P1・P2・合計。値は Score のまま返す（JSON 化は grade_json）。"""
-    check_grading(grading)
-    slots = slot_values(sub)
+def compute_grade(
+    sub: Mapping[str, Score], grading: Mapping | None, rubric: Rubric = V1, points: Mapping[str, int] | None = None,
+) -> dict:
+    """枠・P1・P2・合計と、それぞれの満点。値は Score のまま返す（JSON 化は grade_json）。"""
+    check_grading(grading, rubric)
+    slots = slot_values(sub, rubric, points)
     p1 = total(s["value"] for s in slots.values() if s["part"] == "p1")
     p2 = total(s["value"] for s in slots.values() if s["part"] == "p2")
-    return {"slots": slots, "p1": p1, "p2": p2, "total": total([p1, p2])}
+    p1_max = sum((s["points"] for s in slots.values() if s["part"] == "p1"), Fraction(0))
+    p2_max = sum((s["points"] for s in slots.values() if s["part"] == "p2"), Fraction(0))
+    return {
+        "slots": slots, "p1": p1, "p2": p2, "total": total([p1, p2]),
+        "p1_max": p1_max, "p2_max": p2_max, "rubric_version": rubric.version,
+    }
+
+
+def _points_json(value: Fraction) -> int | dict:
+    return int(value) if value.denominator == 1 else fraction_json(value)
 
 
 def grade_json(grade: Mapping) -> dict:
-    return {
+    out = {
         "slots": [
             {
                 "slot_id": slot_id,
                 "part": s["part"],
-                "points": s["points"],
+                "points": _points_json(s["points"]),
                 "value": score_json(s["value"]),
                 "sub": {k: score_json(v) for k, v in s["sub"].items()},
             }
@@ -282,6 +284,12 @@ def grade_json(grade: Mapping) -> dict:
         "total": score_json(grade["total"]),
         "rounding": "display_half_up_2",
     }
+    if grade.get("rubric_version", "v1") != "v1":
+        # v2：配点で変わる満点を残す（v1 の出力は変えない）
+        out["rubric_version"] = grade["rubric_version"]
+        out["p1_max"] = _points_json(grade["p1_max"])
+        out["p2_max"] = _points_json(grade["p2_max"])
+    return out
 
 
 def pending_slots(grade: Mapping) -> list[str]:

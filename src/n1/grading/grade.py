@@ -25,15 +25,13 @@ from n1.contracts import AttemptState, Forbidden, InvalidRequest, RevisionConfli
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
-from n1.grading import evidence, oral, quiz
+from n1.grading import evidence, oral, points as points_mod, quiz, rubric as rubric_mod, written as written_mod
 from n1.grading import keys as keys_mod
 from n1.grading import m8 as m8_mod
 from n1.grading import m9 as m9_mod
 from n1.grading import machine as machine_mod
 from n1.grading._store import idempotent_write, request_body_sha
 from n1.grading.score import (
-    LEVELS_10,
-    LEVELS_5,
     P1_CONTRACT_DENOMINATOR,
     Pending,
     Score,
@@ -48,13 +46,14 @@ from n1.grading.score import (
 MachineInputs = Callable[[sqlite3.Connection, str], Mapping[str, Any]]
 
 SCORING_OPERATION = "grading.professor_inputs"
-PROFESSOR_FIELDS = {
-    "p1_judgment.reason_alternative": LEVELS_10,
-    "p1_judgment.cost_responsibility": LEVELS_10,
-    "p2_revision.spec_revision": LEVELS_5,
-    "p2_turn_decision": LEVELS_10,
-}
+# 教授が段階を選ぶ sub。v1 の値（v2 は rubric.professor_fields() がマニフェストの rubric から出す）
+PROFESSOR_FIELDS = rubric_mod.V1.professor_fields()
 P2_FIELDS = ("p2_revision.spec_revision", "p2_turn_decision")
+
+
+def _rubric_of(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolver | None):
+    ev = get_exam_version(conn, exam_version_id)
+    return ev, rubric_mod.load(ev.manifest, resolver)
 
 
 def no_machine_inputs(conn: sqlite3.Connection, attempt_id: str) -> Mapping[str, Any]:
@@ -113,14 +112,16 @@ def record_professor_inputs(
     actor_id: str,
     request_id: str,
     expected_revision: int,
+    resolver: Resolver | None = None,
 ) -> tuple[dict, bool]:
-    """教授の枠（0/5/10・0/2.5/5）を記録する。FINAL の後は 409。P2 の枠は予測の確定が前提。"""
+    """教授の枠（段階は rubric の sub の 0・半分・満点）を記録する。FINAL の後は 409。P2 の枠は予測の確定が前提。"""
     att = attempts.get_attempt(conn, attempt_id)
     if not attempts.is_course_professor(conn, att.course_id, actor_id):
         raise Forbidden("教授の枠を採点できるのはコースの教授だけ")
     if not isinstance(body, Mapping) or not body:
         raise InvalidRequest("本文は採点する項目のオブジェクト")
-    unknown = set(body) - set(PROFESSOR_FIELDS)
+    fields = _rubric_of(conn, att.exam_version_id, resolver)[1].professor_fields()
+    unknown = set(body) - set(fields)
     if unknown:
         raise InvalidRequest(f"未知の項目: {sorted(unknown)}")
     body_sha = request_body_sha({"operation": SCORING_OPERATION, "attempt_id": attempt_id, "body": dict(body)})
@@ -131,7 +132,7 @@ def record_professor_inputs(
         raise StateConflict(f"{att.state.value} では教授の枠を採点しない")
     if any(k in P2_FIELDS for k in body):
         prediction_mod.require_prediction_fixed(conn, attempt_id)
-    values = {k: to_level(v, PROFESSOR_FIELDS[k], name=k) for k, v in body.items()}
+    values = {k: to_level(v, fields[k], name=k) for k, v in body.items()}
 
     def write() -> dict:
         now = attempts.get_attempt(conn, attempt_id)
@@ -183,7 +184,8 @@ def current_grade(
 ) -> dict:
     """今の記録から計算した成績（値は Score）と、その材料の状態。"""
     att = attempts.get_attempt(conn, attempt_id)
-    ev = get_exam_version(conn, att.exam_version_id)
+    ev, rubric = _rubric_of(conn, att.exam_version_id, resolver)
+    points = points_mod.current_points(conn, att.exam_version_id, rubric)  # v1 は None
     if machine_inputs is None:
         raw = machine_mod.runs_machine_inputs(conn, attempt_id, resolver=resolver)
     else:
@@ -195,8 +197,11 @@ def current_grade(
     sub["p2_predict"] = m5["total"] if m5 else Pending("影響予測がない")
 
     prof = professor_inputs(conn, attempt_id)
-    for name in PROFESSOR_FIELDS:
+    for name in rubric.professor_fields():
         sub[name] = prof.get(name, Pending(f"{name} が未採点"))
+    written = written_mod.written_status(conn, attempt_id, ev.manifest, rubric, resolver) if rubric.has_items else {}
+    for w in written.values():
+        sub[w["sub_key"]] = w["score"]
 
     q_status = quiz.quiz_status(conn, attempt_id)
     sub["p2_mutation.slot1"] = q_status[1]["score"]
@@ -206,9 +211,12 @@ def current_grade(
     sub["p2_oral.q1"] = o_status["q1"]["score"]
     sub["p2_oral.q2"] = o_status["q2"]["score"]
 
-    grade = compute_grade(sub, ev.manifest.get("grading"))
+    grade = compute_grade(sub, ev.manifest.get("grading"), rubric, points)
     return {
         "grade": grade,
+        "rubric": rubric,
+        "points": points,
+        "written": written,
         "quiz": q_status,
         "oral": o_status,
         "professor_inputs": prof,
@@ -233,8 +241,12 @@ def _answer_key_version(conn: sqlite3.Connection, attempt_id: str, resolver: Res
 
 def grade_view(state: Mapping) -> dict:
     """教授向けの JSON。"""
+    extra = {}
+    if state["points"] is not None:
+        extra = {"points": state["points"], "points_sha256": points_mod.points_sha(state["points"])}
     return {
         **grade_json(state["grade"]),
+        **extra,
         "quiz": quiz.quiz_status_json(state["quiz"]),
         "oral": {q: {"score": score_json(s["score"]), "record": s["record"], "problems": s["problems"]}
                  for q, s in state["oral"].items()},
@@ -261,6 +273,11 @@ def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, fi
     components["run_ids"] = state["run_ids"]
     # M5 に重ねた RubricAmendment（無ければ空）
     components["key_amendments"] = list(state.get("key_amendments") or [])
+    if state.get("points") is not None:
+        # v2：使った配点とその SHA-256（interfaces §9.9）。v1 の成績の形は変えない
+        components["points_json"] = dict(state["points"])
+        components["points_sha256"] = points_mod.points_sha(state["points"])
+        components["rubric_version"] = state["rubric"].version
     if extra:
         components.update(extra)
     sql = (
@@ -298,9 +315,12 @@ def _missing_for_ready(state: Mapping) -> list[str]:
     for slot, s in state["quiz"].items():
         if isinstance(s["score"], Pending):
             missing.append(s["score"].reason)
-    for name in PROFESSOR_FIELDS:
+    for name in state["rubric"].professor_fields():
         if name not in state["professor_inputs"]:
             missing.append(f"{name} が未採点")
+    for item_id, w in state["written"].items():
+        if w["decision"] is None:
+            missing.append(f"{w['sub_key']} が未判定（教授の判定がない）")
     return missing
 
 

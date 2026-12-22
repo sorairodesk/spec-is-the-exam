@@ -24,7 +24,8 @@ from n1.change.prediction import require_prediction_fixed
 from n1.contracts import AttemptState, Forbidden, InvalidRequest, StateConflict
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
-from n1.grading import evidence
+from n1.core.manifest import get_exam_version
+from n1.grading import evidence, rubric as rubric_mod
 from n1.grading._store import idempotent_write, request_body_sha
 from n1.grading.score import ORAL_QUESTIONS, Pending, Score, fraction_json, oral_question_points, score_json
 
@@ -40,7 +41,7 @@ def _require_professor(conn: sqlite3.Connection, attempt_id: str, actor_id: str)
     return att
 
 
-def _validate_body(body: Mapping[str, Any]) -> dict:
+def _validate_body(body: Mapping[str, Any], rubric=None) -> dict:
     if not isinstance(body, Mapping):
         raise InvalidRequest("本文は JSON オブジェクト")
     allowed = {
@@ -61,7 +62,7 @@ def _validate_body(body: Mapping[str, Any]) -> dict:
     memo = body.get("memo", "")
     if not isinstance(memo, str) or len(memo) > _MEMO_MAX:
         raise InvalidRequest(f"memo は {_MEMO_MAX} 文字までの文字列")
-    score, parts = oral_question_points(body["question_id"], body.get("parts"))
+    score, parts = oral_question_points(body["question_id"], body.get("parts"), rubric or rubric_mod.V1)
     return {**body, "memo": memo, "score": score, "parts": parts}
 
 
@@ -106,7 +107,8 @@ def record_oral(
     if att.state != AttemptState.ORAL_PENDING:
         raise StateConflict(f"口頭を記録できるのは ORAL_PENDING の間だけ（現在 {att.state.value}）")
     require_prediction_fixed(conn, attempt_id)
-    clean = _validate_body(body)
+    ev = get_exam_version(conn, att.exam_version_id)
+    clean = _validate_body(body, rubric_mod.load(ev.manifest, resolver))
 
     def write() -> dict:
         now = attempts.get_attempt(conn, attempt_id)
