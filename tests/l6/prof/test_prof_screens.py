@@ -191,6 +191,88 @@ class ReviewTest(V2Base):
         self.assertIn("Finalized", self.get("p1", "/ui/roster/a1").text)
 
 
+class InputsThroughScreensTest(V2Base):
+    """旧画面に行かなくても、1人分の画面だけで READY にできる（Spec revision・Turn decision・Q4・M9）。"""
+
+    def _score_everything_else(self):
+        post = self.post
+        post("/ui/roster/a1/decision/stack_rationale", {"choice": "right"})
+        post("/ui/roster/a1/decision/design_intent", {"choice": "partly"})
+        post("/ui/roster/a1/presentation", {"field": "craft", "choice": "right"})
+        post("/ui/roster/a1/presentation", {"field": "delivery", "choice": "partly"})
+        for q in ("q1", "q2"):
+            body = L5.oral_body("a1", q, parts={"score": {"num": 5, "den": 2}})
+            post("/ui/roster/a1/oral", {
+                "question_id": q, "clause_id": body["clause_id"], "question_variant_id": body["question_variant_id"],
+                "target_spec_sha": body["target_spec_sha"], "target_code_sha": body["target_code_sha"],
+                "target_student_test_sha": body["target_student_test_sha"], "memo": "ok", "mode": "in_person",
+                "part_score": "5/2"})
+
+    def test_page_shows_inputs_with_v2_levels_and_quick_check_form(self):
+        text = self.get("p1", "/ui/roster/a1").text
+        for needle in ("Your scores", "Spec revision", "Turn decision", "Quick check answers", "Q4 part a", "Q4 part b",
+                       'name="p2_revision.spec_revision"', 'name="p2_turn_decision"', "/ui/roster/a1/inputs"):
+            self.assertIn(needle, text)
+        turn = re.search(r'<select class="input" name="p2_turn_decision"[^>]*>(.*?)</select>', text, re.S).group(1)
+        self.assertEqual(re.findall(r'<option value="([^"]*)"', turn), ["", "0", "5/2", "5"])  # v2 は 0・2.5・5
+
+    def test_old_record_page_uses_v2_fields_and_levels(self):
+        text = self.get("p1", "/ui/attempts/a1").text
+        self.assertNotIn("reason and alternative", text)
+        self.assertNotIn("cost and responsibility", text)
+        turn = re.search(r'<select class="input" name="p2_turn_decision"[^>]*>(.*?)</select>', text, re.S).group(1)
+        self.assertEqual(re.findall(r'<option value="([^"]*)"', turn), ["", "0", "5/2", "5"])
+        self.assertEqual(self.post("/ui/attempts/a1/professor_inputs", {"p2_turn_decision": "5"}).status, 303)
+
+    def test_v2_turn_decision_ten_is_rejected_by_l5(self):
+        r = self.post("/ui/roster/a1/inputs", {"p2_turn_decision": "10"})
+        self.assertEqual(r.status, 422, r.text)
+
+    def test_empty_input_is_rejected(self):
+        self.assertGreaterEqual(self.post("/ui/roster/a1/inputs", {}).status, 400)
+
+    def test_ready_with_screens_only(self):
+        self._score_everything_else()
+        post = self.post
+        self.assertEqual(post("/ui/roster/a1/inputs", {"p2_revision.spec_revision": "5/2", "p2_turn_decision": "5"}).status, 303)
+        for slot in (1, 2):
+            r = post(f"/ui/roster/a1/quizzes/quiz-a1-{slot}/q4", {"q4_a": "1", "q4_b": "1/2"})
+            self.assertEqual(r.status, 303, r.text)
+        page = self.get("p1", "/ui/roster/a1").text
+        self.assertIn("Q4 scored", page)
+        self.assertIn('<option value="5/2" selected>2.5', page)  # 選んだ値が戻る
+        self.assertIn('<option value="1/2" selected>0.5', page)
+        self.assertNotRegex(page, r"<button[^>]*disabled>Mark ready")
+        self.assertEqual(post("/ui/roster/a1/ready", {}).status, 303)
+        self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
+
+    def test_q4_of_another_attempt_is_not_found(self):
+        self.assertEqual(self.post("/ui/roster/a1/quizzes/nope/q4", {"q4_a": "1", "q4_b": "1"}).status, 404)
+
+    def test_m9_section_in_ready_state_with_roster_back_link(self):
+        self._score_everything_else()
+        self.post("/ui/roster/a1/inputs", {"p2_revision.spec_revision": "5/2", "p2_turn_decision": "5"})
+        for slot in (1, 2):
+            self.post(f"/ui/roster/a1/quizzes/quiz-a1-{slot}/q4", {"q4_a": "1", "q4_b": "1/2"})
+        self.post("/ui/roster/a1/ready", {})
+        page = self.get("p1", "/ui/roster/a1").text
+        for needle in ("Reading sample (M9)", "Run the M9 batch below before you finalize.", "Run M9 batch",
+                       'name="back" value="/ui/roster/a1"', "/ui/exam_versions/ev1/m9/batches"):
+            self.assertIn(needle, page)
+
+    def test_m9_back_goes_to_one_person_screen_only_for_safe_paths(self):
+        self._score_everything_else()
+        fields = {"cutoff_jst": "2026-01-01T00:00:00+09:00", "back": "https://evil.example/"}
+        r = self.post("/ui/exam_versions/ev1/m9/batches", fields, revision="0")
+        self.assertEqual(r.status, 303, r.text)
+        location = {k.lower(): v for k, v in r.headers}.get("location")
+        self.assertEqual(location, "/ui/")
+        fields["back"] = "/ui/roster/a1"
+        r = self.post("/ui/exam_versions/ev1/m9/batches", fields, revision="1")
+        if r.status == 303:
+            self.assertEqual({k.lower(): v for k, v in r.headers}.get("location"), "/ui/roster/a1")
+
+
 class PointsTest(V2Base):
     with_attempt = False
 
