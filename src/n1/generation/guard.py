@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from n1.contracts import Attempt, AttemptState, Forbidden, StateConflict
 
 ALLOWED_STATES = (AttemptState.AUTHORING, AttemptState.REVISING)
@@ -25,7 +27,9 @@ def _l4_require_prediction_fixed():
     n1.change がまだない（L4 が未統合）ときは None。モジュールの中の import 失敗は隠さない。
     """
     try:
-        import n1.change as module
+        import n1.change  # noqa: F401
+        # `import n1.change as m` は親パッケージの属性を先に見るので、sys.modules の登録を正とする。
+        module = sys.modules["n1.change"]
     except ModuleNotFoundError as exc:
         if exc.name in ("n1.change", "n1"):
             return None

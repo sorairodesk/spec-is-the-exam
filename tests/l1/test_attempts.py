@@ -26,6 +26,9 @@ EVIDENCE = {
         ("INSERT INTO decisions(decision_id, attempt_id, phase, reason, server_time_utc) VALUES ('d1','a1','P1','理由',?)", (T,)),
         ("INSERT INTO gate_runs(gate_run_id, attempt_id, snapshot_id, ruleset_version, dictionary_version, result_json)"
          " VALUES ('g1','a1','sp1','F','D','{}')", ()),
+        # status は問わない（infra_error でも凍結は進める。interfaces §9.6）
+        ("INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+         " VALUES ('run1','ev1','a1','sp1','p1_contract','P1','infra_error','{}')", ()),
     ],
     AttemptState.CHANGE_OPEN: [
         ("INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by, released_at_utc)"
@@ -110,6 +113,32 @@ class AttemptsTest(TempDirTest):
             self.go(AttemptState.FROZEN, 1, "r1", effects=EVIDENCE[AttemptState.FROZEN][:1])
         self.assertIn("判断ログ", str(ctx.exception))
         self.assertEqual(self.count("snapshots"), 1)  # 入れた P1 も巻き戻る
+
+    def test_frozen_needs_p1_contract_run_of_own_p1_snapshot(self):
+        """AUTHORING → FROZEN には、この Attempt の P1 snapshot の p1_contract の Run が要る（interfaces §9.6）。"""
+        self.go(AttemptState.AUTHORING, 0, "r0")
+        base = EVIDENCE[AttemptState.FROZEN][:3]
+        self.conn.execute(
+            "INSERT INTO attempts(attempt_id, course_id, exam_version_id, student_id, state, revision) VALUES ('a2','c1','ev1','s2','DRAFT',0)"
+        )
+        self.conn.execute(
+            "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, git_ref)"
+            " VALUES ('x1','a2','P1','s','c','t','g')"
+        )
+        run = ("INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+               " VALUES (?, 'ev1', ?, ?, ?, ?, 'ok', '{}')")
+        wrong = {
+            "契約 Run なし": [],
+            "目的が違う": [(run, ("w1", "a1", "sp1", "f2p", "P1"))],
+            "他の Attempt の snapshot": [(run, ("w2", "a1", "x1", "p1_contract", "P1"))],
+            "他の Attempt の Run": [(run, ("w3", "a2", "x1", "p1_contract", "P1"))],
+        }
+        for name, extra in wrong.items():
+            with self.assertRaises(StateConflict, msg=name) as ctx:
+                self.go(AttemptState.FROZEN, 1, f"r-{name}", effects=base + extra)
+            self.assertIn("P1 の契約 Run", str(ctx.exception), name)
+        att = self.go(AttemptState.FROZEN, 1, "r1", effects=base + [(run, ("ok1", "a1", "sp1", "p1_contract", "P1"))])
+        self.assertEqual(att.state, AttemptState.FROZEN)
 
     def test_pending_quiz_score_blocks_ready(self):
         for i, (state, actor) in enumerate(PATH[:6]):

@@ -1,4 +1,4 @@
-"""L3 の HTTP: 形式ゲート（M7）、判断ログ（M1）、生成ガードと再生（M2）、仕様の一時保存、P1 凍結。
+"""L3 の HTTP: 形式ゲート（M7）、判断ログ（M1）、生成ガードと再生（M2）、仕様の一時保存、P1・P2 の凍結。
 
 状態を変える要求は X-Request-Id と If-Match を必須にし、同じ要求 ID の再送には保存済みの応答を返す。
 学生向けの応答には、仕様・判定・生成物だけを入れ、期待値・鍵・カードは入れない。
@@ -23,7 +23,7 @@ from n1.generation import (
 from n1.specgate import GATE_LABEL, parse, run_gate
 from n1.specgate import assets as gate_assets
 from n1.specgate import decisions as m1
-from n1.specgate import service
+from n1.specgate import m3, service
 
 router = Router()
 
@@ -62,9 +62,11 @@ _append_without_transition = service.append_without_transition
 
 
 def _provider(req: Request) -> GenerationProvider:
+    """ctx.generation_provider があればそれを使う。なければ再生データの置き場所を
+    ctx.replay_dir → 環境変数 N1_REPLAY_DIR → 既定の順に決めて作る（データがなければ生成は 503）。"""
     provider = getattr(req.ctx, "generation_provider", None)
     if provider is None:
-        provider = default_provider()
+        provider = default_provider(getattr(req.ctx, "replay_dir", None))
         req.ctx.generation_provider = provider
     return provider
 
@@ -275,25 +277,36 @@ def list_generations(req: Request) -> Response:
         return Response.json({"generations": items})
 
 
-# ---------------------------------------------------------------- P1 凍結（AUTHORING -> FROZEN）
+# ---------------------------------------------------------------- 凍結（P1: AUTHORING -> FROZEN、P2: REVISING -> PREDICTING）
 
 @router.post("/attempts/{attempt_id}/freeze")
 def freeze_p1(req: Request) -> Response:
-    """仕様・コード・テストを P1 として固定し、同じ取引で snapshot と形式ゲートの記録を書いて FROZEN へ進める。
+    """仕様・コード・テストを固定する。Attempt の状態で P1 と P2 を振り分ける。
 
-    判断ログ（P1）は先に /decisions で確定しておく。曖昧語だけでは止めないが、重複 ID（F13 blocking）は凍結しない。
-    コード・テストの SHA は証拠の Git に置いた tree の SHA。
+    - AUTHORING: P1 として固定し、snapshot と形式ゲートの記録・P1 の契約実行を経て FROZEN へ進める。
+      応答の contract に run_id・status・runner・pending を返す。判断ログ（P1）は先に /decisions で確定しておく。
+    - REVISING: P2 として固定し、契約実行（p2_contract・f2p・p2p）と出題の準備を経て PREDICTING へ進める。
+      応答の contracts と quiz（problems は学生向けで鍵を含まない）を返す。準備できなければ 202 で、
+      state は REVISING、quiz.pending が True。同じ本文の再送で準備をやり直す。
+    契約実行は Config.runner_mode（podman・fake）で動かす。重複 ID（F13 blocking）は凍結しない。
     """
     with open_db(req) as conn:
         user, att = _load_attempt_for_owner(req, conn)
         request_id, revision = mutation_headers(req)
         body = _body_object(req)
-        final, replayed = service.freeze_p1(
+        freeze = service.freeze_p2 if AttemptState(att.state) == AttemptState.REVISING else service.freeze_p1
+        final, replayed = freeze(
             conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
             spec_json=body.get("spec"), code_files=body.get("code_files"), test_files=body.get("test_files"),
-            store=req.ctx.evidence,
+            store=req.ctx.evidence, runner=_runner_mode(req),
         )
-        return _json_response(final, replayed=replayed)
+        pending = bool(final.get("quiz", {}).get("pending"))
+        return _json_response(final, replayed=replayed, status=202 if pending else 200)
+
+
+def _runner_mode(req: Request) -> str | None:
+    """契約実行の方式（Config.runner_mode）。設定がなければ None（L2 の configure の既定に従う）。"""
+    return getattr(getattr(req.ctx, "config", None), "runner_mode", None)
 
 
 # ---------------------------------------------------------------- 作業中の仕様の一時保存
@@ -319,3 +332,44 @@ def get_spec(req: Request) -> Response:
         spec = service.latest_spec(conn, att.attempt_id)
         return Response.json({"attempt_id": att.attempt_id, "spec": spec,
                               "spec_sha": canonical.sha256(spec) if spec is not None else None})
+
+
+# ---------------------------------------------------------------- M3 行列と traceability.md（凍結した版から）
+
+def _ledger(req: Request) -> dict | None:
+    return getattr(req.ctx, "ledger", None)
+
+
+@router.get("/attempts/{attempt_id}/matrix")
+def get_matrix(req: Request) -> Response:
+    """凍結した版（?phase=P1|P2、省くと最新）の M3 行列。読める人だけ。学生コードは AST で読むだけ。
+
+    根拠（evidence）の file は同じ commit の中のパスで、/matrix/source で同じ版の本文を開ける。
+    """
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        snap, m = m3.snapshot_matrix(conn, req.ctx.evidence, att.attempt_id, phase=req.query_one("phase"),
+                                     ledger=_ledger(req))
+        return Response.json({"attempt_id": att.attempt_id, "snapshot": snap.to_dict(), **m.to_dict()})
+
+
+@router.get("/attempts/{attempt_id}/matrix/source")
+def get_matrix_source(req: Request) -> Response:
+    """根拠の表示用：同じ凍結版の spec.json・code/…・tests/… の本文。"""
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        path = req.query_one("path")
+        snap, text = m3.snapshot_source(conn, req.ctx.evidence, att.attempt_id, path or "",
+                                        phase=req.query_one("phase"))
+        return Response.json({"attempt_id": att.attempt_id, "snapshot": snap.to_dict(), "path": path, "text": text})
+
+
+@router.get("/attempts/{attempt_id}/traceability.md")
+def get_traceability(req: Request) -> Response:
+    """traceability.md を凍結した版と判断ログから再生成して返す（保存しない。同じ入力で同じバイト列）。"""
+    with open_db(req) as conn:
+        _, att = _load_attempt_for_read(req, conn)
+        snap, text = m3.traceability(conn, req.ctx.evidence, att.attempt_id, phase=req.query_one("phase"),
+                                     ledger=_ledger(req))
+    return Response(200, text.encode("utf-8"), "text/markdown; charset=utf-8",
+                    [("X-Snapshot-Commit", snap.git_commit)])
