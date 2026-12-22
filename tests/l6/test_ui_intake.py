@@ -1,4 +1,4 @@
-"""L6：P1・P2 の提出画面から、フォルダ・ZIP のアップロードと GitHub で提出する（interfaces §9.8）。
+"""L6：P1・P2 の提出画面から、フォルダ・ZIP uploadと GitHub で提出する（interfaces §9.8）。
 
 UI の受け渡しと画面の細部は、仕様の形の偽の intake と、本文の形を固定した偽の multipart の読み取りで
 確かめる。RealMultipartTest は L1 の実物の Request.multipart を、RealIntakeTest は自動検出した L1・L3 の
@@ -171,7 +171,7 @@ class P1IntakeTest(UiTest):
         self.assertIn('name="github_url"', page)
         self.assertIn('name="github_ref"', page)
         self.assertIn('name="code"', page)
-        self.assertIn("同時に使える提出方法は 1 つだけ", page)
+        self.assertIn("Only one submission method can be used at a time", page)
 
     def test_form_without_intake_stays_urlencoded_and_shows_not_connected(self):
         svc.install(self.app.ctx, svc.Services(spec=svc.SpecGateSlot(freeze=self.freeze)))
@@ -179,8 +179,8 @@ class P1IntakeTest(UiTest):
         self.assertNotIn("multipart/form-data", page)
         self.assertNotIn('name="folder"', page)
         self.assertNotIn('name="github_url"', page)
-        self.assertIn("アップロードの取り込み（L1・L3）：未接続", page)
-        self.assertIn("GitHub からの取り込み（L3）：未接続", page)
+        self.assertIn("Upload intake (L1, L3): Not connected", page)
+        self.assertIn("Fetching from GitHub (L3): Not connected", page)
         self.assertIn('name="code"', page)
 
     def test_folder_upload_is_passed_to_from_entries_and_freeze(self):
@@ -199,11 +199,11 @@ class P1IntakeTest(UiTest):
             "source": {"kind": "folder"},
         }])
         self.assertEqual(self.state(), "FROZEN")
-        self.assertIn("取り込みの結果（Part 1）", r.text)
+        self.assertIn("Import result (Part 1)", r.text)
         for path in ("pkg/helpers.py", "tests/test_loan.py", "README.md", ".git/config"):
             self.assertIn(path, r.text)
-        self.assertIn("フォルダのアップロード", r.text)
-        self.assertIn("取り込まなかったもの（2 件）", r.text)
+        self.assertIn("Folder upload", r.text)
+        self.assertIn("Not imported (2 files)", r.text)
         self.assertNotIn("X = 1", r.text)  # 本文は出さない
 
     def test_zip_upload_is_passed_to_from_zip(self):
@@ -212,7 +212,7 @@ class P1IntakeTest(UiTest):
         self.assertEqual(self.intake.calls, [("zip", b"PK-zip-bytes")])
         self.assertEqual(self.freeze.calls[0]["source"], {"kind": "zip", "sha256": "a" * 64})
         self.assertIn("a" * 64, r.text)
-        self.assertIn("ZIP のアップロード", r.text)
+        self.assertIn("ZIP upload", r.text)
 
     def test_github_is_passed_to_from_github_and_sha_is_shown(self):
         r = self.post(github_url=" https://github.com/owner/repo ", github_ref="main")
@@ -250,16 +250,16 @@ class P1IntakeTest(UiTest):
         folder = ("folder", "proj/library_submission.py", CODE.encode())
         zipf = ("zip", "proj.zip", b"PK")
         cases = {
-            "貼り付け・フォルダ": dict(files=[folder], code=CODE, test_body_1=TEST),
-            "フォルダ・ZIP": dict(files=[folder, zipf]),
-            "ZIP・GitHub": dict(files=[zipf], github_url="https://github.com/owner/repo", github_ref="main"),
-            "貼り付け・GitHub": dict(files=[], code=CODE, test_body_1=TEST, github_url="https://github.com/o/r"),
+            "Paste / Folder": dict(files=[folder], code=CODE, test_body_1=TEST),
+            "Folder / ZIP": dict(files=[folder, zipf]),
+            "ZIP / GitHub": dict(files=[zipf], github_url="https://github.com/owner/repo", github_ref="main"),
+            "Paste / GitHub": dict(files=[], code=CODE, test_body_1=TEST, github_url="https://github.com/o/r"),
         }
         for label, case in cases.items():
             with self.subTest(label):
                 r = self.post(**case)
                 self.assertEqual(r.status, 422, r.text[:300])
-                self.assertIn("同時に使える提出方法は 1 つだけ", r.text)
+                self.assertIn("Only one submission method can be used at a time", r.text)
                 self.assertIn(label, r.text)
         self.assertEqual(self.intake.calls, [])
         self.assertEqual(self.freeze.calls, [])
@@ -282,8 +282,8 @@ class P1IntakeTest(UiTest):
         self.assertEqual(self.state(), "AUTHORING")
 
     def test_github_needs_url_and_ref(self):
-        for over, message in ((dict(github_url="https://github.com/owner/repo"), "ブランチ・タグ・コミットがない"),
-                              (dict(github_ref="main"), "リポジトリの URL がない")):
+        for over, message in ((dict(github_url="https://github.com/owner/repo"), "branch, tag or commit is missing"),
+                              (dict(github_ref="main"), "repository URL is missing")):
             with self.subTest(message):
                 r = self.post(**over)
                 self.assertEqual(r.status, 422, r.text[:300])
@@ -293,17 +293,17 @@ class P1IntakeTest(UiTest):
     def test_unknown_file_field_and_two_zips_are_422(self):
         r = self.post([("other", "x.py", b"x")])
         self.assertEqual(r.status, 422)
-        self.assertIn("想定していないファイルの欄", r.text)
+        self.assertIn("Unexpected file field", r.text)
         r = self.post([("zip", "a.zip", b"PK"), ("zip", "b.zip", b"PK")])
         self.assertEqual(r.status, 422)
-        self.assertIn("ZIP は 1 つだけ", r.text)
+        self.assertIn("Choose only one ZIP", r.text)
         self.assertEqual(self.freeze.calls, [])
 
     def test_multipart_without_l1_reader_is_503(self):
         self.install(upload=False)
         r = self.post([("folder", "proj/library_submission.py", CODE.encode())])
         self.assertEqual(r.status, 503, r.text[:300])
-        self.assertIn("未接続", r.text)
+        self.assertIn("Not connected", r.text)
         self.assertEqual(self.freeze.calls, [])
 
     def test_upload_without_from_entries_is_503(self):
@@ -368,7 +368,7 @@ class P2IntakeTest(UiTest):
         form = page[start:page.index("</form>", start)]
         self.assertIn('enctype="multipart/form-data"', form)
         for name in ('name="code"', 'name="test_body_1"', 'name="folder"', 'name="zip"', 'name="github_url"',
-                     'name="github_ref"', "改訂を提出して Part 2 を凍結する"):
+                     'name="github_ref"', "Submit the revision and freeze Part 2"):
             self.assertIn(name, form)
 
     def test_p2_paste_is_passed_to_freeze_p2(self):
@@ -382,7 +382,7 @@ class P2IntakeTest(UiTest):
                            [("folder", "rev/library_submission.py", CODE.encode()), ("zip", "", b"")])
         self.assertEqual(r.status, 200, r.text)
         self.assertEqual(self.freeze_p2.calls[0]["source"], {"kind": "folder"})
-        self.assertIn("取り込みの結果（Part 2）", r.text)
+        self.assertIn("Import result (Part 2)", r.text)
         self.assertIn("pkg/helpers.py", r.text)
         self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["state"], "PREDICTING")
 
@@ -401,7 +401,7 @@ class P2IntakeTest(UiTest):
         r = multipart_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
                            self.fields(github_url="https://github.com/owner/repo", github_ref="main"))
         self.assertEqual(r.status, 200, r.text)
-        self.assertIn("出題準備保留", r.text)
+        self.assertIn("Quiz preparation on hold", r.text)
         self.assertIn("c" * 40, r.text)
 
 
@@ -565,7 +565,7 @@ class RealIntakeTest(UiTest):
         r, freeze_p1 = self.send(files)
         self.assertEqual(r.status, 200, r.text[:500])
         self.assert_forwarded(freeze_p1, {"kind": "folder"})
-        for text in ("pkg/helpers.py", "tests/test_loan.py", "README.md", "フォルダのアップロード"):
+        for text in ("pkg/helpers.py", "tests/test_loan.py", "README.md", "Folder upload"):
             self.assertIn(text, r.text)
 
     def test_zip_with_subfolders(self):

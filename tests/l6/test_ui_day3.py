@@ -1,5 +1,5 @@
 """L6 の Day 3 分：REVISING の先（P2 の凍結、変異の問題、口頭、Q4、教授の枠、READY・FINAL）と、
-公開の冪等・If-Match、偽の実行（fake Run）の明示。
+公開の冪等・If-Match、Fake run（fake Run）の明示。
 
 - スタブの流れ（StubDay3FlowTest）：合成デモの Attempt を L3・L4 のスタブで進め、画面の配線と、
   学生に鍵・YES/NO の区別・case_id・AC を出さないことを確かめる。
@@ -177,7 +177,7 @@ class StubDay3FlowTest(UiTest):
 
     def test_freeze_p2_quiz_and_answers(self):
         page = self.page()
-        self.assertIn("改訂を提出して Part 2 を凍結する", page)
+        self.assertIn("Submit the revision and freeze Part 2", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
                       {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
         self.assertEqual(r.status, 303, r.text)
@@ -185,8 +185,8 @@ class StubDay3FlowTest(UiTest):
 
         # PREDICTING：2 問を表示する。鍵・YES/NO の区別・case_id・AC・purpose は出さない
         page = self.page()
-        self.assertIn("PREDICTING（現在）", page)
-        for text in ("問題 1", "問題 2", "library_submission.py", "days = 21", "days = 22", "borrow", "変異で結果が変わるか",
+        self.assertIn("PREDICTING (current)", page)
+        for text in ("Problem 1", "Problem 2", "library_submission.py", "days = 21", "days = 22", "borrow", "変異で結果が変わるか",
                      "最後の一覧の件数", "期限の検査", "捕まらない", "理由を説明する", 'name="p1_q2_1"', 'name="p2_q3"'):
             self.assertIn(text, page)
         self.assertNotIn(SECRET_MARKER, page)
@@ -196,7 +196,7 @@ class StubDay3FlowTest(UiTest):
         prof = Client(self.app)
         prof.cookies = dict(self.student.cookies)
         prof.get("/demo/switch?role=professor")
-        self.assertIn("学生が変異の問題に答えています", self.page(prof))
+        self.assertIn("The student is answering the mutation quiz", self.page(prof))
         r = form_post(prof, f"/ui/attempts/{self.aid}/quiz", self.answer_fields(page))
         self.assertEqual(r.status, 403)  # 解答は本人だけ
 
@@ -215,11 +215,11 @@ class StubDay3FlowTest(UiTest):
 
         # ORAL_PENDING：学生には提出済みと成績の待ちだけ（点・正誤・答えの中身は出さない）
         page = self.page()
-        self.assertIn("ORAL_PENDING（現在）", page)
-        self.assertIn("提出済み", page)
-        self.assertIn("成績は教授が確定（FINAL）したあとに、合計だけを表示します", page)
+        self.assertIn("ORAL_PENDING (current)", page)
+        self.assertIn("submitted", page)
+        self.assertIn("After the professor finalizes (FINAL), only the total is shown", page)
         self.assertNotIn("問題 1 の理由", page)
-        self.assertNotIn("口頭試問", page)
+        self.assertNotIn("Oral exam", page)
         self.assertNotIn(SECRET_MARKER, page)
 
         # PREDICTING を過ぎた後の解答は 409（解答のフォームはもう出さない）
@@ -241,15 +241,15 @@ class StubDay3FlowTest(UiTest):
     def test_not_connected_freeze_p2_quiz_and_grading_are_503(self):
         self.install(quiz=False, freeze_p2=False)
         page = self.page()
-        self.assertIn("Part 2 提出（凍結、L3）：未接続", page)
+        self.assertIn("Part 2 submission (freeze, L3): Not connected", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
                       {"request_id": hidden_value(page, "request_id"), "revision": "4"})
         self.assertEqual(r.status, 503)
-        self.assertIn("未接続", r.text)
+        self.assertIn("Not connected", r.text)
 
         self.flow.freeze_p2(self.conn, self.aid, actor_id=self.student_id, request_id="fz2", expected_revision=4)
         page = self.page()
-        self.assertIn("変異の問題の表示（L4）：未接続", page)
+        self.assertIn("Showing the mutation quiz (L4 student_quiz): Not connected", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/quiz", {"request_id": "ui-q", "revision": "5"})
         self.assertEqual(r.status, 503)
 
@@ -258,20 +258,20 @@ class StubDay3FlowTest(UiTest):
         prof.cookies = dict(self.student.cookies)
         prof.get("/demo/switch?role=professor")
         page = self.page(prof)
-        self.assertIn("成績の表示（L5）：未接続", page)
-        self.assertIn("教授の枠の記録（L5）：未接続", page)
+        self.assertIn("Showing the grade (L5): Not connected", page)
+        self.assertIn("Recording the professor slots (L5): Not connected", page)
         for action in ("oral", "professor_inputs", "ready", "finalize", "refresh_ready"):
             r = form_post(prof, f"/ui/attempts/{self.aid}/{action}", {"request_id": "ui-" + action, "revision": "5"})
             self.assertEqual(r.status, 503, action)
         # M9：一覧は「未接続」、バッチの POST は教授なら 503、学生なら 403
         home = prof.get("/ui/").text
-        self.assertIn("M9 の表示（L5）：未接続", home)
+        self.assertIn("M9 view (L5): Not connected", home)
         batch = {"request_id": "ui-m9", "revision": "0", "cutoff_jst": "2026-12-22T00:00:00+09:00"}
         self.assertEqual(form_post(prof, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 503)
         self.assertEqual(form_post(self.student, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 403)
 
     def test_freeze_p2_pending_shows_notice(self):
-        """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「出題準備保留」を出す。"""
+        """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「Quiz preparation on hold」を出す。"""
         calls = []
 
         def pending_freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision):
@@ -287,15 +287,15 @@ class StubDay3FlowTest(UiTest):
 
         svc.install(self.app.ctx, svc.Services(spec=svc.SpecGateSlot(freeze_p2=pending_freeze_p2)))
         page = self.page()
-        self.assertNotIn("出題準備保留", page)
+        self.assertNotIn("Quiz preparation on hold", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
                       {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
         self.assertEqual(r.status, 200, r.text)
         self.assertEqual(calls, [4])
-        self.assertIn("出題準備保留", r.text)
-        self.assertIn("REVISING（現在）", r.text)
+        self.assertIn("Quiz preparation on hold", r.text)
+        self.assertIn("REVISING (current)", r.text)
         # 読み直しても出す（P2 は凍結済みで REVISING のまま）
-        self.assertIn("出題準備保留", self.page())
+        self.assertIn("Quiz preparation on hold", self.page())
 
     def test_detect_wires_l3_freeze_p2(self):
         """自動検出は UI 向けの n1.specgate.freeze_p2（-> Attempt）をつなぐ。HTTP 向けの service.freeze_p2 ではない。"""
@@ -311,7 +311,7 @@ class StubDay3FlowTest(UiTest):
         other_aid = self.student_attempt(other)
         fresh = other.get(f"/ui/attempts/{other_aid}")
         self.assertEqual(fresh.status, 200, fresh.text)
-        self.assertNotIn("偽の実行", fresh.text)
+        self.assertNotIn("Fake run", fresh.text)
         self.conn.execute(
             "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json) VALUES (?,?,?,?,?,?,?)",
             ("run-fake", self.ev, self.aid, "p1_contract", "P1", "ok",
@@ -322,9 +322,9 @@ class StubDay3FlowTest(UiTest):
             ("run-real", self.ev, self.aid, "p2_contract", "P2", "ok", json.dumps({"runner": "worker"})),
         )
         page = self.page()
-        self.assertIn("偽の実行（fake）", page)
-        self.assertIn("隔離 worker で学生のコードを動かしていません", page)
-        self.assertIn("P1 契約", page)
+        self.assertIn("Fake run (fake)", page)
+        self.assertIn("does not execute the student", page)
+        self.assertIn("P1 contract", page)
         self.assertIn("worker", page)
         self.assertNotIn(SECRET_MARKER, page)  # 結果の中身（ケース・期待値）は出さない
 
@@ -382,13 +382,13 @@ class RealL4L5UiTest(L5.TempDirTest):
         stale = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", {"request_id": "ui-new", "revision": "0"})
         self.assertEqual(stale.status, 409, stale.text)
         home = self.page("p1", "/ui/")
-        self.assertIn("公開済み", home)
-        self.assertNotIn("をクラスに公開する", home)  # 公開済みの行にはボタンを出さない
+        self.assertIn("Released", home)
+        self.assertNotIn(" to the class", home)  # Releasedの行にはボタンを出さない
 
     def test_release_with_no_frozen_attempt(self):
         # setUp はこの試験だけ Attempt を作らない（凍結済み 0 件）
         home = self.page("p1", "/ui/")
-        self.assertIn("凍結済みの Attempt はまだありませんが、公開はできます", home)
+        self.assertIn("No attempt is frozen yet, but you can still release", home)
         fields = {"request_id": hidden_value(home, "request_id"), "revision": hidden_value(home, "revision")}
         r = form_post(self.client("p1"), "/ui/exam_versions/ev1/release", fields)
         self.assertEqual(r.status, 303, r.text)
@@ -410,17 +410,17 @@ class RealL4L5UiTest(L5.TempDirTest):
         L5.setup_oral_pending(self.conn, "a1", "s1")
         p1 = self.client("p1")
         page = self.page("p1")
-        for text in ("ORAL_PENDING（現在）", "口頭試問", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz の答えと Q4 の採点",
-                     "説明", "成績（教授）", "未判定", "教授の枠", "採点を終えて READY にする"):
+        for text in ("ORAL_PENDING (current)", "Oral exam", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz answers and Q4 scoring",
+                     "説明", "Grade (professor)", "pending", "Professor slots", "Finish grading and move to READY"):
             self.assertIn(text, page)
         # 学生の画面には口頭・Quiz の記録・鍵・内訳を出さない
         student_page = self.page("s1")
-        for word in ("口頭試問", "C2-Q1", "Q4 を採点", "成績（教授）", "answer_key", "教授の枠"):
+        for word in ("Oral exam", "C2-Q1", "Score Q4", "Grade (professor)", "answer_key", "Professor slots"):
             self.assertNotIn(word, student_page)
-        self.assertIn("成績は教授が確定（FINAL）したあとに、合計だけを表示します", student_page)
+        self.assertIn("After the professor finalizes (FINAL), only the total is shown", student_page)
         self.assertEqual(self.client("s2").get("/ui/attempts/a1").status, 403)
 
-        # 口頭：三点照合の不一致は L5 が 409、学生は 403、同じ要求の再送は記録を増やさない
+        # 口頭：三点照合の不一致は L5 が 409、学生は 403、This is a resend of the same requestは記録を増やさない
         bad = form_post(p1, "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-o0", target_code_sha="0" * 64))
         self.assertEqual(bad.status, 409, bad.text)
         self.assertEqual(form_post(self.client("s1"), "/ui/attempts/a1/oral", self.oral_fields("q1", "ui-os")).status, 403)
@@ -448,13 +448,13 @@ class RealL4L5UiTest(L5.TempDirTest):
 
         page = self.page("p1")
         self.assertIn("81.59", page)  # L5 の計算結果（L5 のテストと同じ入力）を表示する
-        self.assertIn("採点済み", page)
+        self.assertIn("Scored:", page)
 
         self.assertEqual(form_post(p1, "/ui/attempts/a1/ready", {"request_id": "ui-r1", "revision": "6"}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
         page = self.page("p1")
-        for text in ("成績を確定（FINAL）する", "成績を取り直す（refresh_ready）", "M9 バッチを走らせる",
-                     "この答案はまだどの M9 バッチにも入っていません"):
+        for text in ("Finalize the grade (FINAL)", "Refresh the grade (refresh_ready)", "Run M9 batch",
+                     "This answer is not in any M9 batch yet"):
             self.assertIn(text, page)
         # M9 の分類がなければ L5 が 409
         self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f1", "revision": "7"}).status, 409)
@@ -488,7 +488,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", future).status, 409)
 
         page = self.page("p1")
-        for text in ("② 抽選の母集団", "要確認なし", "初回の抽選", "2 回目以降のバッチの締切は 00:00 JST"):
+        for text in ("2. Draw population", "要確認なし", "Initial draw", "The cutoff of the second and later batches is 00:00 JST"):
             self.assertIn(text, page)
         self.assertIn(batch["cutoff_jst"], page)
         # バッチが 1 件あるので、次のバッチの締切の既定値は直前の 00:00 JST
@@ -496,11 +496,11 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(hidden_cutoff(page), today_midnight)
         home = self.page("p1", "/ui/")
         self.assertEqual(hidden_cutoff(home), today_midnight)
-        self.assertIn("M9（精読の抜き取り）", home)
+        self.assertIn("M9 (reading sample)", home)
         self.assertIn(batch["cutoff_jst"], home)
         # 学生には M9 も取り直しも出さない
         student_page = self.page("s1")
-        for word in ("M9", "抽選", "refresh_ready", "成績を取り直す"):
+        for word in ("M9", "Draw", "refresh_ready", "Refresh the grade"):
             self.assertNotIn(word, student_page)
         self.assertNotIn("M9", self.page("s1", "/ui/"))
 
@@ -509,20 +509,20 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(L5.state_of(self.conn, "a1"), ("FINAL", 8))
 
         page = self.page("p1")
-        self.assertIn("確定済み", page)
-        self.assertNotIn("教授の枠を記録する", page)  # FINAL の後は教授の枠を出さない
+        self.assertIn("Finalized", page)
+        self.assertNotIn("Record the professor slots", page)  # FINAL の後は教授の枠を出さない
 
         # 学生：FINAL の後は合計だけ
         student_page = self.page("s1")
         self.assertIn("81.59", student_page)
-        for word in ("口頭試問", "C2-Q1", "P1 判断", "成績（教授）", "未判定の枠", "1795", "M9"):
+        for word in ("Oral exam", "C2-Q1", "P1 judgment", "Grade (professor)", "Pending slots", "1795", "M9"):
             self.assertNotIn(word, student_page)
         # FINAL の後も、教授には M9 の区分を出す（取り直しのボタンは出さない）
         page = self.page("p1")
-        self.assertIn("② 抽選の母集団", page)
-        self.assertNotIn("成績を取り直す", page)
+        self.assertIn("2. Draw population", page)
+        self.assertNotIn("Refresh the grade", page)
 
-    # ---------------------------------------------------------------- P1-TRACE・P1 契約の準備保留
+    # ---------------------------------------------------------------- P1-TRACE・P1 contract on hold
 
     def install_p1_trace(self, func):
         detected = svc.Services.detect()
@@ -542,8 +542,8 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.install_p1_trace(trace)
         page = self.page("p1")
         self.assertIn("P1-TRACE", page)
-        self.assertIn("確認 7 / 必須 9", page)
-        self.assertIn("P1-TRACE：確認できなかった必須の組", page)
+        self.assertIn("confirmed 7 / required 9", page)
+        self.assertIn("P1-TRACE: required pairs that were not confirmed", page)
         self.assertIn("A7", page)
         self.assertIn("no_test", page)
         self.assertEqual(calls, ["a1"])
@@ -555,19 +555,19 @@ class RealL4L5UiTest(L5.TempDirTest):
 
         self.install_p1_trace(lambda conn, attempt_id: {"confirmed": 0, "required": 9, "pending": True,
                                                         "snapshot_id": None, "items": []})
-        self.assertIn("保留（P1 が未凍結。必須 9）", self.page("p1"))
+        self.assertIn("pending (P1 not frozen; required 9)", self.page("p1"))
 
         def unreadable(conn, attempt_id):
             raise NotFound("凍結した仕様を読めない")
 
         self.install_p1_trace(unreadable)
         page = self.page("p1")
-        self.assertIn("P1-TRACE を読めない：凍結した仕様を読めない（not_found）", page)
-        self.assertIn("成績（教授）", page)  # 成績の表は落とさない
+        self.assertIn("P1-TRACE could not be read: 凍結した仕様を読めない (not_found)", page)
+        self.assertIn("Grade (professor)", page)  # 成績の表は落とさない
 
     def test_p1_contract_infra_error_shows_preparation_pending(self):
         page = self.page("p1")
-        self.assertNotIn("P1 契約の準備保留", page)
+        self.assertNotIn("P1 contract on hold", page)
         # runs は追記のみなので、障害の Run は時刻を明示して入れる（後で足す ok の Run より前）
         self.conn.execute(
             "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json,"
@@ -576,18 +576,18 @@ class RealL4L5UiTest(L5.TempDirTest):
              json.dumps({"runner": "podman", "infra_reason": "worker_timeout", "scoring": None}), "2026-01-01T00:00:00.000Z"),
         )
         page = self.page("p1")
-        self.assertIn("P1 契約の準備保留", page)
-        self.assertIn("P1 契約の Run が infra_error で終わったため", page)
+        self.assertIn("P1 contract on hold", page)
+        self.assertIn("The P1 contract run ended with infra_error", page)
         self.assertIn("worker_timeout", page)  # 障害の理由は教授にだけ
         student_page = self.page("s1")
-        self.assertIn("P1 契約の準備保留", student_page)
-        self.assertIn("その点は準備保留です", student_page)
+        self.assertIn("P1 contract on hold", student_page)
+        self.assertIn("those points are on hold", student_page)
         self.assertNotIn("worker_timeout", student_page)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("FROZEN", 2))  # 凍結は済んだまま
 
         # 後で動かし直して ok になれば、準備保留は消える
         L5.add_run(self.conn, "run-p1-ok", "snap-a1-p1", "p1_contract", {})
-        self.assertNotIn("P1 契約の準備保留", self.page("p1"))
+        self.assertNotIn("P1 contract on hold", self.page("p1"))
 
 
 class M9ViewTest(UiTest):
