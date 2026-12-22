@@ -2,13 +2,21 @@
 
 manifest_sha256 は本体（entries/rules/m9/grading/runner と manifest_schema）の正規 JSON の SHA。
 承認メタデータ（approved_by・approved_at_utc）は外枠で、ハッシュに入れない。
+
+承認（approve）は resolver を必須にし、必須資産・空でない entries・各資産の実体と SHA-256
+（エントリの x_hash_basis＝canonical_json か file_bytes。interfaces §9.2）を確かめる。
+path:materials/... の参照は承認時に git:<commit>:materials/... へ固定し、固定後の本体の SHA で保存する。
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import sqlite3
+import subprocess
+from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from n1.contracts import (
@@ -34,6 +42,104 @@ _GRADING_KEYS = ("p1", "p2", "rounding")
 _RUNNER_KEYS = ("image_digest", "limits_id", "scorer_commit")
 
 Resolver = Callable[[str], Optional[bytes]]
+
+# 資産のハッシュ方式（interfaces.md §9.2）。各エントリの x_hash_basis に書く。
+HASH_BASES = ("canonical_json", "file_bytes")
+
+# immutable_ref の形（interfaces.md §5・§9.2）。path: は承認時に git:<commit>: へ固定する。
+_PATH_REF = re.compile(r"^path:(materials/[^\0]+)$")
+_GIT_REF = re.compile(r"^git:([0-9a-f]{40}):(materials/[^\0]+)$")
+
+# 承認に必須の資産（設計 §3.1 の凍結表）。item_id は L0 の MANIFEST-ASSETS.json（PR #4）に合わせる。
+REQUIRED_ITEMS = (
+    "library_contract.py",
+    "cards/C1.json",
+    "cards/C2.json",
+    "cards/C6.json",
+    "rules/ruleset.json",
+    "rules/ambiguity-dict.json",
+    "rules/m8-rules.json",
+    "grading/rubric.json",
+    "oral/oral-bank.json",
+    "ledger/teacher-ledger.json",
+)
+# 少なくとも 1 件は要る資産の群（ケース台本、期待値、変異テンプレート、参照実装）。
+REQUIRED_PREFIXES = ("cases/", "expected/", "mutation/templates/", "reference/")
+# 学生に出さない資産の群。ここが public なら承認しない（設計 §3.1、interfaces §5）。
+STAFF_ONLY_PREFIXES = ("expected/", "cards/", "reference/", "mutation/", "ledger/", "oral/")
+
+
+def _ref_path(ref: Any) -> tuple[str | None, str] | None:
+    """immutable_ref を (commit か None, materials/... のパス) に分ける。形が違えば None。"""
+    if not isinstance(ref, str):
+        return None
+    m = _GIT_REF.match(ref)
+    if m:
+        commit, path = m.group(1), m.group(2)
+    else:
+        m = _PATH_REF.match(ref)
+        if not m:
+            return None
+        commit, path = None, m.group(1)
+    parts = path.split("/")
+    if any(p in ("", ".", "..") for p in parts) or path.startswith("-"):
+        return None
+    return commit, path
+
+
+def asset_sha256(data: bytes, basis: str) -> str:
+    """資産の実バイトから、x_hash_basis に従って SHA-256 を計算する。読めなければ ValueError。"""
+    if basis == "file_bytes":
+        return hashlib.sha256(data).hexdigest()
+    if basis == "canonical_json":
+        def no_float(text: str):
+            raise ValueError(f"資産に浮動小数点数がある: {text}")
+
+        try:
+            obj = json.loads(data.decode("utf-8"), parse_float=no_float, parse_constant=no_float)
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"UTF-8 ではない: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"JSON として読めない: {exc}") from exc
+        return canonical.sha256(obj)
+    raise ValueError(f"未知のハッシュ方式: {basis!r}")
+
+
+class GitResolver:
+    """リポジトリの 1 つの commit から資産を読む resolver（承認用）。
+
+    `path:materials/X` はコンストラクタの commit で読み、`pin` で `git:<commit>:materials/X` に固定する。
+    `git:<commit>:materials/X` はその commit で読む。作業ツリーは読まない。
+    """
+
+    def __init__(self, repo_dir: str | Path, commit: str):
+        self.repo = Path(repo_dir)
+        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("commit は 40 桁の小文字 16 進で渡す")
+        if self._git("cat-file", "-e", f"{commit}^{{commit}}") is None:
+            raise ValueError(f"commit が見つからない: {commit}")
+        self.commit = commit
+
+    def _git(self, *args: str) -> bytes | None:
+        env = os.environ.copy()
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            env.pop(key, None)
+        proc = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, env=env, check=False)
+        return proc.stdout if proc.returncode == 0 else None
+
+    def __call__(self, ref: str) -> bytes | None:
+        parsed = _ref_path(ref)
+        if parsed is None:
+            return None
+        commit, path = parsed
+        return self._git("cat-file", "blob", f"{commit or self.commit}:{path}")
+
+    def pin(self, ref: str) -> str:
+        parsed = _ref_path(ref)
+        if parsed is None:
+            raise ValueError(f"immutable_ref の形が不正: {ref!r}")
+        commit, path = parsed
+        return ref if commit is not None else f"git:{self.commit}:{path}"
 
 
 def build(entries: list[Mapping], rules: Mapping, m9: Mapping, grading: Mapping, runner: Mapping) -> dict:
@@ -71,8 +177,17 @@ def public_view(manifest: Mapping) -> dict:
     return out
 
 
-def verify(manifest: Mapping, resolver: Resolver | None = None) -> list[Problem]:
-    """存在・ハッシュ・組合せを検証する。resolver(immutable_ref) は実バイトか None（欠落）を返す。"""
+def verify(
+    manifest: Mapping,
+    resolver: Resolver | None = None,
+    *,
+    required_items: tuple[str, ...] = REQUIRED_ITEMS,
+    required_prefixes: tuple[str, ...] = REQUIRED_PREFIXES,
+) -> list[Problem]:
+    """存在・ハッシュ・組合せを検証する。resolver(immutable_ref) は実バイトか None（欠落）を返す。
+
+    resolver を渡さないと実バイトの照合はしない（形と組合せだけ）。承認は resolver を必須にする。
+    """
     problems: list[Problem] = []
 
     def add(code: str, item: str | None, message: str) -> None:
@@ -124,6 +239,15 @@ def verify(manifest: Mapping, resolver: Resolver | None = None) -> list[Problem]
         seen.add(item_id)
         if entry["visibility"] not in {v.value for v in Visibility}:
             add("bad_visibility", item_id, f"visibility が不正: {entry['visibility']!r}")
+        elif entry["visibility"] == Visibility.PUBLIC.value and item_id.startswith(STAFF_ONLY_PREFIXES):
+            add("visibility_leak", item_id, "教員専用の資産が public になっている")
+        if _ref_path(entry["immutable_ref"]) is None:
+            add("bad_ref", item_id, f"immutable_ref の形が不正: {entry['immutable_ref']!r}")
+            continue
+        basis = entry.get("x_hash_basis")
+        if basis not in HASH_BASES:
+            add("bad_hash_basis", item_id, f"x_hash_basis が {HASH_BASES} のどれでもない: {basis!r}")
+            continue
         if not isinstance(entry["sha256"], str) or not _HEX64.match(entry["sha256"]):
             add("bad_sha", item_id, "sha256 が 64 桁の小文字 16 進ではない")
             continue
@@ -131,12 +255,44 @@ def verify(manifest: Mapping, resolver: Resolver | None = None) -> list[Problem]
             data = resolver(entry["immutable_ref"])
             if data is None:
                 add("missing_asset", item_id, f"資産が見つからない: {entry['immutable_ref']}")
-            else:
-                import hashlib
+                continue
+            try:
+                actual = asset_sha256(data, basis)
+            except ValueError as exc:
+                add("bad_asset", item_id, str(exc))
+                continue
+            if actual != entry["sha256"]:
+                add("sha_mismatch", item_id, f"実体の SHA-256（{basis}）が一致しない")
 
-                if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-                    add("sha_mismatch", item_id, "実バイトの SHA-256 が一致しない")
+    # 組合せ：空の entries と、必須資産の欠落
+    if isinstance(manifest.get("entries"), list) and not manifest["entries"]:
+        add("no_entries", None, "entries が空")
+    for item in required_items:
+        if item not in seen:
+            add("missing_required", item, "必須資産がない")
+    for prefix in required_prefixes:
+        if not any(i.startswith(prefix) for i in seen):
+            add("missing_required", prefix, "この群の資産が 1 件もない")
     return problems
+
+
+def pin_refs(manifest: Mapping, resolver: Resolver) -> dict:
+    """path:materials/... の immutable_ref を resolver.pin で git:<commit>:materials/... に置き換えた写しを返す。"""
+    pin = getattr(resolver, "pin", None)
+    out = json.loads(json.dumps(manifest))
+    for entry in out.get("entries", []):
+        ref = entry.get("immutable_ref")
+        parsed = _ref_path(ref)
+        if parsed is None or parsed[0] is not None:
+            continue
+        if pin is None:
+            raise InvalidRequest(f"{entry.get('item_id')}: path: の参照を commit に固定できる resolver が要る")
+        pinned = pin(ref)
+        pinned_parsed = _ref_path(pinned)
+        if pinned_parsed is None or pinned_parsed[0] is None or pinned_parsed[1] != parsed[1]:
+            raise InvalidRequest(f"{entry.get('item_id')}: 固定後の参照が不正: {pinned!r}")
+        entry["immutable_ref"] = pinned
+    return out
 
 
 def _load(conn: sqlite3.Connection, exam_version_id: str) -> sqlite3.Row:
@@ -183,31 +339,73 @@ def register(conn: sqlite3.Connection, *, exam_version_id: str, course_id: str, 
     return get_exam_version(conn, exam_version_id)
 
 
-def approve(conn: sqlite3.Connection, exam_version_id: str, approver: str, *, resolver: Resolver | None = None) -> ExamVersion:
-    """教授が承認する。承認メタデータはハッシュの外。resolver を渡すと全件を検証してから承認する。"""
+def _check_approvable(conn: sqlite3.Connection, exam_version_id: str, approver: str) -> sqlite3.Row:
+    row = _load(conn, exam_version_id)
+    if not is_course_professor(conn, row["course_id"], approver):
+        raise Forbidden("承認できるのはこのコースの教授だけ")
+    if row["approved_by"] is not None:
+        raise StateConflict("承認済み")
+    return row
+
+
+def _raise_problems(problems: list[Problem]) -> None:
+    if problems:
+        raise InvalidRequest("マニフェストの検証に失敗: " + "; ".join(f"{p.code}:{p.item_id}" for p in problems))
+
+
+def approve(
+    conn: sqlite3.Connection,
+    exam_version_id: str,
+    approver: str,
+    *,
+    resolver: Resolver | None = None,
+    required_items: tuple[str, ...] = REQUIRED_ITEMS,
+    required_prefixes: tuple[str, ...] = REQUIRED_PREFIXES,
+) -> ExamVersion:
+    """教授が承認する（設計 §3.1）。承認メタデータはハッシュの外。
+
+    resolver は必須。全件の実体の存在とハッシュ（x_hash_basis）、必須資産、空でない entries を
+    確かめ、検証できなければ承認しない。path:materials/... の参照は git:<commit>:materials/... に
+    固定してから保存し、manifest_sha256 は固定後の本体で計算し直す。
+    """
     if conn.in_transaction:
         raise RuntimeError("approve は取引の外から呼ぶ")
+    req = dict(required_items=required_items, required_prefixes=required_prefixes)
+
+    # 資産の読み出しは時間がかかるので、書き込みロックの外で検証する。
+    row = _check_approvable(conn, exam_version_id, approver)
+    if resolver is None:
+        raise InvalidRequest("資産を検証する resolver がないため承認できない")
+    registered = json.loads(row["manifest_json"])
+    if manifest_sha(registered) != row["manifest_sha256"]:
+        raise InvalidRequest("保存したマニフェストの SHA が一致しない")
+    _raise_problems(verify(registered, resolver, **req))
+    pinned = pin_refs(registered, resolver)
+    _raise_problems(verify(pinned, resolver, **req))  # 固定後の参照でも同じ実体を読めること
+    pinned_sha = manifest_sha(pinned)
+    pinned_text = canonical.dumps(pinned).decode("utf-8")
+
     conn.execute("BEGIN IMMEDIATE")
     try:
-        row = _load(conn, exam_version_id)
-        if not is_course_professor(conn, row["course_id"], approver):
-            raise Forbidden("承認できるのはこのコースの教授だけ")
-        if row["approved_by"] is not None:
-            raise StateConflict("承認済み")
-        manifest = json.loads(row["manifest_json"])
-        if manifest_sha(manifest) != row["manifest_sha256"]:
-            raise InvalidRequest("保存したマニフェストの SHA が一致しない")
-        problems = verify(manifest, resolver)
-        if problems:
-            raise InvalidRequest("マニフェストの検証に失敗: " + "; ".join(f"{p.code}:{p.item_id}" for p in problems))
+        current = _check_approvable(conn, exam_version_id, approver)
+        if current["manifest_json"] != row["manifest_json"]:
+            raise StateConflict("検証中にマニフェストが変わった")
         now = utc_now()
         conn.execute(
-            "UPDATE exam_versions SET approved_by=?, approved_at_utc=? WHERE exam_version_id=?",
-            (approver, now, exam_version_id),
+            "UPDATE exam_versions SET approved_by=?, approved_at_utc=?, manifest_json=?, manifest_sha256=?"
+            " WHERE exam_version_id=? AND approved_by IS NULL",
+            (approver, now, pinned_text, pinned_sha, exam_version_id),
         )
         conn.execute(
             "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc) VALUES (?,?,?,?,?,?)",
-            (new_id("ev_"), approver, "exam_version.approve", exam_version_id, canonical.dumps({"manifest_sha256": row["manifest_sha256"]}).decode(), now),
+            (
+                new_id("ev_"),
+                approver,
+                "exam_version.approve",
+                exam_version_id,
+                canonical.dumps({"manifest_sha256": pinned_sha, "registered_manifest_sha256": row["manifest_sha256"]}).decode(),
+                now,
+            ),
         )
         result = _to_exam_version(_load(conn, exam_version_id))
     except BaseException:
