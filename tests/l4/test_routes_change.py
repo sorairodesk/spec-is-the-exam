@@ -1,10 +1,12 @@
 """L4 の HTTP（interfaces §8）：401/403/404/409/422、再送、初回閲覧、学生への応答に鍵を入れないこと。"""
 
+import json
+
 from n1.api.app import Config, make_app
 from n1.api.deps import COOKIE_NAME, sign_session
 from n1.api.testing import Client
 
-from l4_helpers import GOOD_PREDICTION, TempDirTest, add_attempt, seed_course, state_of
+from l4_helpers import GOOD_PREDICTION, MATERIALS, TempDirTest, add_attempt, seed_course, state_of
 
 SECRET = b"k" * 32
 
@@ -148,14 +150,56 @@ class RoutesChangeTest(TempDirTest):
         self.assertEqual(ok.json()["keep_set"], [])
 
 
+DEMO_DRAFT = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理する", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}}
+DEMO_DECISION = {"reason": "R3 の期間を一箇所で変えたい", "rejected_alternative": "画面にも14日を直書きする案", "cost": "専用の方針クラスが1つ増える"}
+# 凍結では学生のコードを実行しない（L3 が文字列として証拠の git に保存するだけ）
+DEMO_CODE = {"library_submission.py": "def borrow(state, copy_id, user_id, borrowed_on):\n    raise NotImplementedError\n"}
+DEMO_TESTS = {"test_library.py": "def test_placeholder():\n    assert True\n"}
+
+
 class DemoRouteTest(TempDirTest):
-    def test_demo_exam_version_is_not_releasable(self):
-        """合成デモの ExamVersion は未承認で資産を持たないので公開できない（409）。"""
+    """合成デモ：L1 が L0 の固定 commit の資産で正規に承認した ExamVersion を、デモの教授が公開できる。"""
+
+    def h(self, req, rev):
+        return {"X-Request-Id": req, "If-Match": str(rev)}
+
+    def test_demo_professor_releases_and_student_predicts(self):
         app = make_app(Config(data_dir=self.tmp / "data", secret=SECRET))
+        student = Client(app)
+        info = student.get("/demo/login?role=student").json()
+        aid = info["attempt_id"]
+
+        # DRAFT → AUTHORING → FROZEN（L3 の HTTP）
+        self.assertEqual(student.post(f"/attempts/{aid}/draft", json_body=DEMO_DRAFT, headers=self.h("draft", 0)).status, 200)
+        self.assertEqual(student.post(f"/attempts/{aid}/decisions", json_body=DEMO_DECISION, headers=self.h("d1", 1)).status, 201)
+        spec = json.loads((MATERIALS / "fixtures" / "dev" / "spec-1.json").read_text(encoding="utf-8"))
+        frozen = student.post(f"/attempts/{aid}/freeze", json_body={"spec": spec, "code_files": DEMO_CODE, "test_files": DEMO_TESTS},
+                              headers=self.h("f1", 1))
+        self.assertEqual(frozen.status, 200, frozen.text)
+        self.assertEqual(frozen.json()["state"], "FROZEN")
+        self.assertEqual(student.get(f"/attempts/{aid}/change").status, 409)  # 公開前
+
         prof = Client(app)
-        info = prof.get("/demo/login?role=professor").json()
+        prof.cookies = dict(student.cookies)
+        self.assertEqual(prof.get("/demo/switch?role=professor").status, 200)
         conn = app.ctx.connect()
         self.addCleanup(conn.close)
-        ev = conn.execute("SELECT exam_version_id FROM exam_versions WHERE course_id=?", (info["course_id"],)).fetchone()[0]
-        r = prof.post(f"/exam_versions/{ev}/change_release", json_body={}, headers={"X-Request-Id": "x", "If-Match": "0"})
-        self.assertEqual(r.status, 409)
+        ev = conn.execute("SELECT exam_version_id FROM attempts WHERE attempt_id=?", (aid,)).fetchone()[0]
+        self.assertEqual(student.post(f"/exam_versions/{ev}/change_release", json_body={}, headers=self.h("rel", 0)).status, 403)
+        r = prof.post(f"/exam_versions/{ev}/change_release", json_body={}, headers=self.h("rel", 0))
+        self.assertEqual(r.status, 201, r.text)
+        self.assertEqual(r.json()["card"], "C2")
+        self.assertIn(aid, r.json()["bound_attempt_ids"])
+        self.assertEqual(state_of(conn, aid), ("CHANGE_OPEN", 3))
+
+        card = student.get(f"/attempts/{aid}/change")
+        self.assertEqual(card.status, 200, card.text)
+        self.assertEqual(card.json()["card"]["card_id"], "C2")
+        self.assertNotIn("affected_acs", card.json()["card"])
+        self.assertIsNotNone(card.json()["first_viewed_at_utc"])
+
+        pred = student.post(f"/attempts/{aid}/prediction", json_body=GOOD_PREDICTION, headers=self.h("p1", 3))
+        self.assertEqual(pred.status, 200, pred.text)
+        self.assertEqual((pred.json()["state"], pred.json()["revision"]), ("REVISING", 4))
+        m5 = prof.get(f"/attempts/{aid}/prediction").json()["m5"]
+        self.assertEqual(m5["total"], {"num": 10, "den": 1})

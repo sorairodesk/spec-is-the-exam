@@ -40,7 +40,7 @@ class MaterialsResolver:
         self._git: dict[str, manifest_mod.GitResolver] = {}
 
     def __call__(self, ref: str) -> bytes | None:
-        parsed = manifest_mod._ref_path(ref)
+        parsed = manifest_mod.ref_path(ref)
         if parsed is None:
             return None
         commit, path = parsed
