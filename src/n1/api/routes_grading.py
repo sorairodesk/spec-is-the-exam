@@ -15,8 +15,15 @@
 | POST /exam_versions/{exam_version_id}/m9/batches | 教授 | 本文 {cutoff_jst}。分類と抽選を固定。If-Match はバッチの数 |
 | GET  /exam_versions/{exam_version_id}/m9/batches | 教授 | バッチの一覧（締切順）。ETag はバッチの数 |
 | GET  /m9/batches/{batch_id} | 教授 | バッチの内容と、抽選を再生して保存結果と一致するか（reproduced） |
+| POST /exam_versions/{exam_version_id}/amendments/plan | 教授 | 本文 {item_id, new_acceptance, reason}。影響対象と M5 の新旧、plan_sha（書かない）。ETag は追記の数 |
+| POST /exam_versions/{exam_version_id}/amendments | 教授 | 本文に plan_sha を足して承認。RubricAmendment を追記。If-Match は追記の数 |
+| GET  /exam_versions/{exam_version_id}/amendments | 教授 | 追記の一覧（承認順）。ETag は追記の数 |
+| GET  /amendments/{amendment_id} | 教授 | 追記の内容・sha256 の照合・再計算の進み具合 |
+| POST /amendments/{amendment_id}/recalc | 教授 | 影響対象の再計算（答案ごとに冪等、失敗は未完に残して再試行）。X-Request-Id だけ要る |
+| GET  /attempts/{attempt_id}/amendments | 教授・本人 | 改訂の通知。本人は FINAL の前は理由と異議の窓口だけ |
 
-状態を変える要求は X-Request-Id と If-Match（Attempt の revision。M9 のバッチはバッチの数）が必須。学生への応答に鍵・YES/NO・口頭バンク・
+状態を変える要求は X-Request-Id と If-Match（Attempt の revision。M9 のバッチはバッチの数、鍵の追記は追記の数）が必須
+（再計算は X-Request-Id だけ）。学生への応答に鍵・YES/NO・口頭バンク・
 他人の成績を入れない。テストでは Config に `materials_resolver`・`grading_machine_inputs`・`quiz_machine_scorer`
 を属性として足して差し替える。
 """
@@ -28,6 +35,7 @@ from n1.api.router import Request, Response, Router
 from n1.contracts import AttemptState, Forbidden, InvalidRequest
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
+from n1.grading import amend as amend_mod
 from n1.grading import grade as grade_mod
 from n1.grading import m9 as m9_mod
 from n1.grading import oral as oral_mod
@@ -250,3 +258,84 @@ def get_m9_classification(req: Request) -> Response:
         att = _professor_attempt(conn, req, user.user_id)
         return Response.json({"attempt_id": att.attempt_id, "classification": m9_mod.classification(conn, att.attempt_id)},
                              headers=_headers(False, att.revision))
+
+
+# ---------------------------------------------------------------- RubricAmendment
+
+def _request_id_only(req: Request) -> str:
+    """X-Request-Id だけを要る要求（再計算は答案ごとに冪等で、版の照合は要らない）。"""
+    request_id = (req.header("x-request-id") or "").strip()
+    if not request_id or len(request_id) > 200 or not request_id.isascii() or not request_id.isprintable():
+        raise InvalidRequest("X-Request-Id が必要")
+    return request_id
+
+
+def _professor_amendment(conn, req: Request, user_id: str) -> dict:
+    view = amend_mod.get_amendment(conn, req.path_params["amendment_id"])
+    ev = get_exam_version(conn, view["exam_version_id"])
+    if not attempts.is_course_professor(conn, ev.course_id, user_id):
+        raise Forbidden("このコースの教授だけが操作できる")
+    return view
+
+
+@router.post("/exam_versions/{exam_version_id}/amendments/plan")
+def post_amendment_plan(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        plan = amend_mod.plan(conn, ev.exam_version_id, req.json(), actor_id=user.user_id, resolver=_resolver(req))
+        return Response.json(plan, headers=_headers(False, amend_mod.amendment_count(conn, ev.exam_version_id)))
+
+
+@router.post("/exam_versions/{exam_version_id}/amendments")
+def post_amendment(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        request_id, count = mutation_headers(req)
+        result, replayed = amend_mod.amend(
+            conn, ev.exam_version_id, req.json(), actor_id=user.user_id, request_id=request_id,
+            expected_count=count, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201,
+                             headers=_headers(replayed, amend_mod.amendment_count(conn, ev.exam_version_id)))
+
+
+@router.get("/exam_versions/{exam_version_id}/amendments")
+def get_amendments(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        items = amend_mod.list_amendments(conn, ev.exam_version_id)
+        return Response.json({"exam_version_id": ev.exam_version_id, "amendments": items},
+                             headers=_headers(False, len(items)))
+
+
+@router.get("/amendments/{amendment_id}")
+def get_amendment(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        return Response.json(_professor_amendment(conn, req, user.user_id))
+
+
+@router.post("/amendments/{amendment_id}/recalc")
+def post_amendment_recalc(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        view = _professor_amendment(conn, req, user.user_id)
+        _request_id_only(req)
+        result = amend_mod.recalc(conn, view["amendment_id"], actor_id=user.user_id, resolver=_resolver(req),
+                                  machine_inputs=_machine_inputs(req))
+        return Response.json(result)
+
+
+@router.get("/attempts/{attempt_id}/amendments")
+def get_attempt_amendments(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = attempts.get_attempt(conn, req.path_params["attempt_id"])
+        is_student = att.student_id == user.user_id
+        if not is_student and not attempts.is_course_professor(conn, att.course_id, user.user_id):
+            raise Forbidden("この Attempt を読む権限がない")
+        items = amend_mod.notices(conn, att.attempt_id, for_student=is_student)
+        return Response.json({"attempt_id": att.attempt_id, "notices": items})

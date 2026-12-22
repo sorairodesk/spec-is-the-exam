@@ -26,6 +26,7 @@ from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
 from n1.grading import evidence, oral, quiz
+from n1.grading import keys as keys_mod
 from n1.grading import m8 as m8_mod
 from n1.grading import m9 as m9_mod
 from n1.grading import machine as machine_mod
@@ -189,8 +190,9 @@ def current_grade(
         raw = machine_inputs(conn, attempt_id) or {}
     sub: dict[str, Score] = dict(_machine_sub(raw))
 
-    m5 = prediction_mod.score_attempt(conn, attempt_id, resolver)
-    sub["p2_predict"] = Fraction(m5["total"]["num"], m5["total"]["den"]) if m5 else Pending("影響予測がない")
+    # M5 は台帳の鍵に承認済みの RubricAmendment を重ねた今の鍵で採点する（設計 §3.1）
+    m5 = keys_mod.score_m5(conn, attempt_id, resolver)
+    sub["p2_predict"] = m5["total"] if m5 else Pending("影響予測がない")
 
     prof = professor_inputs(conn, attempt_id)
     for name in PROFESSOR_FIELDS:
@@ -218,6 +220,7 @@ def current_grade(
             "maintenance": raw.get("maintenance") or {},
         },
         "answer_key_version": _answer_key_version(conn, attempt_id, resolver),
+        "key_amendments": list(m5["amendment_ids"]) if m5 else [],
     }
 
 
@@ -238,10 +241,13 @@ def grade_view(state: Mapping) -> dict:
         "pending": pending_slots(state["grade"]),
         "machine": state["machine"],
         "answer_key_version": state["answer_key_version"],
+        "key_amendments": state.get("key_amendments") or [],
     }
 
 
-def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, finalized_by: str | None) -> tuple[str, tuple, str]:
+def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, finalized_by: str | None,
+                  amendment_id: str | None = None, extra: Mapping | None = None) -> tuple[str, tuple, str]:
+    """成績の1行。amendment_id と extra（前版の参照など）は RubricAmendment の再計算（amend.py）が渡す。"""
     key = evidence.evidence_key(conn, attempt_id)
     grade_id = new_id("grade_")
     components = grade_json(state["grade"])
@@ -253,13 +259,17 @@ def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, fi
     components["machine"] = state["machine"]
     # grades の列は p1・p2 の2つ。F2P と P2P が別の Run なら p2_run_id は空で、個別の ID はここに残す
     components["run_ids"] = state["run_ids"]
+    # M5 に重ねた RubricAmendment（無ければ空）
+    components["key_amendments"] = list(state.get("key_amendments") or [])
+    if extra:
+        components.update(extra)
     sql = (
         "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, p1_run_id, p2_run_id, answer_key_version,"
-        " components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)"
+        " amendment_id, components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
     )
     params = (
         grade_id, attempt_id, evidence.key_json(key), state["run_ids"]["p1"], state["run_ids"]["p2"],
-        state["answer_key_version"], canonical.dumps(components).decode("utf-8"), grade_state,
+        state["answer_key_version"], amendment_id, canonical.dumps(components).decode("utf-8"), grade_state,
         finalized_by, utc_now() if finalized_by else None,
     )
     return sql, params, grade_id
