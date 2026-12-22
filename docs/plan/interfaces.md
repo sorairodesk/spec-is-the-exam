@@ -419,3 +419,48 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - P1 と P2 の提出画面に、貼り付けのほか、フォルダ（`webkitdirectory`）か ZIP のアップロードと、GitHub の URL・ref の欄を置く。同時に使えるのは1つ。
 - 取り込みの結果（コードとテストのファイルの一覧、skipped、GitHub の SHA）を凍結の結果の画面に出す。
 - 空の提出（どの方法も使わない）は、今は保存済みの生成物で凍結する逃げ道として残す（デモの手順のため）。学生に必ず出させるかどうかは、Duet と利用者の判断を待つ。
+
+### 9.9 配点の設定と、記述・スライドの人手の採点（12/22 17:xx 決定。利用者の 15:46 の承認による）
+
+設計 v1.2.1 との違いと理由は `docs/plan/amendment-2026-12-22.md` に書く。既存の rubric の版、固定した期待値、封印、設計書の本文は変えない。
+
+**rubric v2（L0）**
+- `materials/staff/rubric-internal-v2.json` を新しく足し、`MANIFEST-ASSETS.json` に v2 の資産として加える。v1 の資産はそのまま残す。
+- v2 の枠（合計 100、既定は P1 40・P2 60）：
+
+| 枠 | part | 点 | 内訳（sub のキーと段階） | 項目 |
+|---|---|---|---|---|
+| P1-CONTRACT | p1 | 10 | `p1_contract`（合格数/22×10） | 動作 |
+| P1-TRACE | p1 | 10 | `p1_trace` | 仕様書 |
+| P1-JUDGMENT | p1 | 20 | `p1_judgment.stack_rationale` 0/5/10（技術の選定理由）、`p1_judgment.design_intent` 0/5/10（設計意図。今の判断ログ） | 記述 |
+| P2-PREDICT | p2 | 10 | `p2_predict` | 変更対応 |
+| P2-REVISION | p2 | 15 | `p2_revision.f2p` 5・`p2_revision.p2p` 5（動作）、`p2_revision.spec_revision` 0/2.5/5（仕様書） | 動作・仕様書 |
+| P2-MUTATION | p2 | 10 | v1 と同じ | Quick check |
+| P2-TURN-DECISION | p2 | 5 | `p2_turn_decision` 0/2.5/5 | 変更対応 |
+| P2-PRESENTATION | p2 | 10 | `p2_presentation.craft` 0/2.5/5（工夫）、`p2_presentation.delivery` 0/2.5/5（見せ方） | Slides |
+| P2-ORAL | p2 | 10 | `p2_oral.q1` 0/2.5/5、`p2_oral.q2` 0/2.5/5 | Oral |
+
+- 7項目（`behavior` 20、`spec` 15、`written` 20、`change` 15、`quick_check` 10、`slides` 10、`oral` 10）と、各 sub がどの項目に入るかを v2 に書く。
+- L1 は、デモの固定 commit を v2 を含む commit に進め、新しいデモのコースの ExamVersion が v2 を指すようにする。すでに承認した ExamVersion は v1 のまま。
+
+**点の計算（L5）**
+- `score.py` は、マニフェストが指す rubric の版（v1 か v2）から枠・段階・項目を読む。`SLOTS`・`PART_POINTS`、`m8.py` の `P1_POINTS`・`P2_POINTS` の固定値をやめる。v1 の試験の結果は今と同じになること（既存のテストと G2・G4 の期待値はそのまま通る）。
+- 試験ごとの配点：表 `exam_points`（`src/n1/core/schema.d/` に L5 が置く。列は `exam_version_id` 主キー、`points_json`（7項目→0 以上の整数）、`updated_by`、`updated_at`）。行がなければ v2 の既定。
+- 保存できるのは、合計がちょうど 100 で、その ExamVersion の attempt が1つも FROZEN 以降に進んでいないとき（これを「公開前」とする）。それ以外は 409／422。
+- 項目の点 W を変えたら、その項目に入る sub の満点を「既定の満点 × W ÷ 項目の既定の点」にする（Fraction のまま）。P1・P2 の満点はその和として出し、M8 はその満点で割る。Grade の `components_json` に、使った `points_json` とその SHA-256 を残す。
+- `check_grading` は、マニフェストの grading が rubric の既定の P1・P2 と一致することを確かめる（試験ごとの配点の和ではない）。
+
+**記述の人手の採点（L5）**
+- 学生の記述：表 `written_answers`（`attempt_id`、`item_id`（`stack_rationale` など）、`body`、`body_sha256`、`submitted_at`。`schema.d`、L5）。`stack_rationale` は学生の3画面目（Why …?）で P1 の凍結より前に書く。`design_intent` は今の判断ログ（M1）を使う。
+- AI の提案は再生だけ：`materials/grading/proposals/*.json`（L0）。1件は `item_id`、`answer_sha256`（本文の UTF-8 の SHA-256）、`suggestion`（`right`／`partly`／`wrong`）、`rationale`、`correct_example`、`wrong_example`、`generated_by`（作った方法の記録）。一致する答えがなければ「提案なし」。製品は生成も API の呼び出しもしない。
+- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（見た提案。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
+- スライド（`p2_presentation.*`）と口頭（`p2_oral.*`）は、教授が段階を選ぶ（今の口頭の記録と同じ）。AI の提案は出さない。
+- READY・FINAL は、v2 では記述2つ・スライド2つ・口頭2問がそろうまで進めない（今の Pending の扱いと同じ）。
+
+**スライドの PDF（L3）**
+- `POST /attempts/{id}/slides`（multipart、欄 `slides`）。PDF だけ（先頭が `%PDF-`）、10 MiB まで。P2 の凍結と同じ締切で、P2 の凍結のあとは受け付けない（409）。
+- 本文は証拠の Git に置き、`refs/attempts/<id>/SLIDES` で指す。応答に `sha256` と `size`。教授と本人は `GET /attempts/{id}/slides` で取れる。中身は読まず、変換も実行もしない。
+
+**HTTP（L5）**
+- `GET`／`PUT /exam-versions/{id}/points`（教授）、`POST /attempts/{id}/written/{item_id}`（学生、本文）、`POST /attempts/{id}/written/{item_id}/decision`（教授、`choice`）、`POST /attempts/{id}/presentation`（教授、`craft`・`delivery`）。
+- 教授の1人分の画面のために、項目ごとの答え・提案・判定・点をまとめて返す `GET /attempts/{id}/review` を置く。
