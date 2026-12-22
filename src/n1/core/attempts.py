@@ -13,7 +13,7 @@ Git だけ成功した孤立物は、この取引が成功するまで証拠に�
 | CHANGE_OPEN → REVISING | この Attempt の prediction | 「変更・維持の集合指定と理由を先に固定」 |
 | REVISING → PREDICTING | P2 の snapshot（親＝P1）、P2 に結び付く有効な Quiz の slot 1・2 と各 quiz_keys | 「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」 |
 | PREDICTING → ORAL_PENDING | 有効な Quiz 2 問それぞれの quiz_answers | 「2問の個人回答」 |
-| ORAL_PENDING → READY | 2 問の答案それぞれの quiz_scores（q4_effect が pending でない）、この Attempt の orals | 「口頭・教員採点完了」 |
+| ORAL_PENDING → READY | 2 問の答案それぞれの最新の seq の quiz_scores（q4_effect が pending でない）、この Attempt の orals | 「口頭・教員採点完了」 |
 | READY → FINAL | finalized_by のある grade、その m8_results、この Attempt の m9_classifications | 「M8・M9確認→教授が明示確定」 |
 
 「有効な Quiz」は superseded_by が NULL のもの（再出題で置き換えた旧 Quiz を除く）。
@@ -99,6 +99,8 @@ EVIDENCE_REQUIREMENTS: dict[AttemptState, list[tuple[str, str]]] = {
         ("有効な Quiz 2 問の採点（保留なし）",
          "SELECT 1 FROM (SELECT COUNT(DISTINCT q.slot) AS n FROM quizzes q"
          " JOIN quiz_scores s ON s.quiz_id=q.quiz_id"
+         # 点の訂正は seq を進めた追記なので、(quiz_id, answer_id) ごとに最新の seq だけを見る
+         " AND s.seq=(SELECT MAX(s2.seq) FROM quiz_scores s2 WHERE s2.quiz_id=s.quiz_id AND s2.answer_id=s.answer_id)"
          " WHERE q.attempt_id=? AND q.superseded_by IS NULL AND s.q4_effect IS NOT NULL AND s.q4_effect <> 'pending') WHERE n=2"),
         ("口頭の記録", "SELECT 1 FROM orals WHERE json_extract(evidence_key_json, '$.attempt_id')=?"),
     ],

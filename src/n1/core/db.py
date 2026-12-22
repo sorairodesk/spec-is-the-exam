@@ -50,25 +50,44 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str] | None:
     return {row[1] for row in rows} if rows else None
 
 
-def _rebuild_empty_runs(conn: sqlite3.Connection) -> None:
-    """runs に purpose・phase がない旧スキーマなら、空のときに限り作り直す（interfaces §9.6）。
+def _rebuild_if_empty(conn: sqlite3.Connection, table: str, needed: set[str], why: str) -> None:
+    """table に needed の列がない旧スキーマなら、空のときに限り DROP する（このあと schema.sql が作り直す）。
 
-    purpose は NOT NULL で既定値がないので、ALTER TABLE ADD COLUMN では足せない。
-    旧スキーマでは runs に書く層がなかったため、空のはずである。行があれば用途を
-    推測せずに止める。
+    足す列は NOT NULL で既定値がないか、主キーを変えるため、ALTER TABLE では移せない。
+    行があれば値を推測せずに止める。
     """
-    cols = _columns(conn, "runs")
-    if cols is None or {"purpose", "phase"} <= cols:
+    cols = _columns(conn, table)
+    if cols is None or needed <= cols:
         return
-    if conn.execute("SELECT 1 FROM runs LIMIT 1").fetchone() is not None:
-        raise MigrationError("runs に purpose・phase がなく、行もあるため自動で移せない（interfaces §9.6）")
+    if conn.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone() is not None:
+        missing = "・".join(sorted(needed - cols))
+        raise MigrationError(f"{table} に {missing} がなく、行もあるため自動で移せない（{why}）")
     # 空の表の DROP は暗黙の DELETE でもトリガを起こさない。表のトリガも一緒に消え、
     # このあとの schema.sql と _install_append_only_triggers が作り直す。
-    conn.execute("DROP TABLE runs")
+    conn.execute(f'DROP TABLE "{table}"')
+
+
+def _rebuild_empty_runs(conn: sqlite3.Connection) -> None:
+    """runs の purpose・phase（interfaces §9.6）。旧スキーマでは runs に書く層がなかった。"""
+    _rebuild_if_empty(conn, "runs", {"purpose", "phase"}, "interfaces §9.6")
+
+
+def _rebuild_empty_quiz_scores(conn: sqlite3.Connection) -> None:
+    """quiz_scores の seq と主キー (quiz_id, answer_id, seq)。点の訂正を追記で行う。"""
+    _rebuild_if_empty(conn, "quiz_scores", {"seq"}, "quiz_scores の訂正は追記")
+
+
+def _rebuild_empty_quizzes(conn: sqlite3.Connection) -> None:
+    """quizzes の problem_json（設計 §5：問題と鍵を別に持つ）。
+
+    quiz_keys・quiz_answers・quiz_scores が quizzes を参照するが、quizzes が空なら
+    外部キーにより子の行もないので、親だけを作り直せる。
+    """
+    _rebuild_if_empty(conn, "quizzes", {"problem_json"}, "設計 §5 の問題本体")
 
 
 # 既存の DB に、CREATE TABLE IF NOT EXISTS だけでは届かない変更を当てる。どれも冪等。
-_MIGRATIONS = (_rebuild_empty_runs,)
+_MIGRATIONS = (_rebuild_empty_runs, _rebuild_empty_quiz_scores, _rebuild_empty_quizzes)
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
