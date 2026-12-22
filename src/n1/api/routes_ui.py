@@ -804,17 +804,19 @@ def submit_quiz(req: Request) -> Response:
         quiz = svc.for_ctx(req.ctx).quiz
         student_quiz = svc.require(quiz.student_quiz, "変異の問題の表示（L4 student_quiz）")
         submit = svc.require(quiz.submit_answers, "変異の問題の解答（L4 submit_answers）")
-        answers = _answers_from_form(form, list(student_quiz(conn, att.attempt_id) or []))
-        submit(conn, att.attempt_id, answers, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        body = {"answers": _answers_from_form(form, list(student_quiz(conn, att.attempt_id) or []))}
+        # L4 は (応答, 再送か) を返す。UI は状態を読み直して表示するので、戻り値は使わない
+        submit(conn, att.attempt_id, body, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
 
 
-def _answers_from_form(form: dict[str, list[str]], problems: list[Any]) -> dict[str, dict]:
-    """欄 p{slot}_q1・p{slot}_q2_{i}・p{slot}_q3・p{slot}_q4 を {quiz_id: {q1, q2, q3, q4}} にする。
+def _answers_from_form(form: dict[str, list[str]], problems: list[Any]) -> list[dict]:
+    """欄 p{slot}_q1・p{slot}_q2_{i}・p{slot}_q3・p{slot}_q4 を [{quiz_id, q1, q2, q3, q4}, ...]（slot 順）にする。
 
-    値の正規化と検査は L4・L5 に任せ、ここでは形だけを作る（未入力は空文字のまま渡す）。
+    L4 の submit_answers の本文 {"answers": [...]} の中身。値の正規化と検査は L4・L5 に任せ、
+    ここでは形だけを作る（未入力は空文字のまま渡す）。
     """
-    answers = {}
+    answers = []
     for problem in problems:
         slot, quiz_id = svc.get(problem, "slot"), svc.get(problem, "quiz_id")
         if not quiz_id:
@@ -823,12 +825,13 @@ def _answers_from_form(form: dict[str, list[str]], problems: list[Any]) -> dict[
         q4 = _one(form, f"p{slot}_q4")
         if len(q4) > views.MAX_REASON_CHARS:
             raise InvalidRequest(f"問題 {slot} の Q4 が長すぎる（{views.MAX_REASON_CHARS} 字まで）")
-        answers[str(quiz_id)] = {
+        answers.append({
+            "quiz_id": str(quiz_id),
             "q1": _one(form, f"p{slot}_q1"),
             "q2": [_one(form, f"p{slot}_q2_{i}").strip() for i in range(len(items))],
             "q3": _one(form, f"p{slot}_q3"),
             "q4": q4,
-        }
+        })
     return answers
 
 

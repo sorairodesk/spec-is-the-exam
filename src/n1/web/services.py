@@ -20,8 +20,8 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
 | change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
 | change.submit_prediction | submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt | L4（PR #6）。interfaces 未記載（CHANGE_OPEN -> REVISING） |
-| quiz.student_quiz | student_quiz(conn, attempt_id) -> list[dict]（slot ごとに prepare.student_view の形＋quiz_id） | 提案（L4。DB から学生向けの 2 問を読む口がまだない） |
-| quiz.submit_answers | submit_answers(conn, attempt_id, answers, *, actor_id, request_id, expected_revision) -> Attempt（answers は {quiz_id: {q1, q2, q3, q4}}） | 提案（L4。PREDICTING -> ORAL_PENDING） |
+| quiz.student_quiz | student_quiz(conn, attempt_id) -> list[dict]（slot 順に prepare.student_view の形＋quiz_id。出題前は StateConflict） | L4（n1.mutation.answers） |
+| quiz.submit_answers | submit_answers(conn, attempt_id, body, *, actor_id, request_id, expected_revision) -> (dict, replayed)（body は {"answers": [{quiz_id, q1, q2, q3, q4}, ...2 件]}） | L4（n1.mutation.answers。PREDICTING -> ORAL_PENDING） |
 | grading.oral_card_view | oral_card_view(conn, attempt_id, resolver) -> dict | L5 n1.grading.oral |
 | grading.record_oral | record_oral(conn, attempt_id, body, *, examiner_id, request_id, expected_revision, resolver) -> (dict, replayed) | L5 n1.grading.oral |
 | grading.record_q4 | record_q4(conn, quiz_id, body, *, scored_by, request_id, expected_revision, machine_scorer) -> (dict, replayed) | L5 n1.grading.quiz |
