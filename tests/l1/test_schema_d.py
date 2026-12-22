@@ -24,10 +24,17 @@ class SchemaDTest(TempDirTest):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_shipped_dir_exists_and_is_empty_of_sql(self):
+    def test_shipped_files_pass_the_check(self):
+        # 出荷する schema.d のファイルは、許可した文（CREATE ... IF NOT EXISTS）だけで、検査に通る。
         real = Path(db.__file__).with_name("schema.d")
         self.assertTrue(real.is_dir())
-        self.assertEqual(list(real.glob("*.sql")), [])
+        for f in db.schema_d_files(real):
+            for st in db._statements(f.read_text(encoding="utf-8")):
+                self.assertRegex(st, db._ALLOWED_SCHEMA_D, f.name)
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.executescript(Path(db.__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+        db._apply_schema_d(conn, real)
 
     def test_applied_in_name_order(self):
         # 020 は 010 の表を参照する。順番が逆なら外部キーの表がなくても作れるが、索引は表が先に要る。
