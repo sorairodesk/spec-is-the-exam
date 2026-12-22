@@ -4,7 +4,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 
 ## 現在
 - 日：Day 1（2026-12-22 火）
-- 状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
+- 状態（11:4x 更新）：自動レビューの指摘への修正を、G1・L0・L1・L2 の Opus 担当で進めている（下の「自動レビュー」）。修正が終わりしだい、Day 2 の層（L3・L4・L6）を前倒しで起動する（main `441d33d` の前倒しの指示）。以下は 10:00 時点の状態：Day 1 の作業は終了。L0・G1・L1・L2 の Day 1 分はすべて draft PR（#1〜#4、`review:astra`）になった。G1 封印・G2/G4 の期待値固定・隔離 PoC はいずれも PASS（隔離 PoC は但し書きつき）。配備 PoC（手動起動での永続確認）も PASS。残りは systemd での常駐化（利用者の操作が必要）と、12:00 の Duet 承認。
 
 ## ゲート
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
@@ -12,7 +12,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | Day 1 隔離PoC（強制終了・回収） | PASS（但し書きつき：上限超過の**原因**は推定を含む。下記ログ） | PR #2（`layer/L2-isolation`）。監督記録 `~/n1-data/runs/poc-20261222T091050-{cpu,memory,memory-cgroup}/supervisor.json` をアセンブラが直接確認。イメージ digest `sha256:8742017639728845d54fc9389d4e0a38fa127ac7ace4a761dd9a9b6aa84af522`、上限 `L-2026.12.22-1` |
 | Day 1 配備 PoC（永続ディスク） | PASS（手動起動。常駐化は未実施） | 09:3x アセンブラが thinkpad-server で L1（PR #3 の head）を `127.0.0.1:8765`、データ `~/n1-data` で起動。`/healthz` が `{"ok":true}`。学生でデモログインして草稿を保存（証拠 commit `fe85ab44c2b8aaeb2deff7b6221e17b84278d668`、状態 AUTHORING）。停止して再起動し、同じ cookie で同じ Attempt と草稿を読めた。証拠 commit は `~/n1-data/evidence.git` に残っている |
 | G2/G4 期待値の実装前固定 | PASS（固定の記録として。参照実装との一致の実測は Day 2） | 固定 commit `dd250d73a7a84b8a0a4ddd775e3a6f2dfbb52100`（`layer/L0-materials`、PR #4）。アセンブラが commit から直接確認：G2 は 57件（ゲート規則 42・クイズ 12・適格性 3、ID 重複なし）、57件すべてで index の sha256 と正準 JSON のハッシュが一致。G4 は 5行（Q2 合計 3）。台本 `materials/cases/` と期待値 `materials/expected/` は別ファイル |
-| G1 封印 | PASS（Day 1 の封印記録として。G1 そのものの判定は Day 5） | 台帳 commit `c6af3b46b5db4d01b0765cafb56df7c7bf23f2d6`（PR #1）。封印 2026-12-22T09:07:47+09:00、まとめのハッシュ `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`、14ファイル、6仕様×14規則＝84判定（陽性27・陰性54・na 3）。F01–F14 すべてに陽性・陰性あり |
+| G1 封印 | **v1 は不採用**（11:4x。公開台帳に holdout の特徴が出ていた）。v2 を再封印中（holdout-sealer / Opus） | 以下は v1 の記録（不採用）： | 台帳 commit `c6af3b46b5db4d01b0765cafb56df7c7bf23f2d6`（PR #1）。封印 2026-12-22T09:07:47+09:00、まとめのハッシュ `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`、14ファイル、6仕様×14規則＝84判定（陽性27・陰性54・na 3）。F01–F14 すべてに陽性・陰性あり |
 | Day 2 状態ごとの受入 | 未評価 | |
 | Day 3 縦の1本（DRAFT→FINAL） | 未評価 | |
 | Day 4 事前期待値との一致 | 未評価 | |
@@ -26,7 +26,22 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分完了。unittest 71件 OK（アセンブラが再実行して確認）。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
 
+## 自動レビュー（codex、PR #1〜#4、11:38 に確認）への対応
+各 PR に自動レビュー（codex CLI、read-only）が付いた。アセンブラが設計と照合し、採否を決めて各層へ戻した。モデルは利用者の変更（main `441d33d`）に従い、全担当を Opus にした（前任の Sonnet は再開せず、新しい Opus を起動）。
+
+| PR | 指摘 | アセンブラの判断 | 担当 |
+|---|---|---|---|
+| #1 G1 | P0×2・P1×2：公開台帳に holdout の保管パス、仕様ごとの欠陥構成、正規化文ハッシュ。非重複確認が構造化入力を含まない | **採用**。リポジトリは public で、履歴は消せない（force push 禁止）。v1 を不採用にし、新しい holdout（v2、各規則の陽性・陰性を2件以上）を独立文脈で作り直す。台帳はハッシュと件数だけにする。文と構造化入力の照合一覧は封印側に置き、Day 5 に検収担当が開発 fixture と照合する | holdout-sealer（Opus） |
+| #2 L2 | P0×4・P1×10・P2×1 | P2（`tests/__init__.py`）以外を**すべて採用**。特に P0：学生コードとケース進行が同じプロセス、Run 全体の CPU 上限なし（設計 §3.2 で必須）、提出コードの書き換え、kill 失敗時に回収されない | layer-implementer（Opus） |
+| #3 L1 | P0×3・P1×7・P2×1 | **すべて採用**。P0 の「任意のコースに教授として入れる」は、アセンブラが interfaces v1.2 で追認した `course=` が原因。§9.1 で撤回し、同じセッション内のロール切替 `/demo/switch` に替えた（main `5bdde6b`） | layer-implementer（Opus） |
+| #4 L0 | P0×2・P1×6・P2×1 | **すべて採用**。P0：P1 契約点の分母に初期化8件（設計 §2.1・§6 で除外と確認）、公開ルーブリックに YES/NO の構成。固定版は書き換えず、訂正は**追記版**の鍵で行う。L5（採点）は未着手なので、訂正版も実装前の固定になる | materials-author（Opus） |
+
+ゲートへの影響：
+- **Day 1 隔離 PoC** は、Day 1 の基準（上限超過の worker の強制終了・回収）を満たしたので PASS のまま。ただし設計 §3.2 の隔離要件には P0 が4件残っており、G4（Day 5）の前提として Day 2 中に直す。
+- **G2/G4 の実装前固定**は、固定 commit `dd250d7` のまま。ただし鍵に誤りがあったので、訂正した追記版の固定 SHA を L0 の完了後に記録する。G2/G4 の Day 5 の判定には訂正版を使う。
+
 ## 判断が必要なこと
+- **G1 v1 の公開（報告）**：リポジトリが public で、G1 v1 の台帳（欠陥構成と正規化文ハッシュ）が GitHub の履歴に残る。v2 で作り直すので判断は不要だが、記録として報告する。
 - **12:00 の承認依頼（Duet）**：`docs/plan/layers.md`（層・排他パス・Day ごとの割当）と `docs/plan/interfaces.md`（正規 JSON、仕様文書 `n1.spec/v1`、契約ケースの台本と期待値の分離 `n1.case/v1`、Run 結果 `n1.run/v1`、マニフェスト、DB スキーマ、内部 API、HTTP）。重なりと依存の確認をお願いしたい。
 - **milestones §0 の暫定の扱い**（`layers.md` §0）。D1：生成は保存済み生成物の再生のみ（画面で区別）。D2：Day 5 の検収担当は実装と別の Opus サブエージェント、Astra は実装レビューのみ。D3：thinkpad-server（podman rootless）。D4：本リポジトリ。D5：12/24 18:00 材料、同夜判断。覆す場合は指示がほしい。
 - **配備の常駐化（利用者の操作が必要）**：ヘッドレスの許可には `systemctl`・`loginctl`・環境変数の前置きがないため、アセンブラは `n1-web.service` を入れられない。常駐させるなら、L1 の `deploy/README.md` の手順（unit の配置、`systemctl --user enable --now n1-web`、`loginctl enable-linger ubuntu`）を手で実行するか、許可を足してほしい。デモの公開（外向き）は Day 5 の録画まででよい。
