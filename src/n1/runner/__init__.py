@@ -3,8 +3,13 @@
 結果の型（StepObservation、CaseResult、RunResult）は n1.contracts のものを使う。RunMeta と CaseVerdict は
 n1.contracts に無いので、ここから出す。
 """
-from . import limits, suite, supervisor
+from . import fake, limits, service, suite, supervisor
 from .compare import CaseVerdict, classify, compare
+from .fake import FakeRunner
+from .service import RunRecord, contract_run, get_run, latest_run
 from .supervisor import RunMeta, run_cases
 
-__all__ = ["run_cases", "compare", "classify", "limits", "suite", "supervisor", "RunMeta", "CaseVerdict"]
+__all__ = [
+    "run_cases", "compare", "classify", "limits", "suite", "supervisor", "service", "fake",
+    "RunMeta", "CaseVerdict", "RunRecord", "contract_run", "get_run", "latest_run", "FakeRunner",
+]

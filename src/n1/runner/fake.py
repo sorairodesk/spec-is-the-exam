@@ -1,0 +1,66 @@
+"""隔離実行をしない偽の実行器（interfaces §9.6）。テストと podman の無い環境で使う。
+
+学生コードを実行しない（ホストで import も exec もしない。podman も呼ばない）。各ケースの判定は
+コンストラクタで決めた値を返すだけで、学生コードの良し悪しとは関係がない。記録する runs.result_json には
+contract_run が必ず "runner": "fake" を入れる。画面はこれを見て、偽の実行であることを表示する（L6）。
+
+使い方（他層のテスト）：
+
+    from n1.runner import service
+    from n1.runner.fake import FakeRunner
+
+    # 1) 全件 pass、status=ok（既定）。runner に "fake" を渡しても同じ
+    rec = service.contract_run(conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="fake")
+
+    # 2) 判定を指定する。verdicts にないケースは default の判定
+    runner = FakeRunner(default="pass", verdicts={"P1-BRW-01": "fail", "P1-RET-02": "invalid"})
+
+    # 3) worker 全体の障害（infra_error）を起こす。次の呼び出しで作り直される
+    runner = FakeRunner(status="infra_error")
+
+    # 4) アプリ全体の既定を fake にする（Config.runner_mode="fake" の起動時に呼ぶ）
+    service.configure("fake")
+
+runner.calls に呼び出しごとの (run_id, ケース ID の一覧, コードのファイル名の一覧) を残す。
+判定 "pass"・"fail" は outcome=completed、"invalid" は outcome=missing として記録する。
+"""
+from __future__ import annotations
+
+from n1.contracts import CaseResult, RunResult
+from n1.core.db import utc_now
+
+from .compare import CaseVerdict
+
+FAKE_IMAGE_DIGEST = "fake"
+VERDICTS = ("pass", "fail", "invalid")
+
+
+class FakeRunner:
+    name = "fake"
+
+    def __init__(self, *, default: str = "pass", verdicts: dict[str, str] | None = None, status: str = "ok"):
+        if default not in VERDICTS or any(v not in VERDICTS for v in (verdicts or {}).values()):
+            raise ValueError("判定は %s のどれか" % (VERDICTS,))
+        if status not in ("ok", "infra_error"):
+            raise ValueError("status は ok か infra_error")
+        self.default = default
+        self.verdicts = dict(verdicts or {})
+        self.status = status
+        self.calls: list[tuple[str, list[str], list[str]]] = []
+
+    def run(self, *, code_files, cases, limits_id, run_meta, contract, image_digest):
+        now = utc_now()
+        self.calls.append((run_meta.run_id, [c.case_id for c in cases], sorted(code_files)))
+        if self.status == "infra_error":
+            res = RunResult(run_meta.run_id, "n1.run/v1", "infra_error", "fake: infra_error", FAKE_IMAGE_DIGEST,
+                            limits_id, (), now, now, "")
+            return res, {c.case_id: CaseVerdict(c.case_id, "invalid", [{"reason": "not_in_run"}]) for c in cases}
+        results, verdicts = [], {}
+        for c in cases:
+            v = self.verdicts.get(c.case_id, self.default)
+            outcome = "missing" if v == "invalid" else "completed"
+            results.append(CaseResult(c.case_id, "fake", outcome, (), None, None, 0))
+            verdicts[c.case_id] = CaseVerdict(c.case_id, v, [{"reason": "fake"}] if v != "pass" else [])
+        res = RunResult(run_meta.run_id, "n1.run/v1", "ok", None, FAKE_IMAGE_DIGEST, limits_id, tuple(results),
+                        now, now, "")
+        return res, verdicts
