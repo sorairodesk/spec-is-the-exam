@@ -78,6 +78,7 @@ U0（integration `53d79b0`）で決まった形：
 - U1 のどの担当も書かない（変更が要ればアセンブラに報告）：`views.py`（互換の再エクスポート）、`routes_ui.py`、`pages/attempts.py`・`pages/common_*.py`、`api/ui/home.py`・`attempt_detail.py`・`common_*.py`・`_common.py`・`_detail.py`、`deps.py`。
 - 既存の `student_spec`・`student_change`・`student_quiz`・`submit_form`・`submit_freeze`・`prof_home`・`prof_grade`・`prof_m9`・`prof_release`・`prof_grading` は、それぞれの接頭辞の担当が書き換えてよい。
 - 教授の一覧の右上の Schedule のリンク先は予約の担当が作る（`/ui/schedule`）。リンクは教授の担当が置く。
+- U0 の追補（#38、integration `6233a02`）：文言は `strings.py` に足さず、担当ごとの `src/n1/web/strings_<接頭辞>.py`（`EN` の辞書。鍵は接頭辞つき）に置く。CSS は `app.css` に足さず、`src/n1/web/static/parts/<接頭辞>.css` に置く。どちらもファイルを足すだけで取り込まれ、各担当の書いてよいパスに含める。
 
 ## 6. 機能ごとの表（L1）
 
