@@ -1,0 +1,31 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "P1-INIT-05",
+  "purpose": "P2P",
+  "card": null,
+  "ac_ids": [
+    "A9"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 7
+          },
+          {
+            "copy_id": "B01",
+            "period_days": 7
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": []
+      },
+      "bind": "S"
+    }
+  ]
+}

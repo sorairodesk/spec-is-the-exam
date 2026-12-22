@@ -1,0 +1,48 @@
+{
+  "fixture_schema": "n1.quiz-fixture/v1",
+  "visibility": "staff",
+  "quiz_id": "quiz-2",
+  "card": "C1",
+  "ac_id": "A3",
+  "template_id": "MUT-C1-A3-01",
+  "order": [
+    "NO",
+    "YES"
+  ],
+  "problems": [
+    {
+      "slot": 1,
+      "kind": "NO",
+      "case_id": "MUT-C1-A3-01-NO",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          0
+        ],
+        "q3": "O1",
+        "q4": "期限当日の返却は遅れていないので0円になると思う。",
+        "q4_points": [
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "slot": 2,
+      "kind": "YES",
+      "case_id": "MUT-C1-A3-01-YES",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          100
+        ],
+        "q3": "O5",
+        "q4": "12/16の返却は1日遅れで有料になる分岐に入る。",
+        "q4_points": [
+          1,
+          0
+        ]
+      }
+    }
+  ]
+}

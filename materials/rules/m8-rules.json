@@ -1,0 +1,19 @@
+{
+  "m8_rules_version": "M8-2026.12.22-1",
+  "ruleset_version": "F-2026.12.22-1",
+  "p2_3_resolution": {
+    "denominator_rule_ids": ["F01", "F02", "F03", "F04", "F05", "F10", "F11", "F12", "F13", "F14"],
+    "excluded_rule_ids": ["F06", "F07", "F08", "F09"],
+    "excluded_reason": "辞書・経験則による疑いで、充足の有無を断定しないため分母に入れない。",
+    "satisfied": "状態が pass",
+    "na_handling": "状態が na の規則は分母から外す。分母が空なら M8① は N/A（M8② は別に計算する）。",
+    "format_rate": "pass の規則数 / 分母の規則数（na を除く）",
+    "empty_test_rule": "本体が空のテスト（pass、docstring のみ、または assert を1つも含まない）は『P1 対応 10』で対応ありに数えない。"
+  },
+  "m8_1": {"name": "形式率との差", "formula": "format_rate_percent - p2_mutation_rate_percent", "unit": "points", "threshold_points": 30, "over_threshold": "要確認"},
+  "m8_2": {"name": "転換での伸びの差", "formula": "100 * (P2/60 - P1/40)", "unit": "points", "delta_flag_low": -30, "delta_note_high": 20, "low_label": "要確認", "high_label": "伸びを確認"},
+  "worked_cases": [
+    {"id": "a", "format_rate_percent": 100, "p2_mutation_rate_percent": 80, "p1": 40, "p2": 33, "m8_1": 20, "m8_2": -45, "labels": ["① 要確認でない（20 は 30 以下）", "② 要確認"]},
+    {"id": "b", "format_rate_percent": 100, "p2_mutation_rate_percent": 80, "p1": 32, "p2": 48, "m8_1": 20, "m8_2": 0, "labels": []}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "card_id": "C6",
+  "visibility": "staff_until_release",
+  "order": 3,
+  "title": "0日期間の拒否",
+  "variant": "期間0日の本の貸出を ZeroPeriod で拒否し、登録を増やさない。期間1日は貸し出せる。負数は引き続き InvalidPeriod。",
+  "invariant": "重複貸出の拒否と、期限の計算は変えない。貸出中の本に0日の期間があっても、まず AlreadyLoaned を返す。公開APIとデータ型は変えない。",
+  "affected_acs": ["A4"],
+  "keep_acs": ["A1", "A2"],
+  "examples": [
+    {"input": "期間0日の本を12/01に貸出", "before": "成功・登録1件", "after": "ZeroPeriod・登録0件"},
+    {"input": "期間1日の本を12/01に貸出", "before": "期限12/02", "after": "期限12/02"}
+  ],
+  "options": [
+    {"id": "O1", "title": "期間の検査を貸出方針に置き、貸出の途中で呼ぶ", "recommended": true, "cost": "貸出の処理に検査の呼び出しが1つ増え、検査の位置で他の例外との順序が決まる"},
+    {"id": "O2", "title": "初期化の時点で0日を拒否する", "recommended": false, "cost": "初期化の契約が変わり、0日の本を含む既存の初期化が失敗する"},
+    {"id": "O3", "title": "0日を1日に切り上げて貸し出す", "recommended": false, "cost": "拒否という要求から外れ、期限が黙って変わる"}
+  ],
+  "eligibility": {
+    "i_in_announced_area": true,
+    "ii_ledger_edge": {"ok": true, "edges": ["R3", "A4"]},
+    "iii_public_api_kept_responsibilities": {"ok": true, "responsibilities": ["LoanPolicy", "LibraryService"], "count": 2},
+    "iv_keys_and_pairs": {"f2p": true, "p2p": true, "yes_no_pair": "MUT-C6-A4-01", "oral_variants": true},
+    "eligible": true
+  }
+}

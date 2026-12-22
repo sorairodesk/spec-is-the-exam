@@ -1,0 +1,25 @@
+{
+  "card_id": "C2",
+  "visibility": "staff_until_release",
+  "order": 1,
+  "title": "標準貸出期間の変更",
+  "variant": "新規貸出の標準期間を14日から21日にする。",
+  "invariant": "すでに貸し出した本の確定済みの期限（初期貸出の12/15など）は変えない。明示した期間を持つ本は明示値のままにする。公開APIとデータ型は変えない。",
+  "affected_acs": ["A2"],
+  "keep_acs": ["A8", "A9"],
+  "examples": [
+    {"input": "12/01に新規貸出（標準期間）", "before": "2026-12-15", "after": "2026-12-22"}
+  ],
+  "options": [
+    {"id": "O1", "title": "標準日数の定数を1か所で21に変える", "recommended": true, "cost": "既存の貸出の期限は自動では変わらないので、確定済みの期限を保存している前提に頼る"},
+    {"id": "O2", "title": "期限を返却や照会のたびに現在の標準日数から再計算する", "recommended": false, "cost": "既存の貸出の期限も動いてしまい、不変条件に反する"},
+    {"id": "O3", "title": "貸出ごとに期間を引数で受け取る形に公開APIを変える", "recommended": false, "cost": "固定した公開APIを壊し、呼び出し側すべてを直す"}
+  ],
+  "eligibility": {
+    "i_in_announced_area": true,
+    "ii_ledger_edge": {"ok": true, "edges": ["R3", "A2"]},
+    "iii_public_api_kept_responsibilities": {"ok": true, "responsibilities": ["LoanPolicy"], "count": 1},
+    "iv_keys_and_pairs": {"f2p": true, "p2p": true, "yes_no_pair": "MUT-C2-A2-01", "oral_variants": true},
+    "eligible": true
+  }
+}

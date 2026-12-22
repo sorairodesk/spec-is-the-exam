@@ -1,0 +1,17 @@
+{
+  "rubric_schema": "n1.rubric/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "grading": {"p1": 40, "p2": 60, "rounding": "display_half_up_2", "computation": "fractions.Fraction。表示だけ小数第2位の half-up。分母0・欠測は未判定で0点とは別"},
+  "slots": [
+    {"slot_id": "P1-CONTRACT", "part": "p1", "points": 10, "scorer": "machine", "formula": "P1 契約テスト30件（library_contract.CONTRACT_TEST_IDS）の合格数 / 30 × 10。学生のテストで分母を変えない。", "denominator_ref": "materials/library_contract.py#CONTRACT_TEST_IDS", "design_ref": "§6"},
+    {"slot_id": "P1-TRACE", "part": "p1", "points": 10, "scorer": "machine+professor", "formula": "教員台帳の必須 R→AC→公開操作→テストのうち、P1凍結の ID と実在する対応を確認できた比率 × 10。空のテスト本体は対応ありに数えない（m8-rules.json の empty_test_rule）。F01–F14 の形式充足率ではない。", "denominator_ref": "materials/ledger/teacher-ledger.json", "design_ref": "§6"},
+    {"slot_id": "P1-JUDGMENT", "part": "p1", "points": 20, "scorer": "professor", "sub": [{"id": "reason_alternative", "points": 10, "axis": "理由と具体的な別案"}, {"id": "cost_responsibility", "points": 10, "axis": "選択の代償と責務"}], "scope": "P1凍結時点の決定カード・仕様・判断ログだけ。口頭・P2・M8 を見て遡及しない。", "design_ref": "§6"},
+    {"slot_id": "P2-PREDICT", "part": "p2", "points": 10, "scorer": "machine", "sub": [{"id": "change_set", "points": 5}, {"id": "keep_set", "points": 5}], "formula": "各5 × |S∩K| / |S∪K|（双方空なら満点、片方だけ空は0）", "key_ref": "materials/ledger/teacher-ledger.json#cards", "design_ref": "§5, §6"},
+    {"slot_id": "P2-REVISION", "part": "p2", "points": 15, "scorer": "machine+professor", "sub": [{"id": "f2p", "points": 5, "scorer": "machine", "formula": "F2P の充足（achieved と already_satisfied）/ 固定分母 × 5"}, {"id": "p2p", "points": 5, "scorer": "machine", "formula": "P2P のP2充足 / 固定分母 × 5。P1由来の欠陥を新規回帰として二重減点しない。"}, {"id": "spec_revision", "points": 5, "scorer": "professor", "formula": "カードに固定した変更／不変の AC と検証可能な期待値の充足"}], "denominators_ref": "materials/expected/cases/", "design_ref": "§5, §6"},
+    {"slot_id": "P2-MUTATION", "part": "p2", "points": 10, "scorer": "machine+professor", "sub": [{"id": "quiz_yes", "points": 5}, {"id": "quiz_no", "points": 5}], "per_quiz": {"q1": 1, "q2": 1, "q3": 1, "q4": 2, "q4_split": {"mechanism_or_invariance": 1, "effect_or_contrast": 1, "levels": [0, 0.5, 1]}}, "notes": "Q1–Q3 は機械の 0/1。Q4 は教員が 0/0.5/1 を2部に付ける。未採点は pending。非正答の Q1 からの連鎖減点はしない。", "design_ref": "§5, §6"},
+    {"slot_id": "P2-TURN-DECISION", "part": "p2", "points": 10, "scorer": "professor", "scope": "変更票の修正理由・比較した案・採った代償のみ。口頭とは独立。", "design_ref": "§6"},
+    {"slot_id": "P2-ORAL", "part": "p2", "points": 15, "scorer": "professor", "sub": [{"id": "q1", "points": 5, "levels": [0, 2.5, 5]}, {"id": "q2_result", "points": 5, "levels": [0, 2.5, 5]}, {"id": "q2_basis", "points": 5, "levels": [0, 2.5, 5]}], "bank_ref": "materials/oral/oral-bank.json", "design_ref": "§6"}
+  ],
+  "totals": {"p1": 40, "p2": 60, "sum": 100},
+  "no_adjustment": ["速度", "書式の合否", "語数", "AI執筆の推定"]
+}

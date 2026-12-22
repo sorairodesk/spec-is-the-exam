@@ -1,0 +1,35 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "P1-RET-04",
+  "purpose": "P2P",
+  "card": null,
+  "ac_ids": [
+    "A7"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 7
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": []
+      },
+      "bind": "S"
+    },
+    {
+      "call": "return_book",
+      "args": {
+        "state": "$S",
+        "loan_id": "NOPE",
+        "on": "2026-12-01"
+      }
+    }
+  ]
+}

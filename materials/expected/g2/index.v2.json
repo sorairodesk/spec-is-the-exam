@@ -1,0 +1,535 @@
+{
+  "g2_schema": "n1.g2/v2",
+  "answer_key_version": "K-2026.12.22-2",
+  "total": 57,
+  "breakdown": {
+    "quiz_item": 12,
+    "gate_rule": 42,
+    "eligibility_change_set": 3
+  },
+  "sha256_basis": "canonical_json",
+  "note": "各件の最新版。version 1 は K-2026.12.22-1 のファイルをそのまま使う。version 2 は K-2026.12.22-2 で足した訂正版。",
+  "cases": [
+    {
+      "case_id": "G2-ELIG-C1",
+      "kind": "eligibility_change_set",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-ELIG-C1.json",
+      "sha256": "e7a7f7cdec919f4d063e94b43c431ad27961b1bef40622d13525f60bdb1ea462"
+    },
+    {
+      "case_id": "G2-ELIG-C2",
+      "kind": "eligibility_change_set",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-ELIG-C2.json",
+      "sha256": "3c0cadb7ebbc3dff1702144b87a5d5da6204e1e557cabdccb02eadef4e8a4eb3"
+    },
+    {
+      "case_id": "G2-ELIG-C6",
+      "kind": "eligibility_change_set",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-ELIG-C6.json",
+      "sha256": "7b830d90556a082b171dae40d37576df2138f487dd7d65a06daefcf66075c5fd"
+    },
+    {
+      "case_id": "G2-F01-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F01-dev1.json",
+      "sha256": "c8ef6eacf343a65842f4953f81ce54dd410200ac27bb764cf3e0f4523917b547"
+    },
+    {
+      "case_id": "G2-F01-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F01-dev2.json",
+      "sha256": "aa85216bbf817257618cad2659a7c563bf7a946388db78984884b23b8a06b198"
+    },
+    {
+      "case_id": "G2-F01-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F01-dev3.json",
+      "sha256": "136ed1a0fbe74a37f25a3582a5284ea80bd8a5afe83d3b60309e3053f206d43d"
+    },
+    {
+      "case_id": "G2-F02-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F02-dev1.json",
+      "sha256": "379c9653ddef387219ba76551be7954c09be19c2a4caf496ee4de1abc4367431"
+    },
+    {
+      "case_id": "G2-F02-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F02-dev2.json",
+      "sha256": "66502803773193ba72bb807dd40dea9295702171499e414247b347c532ed9f87"
+    },
+    {
+      "case_id": "G2-F02-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F02-dev3.json",
+      "sha256": "5d8ae66e2d39d3102469357c64da4de09d6b643d3198f7a7f343f76443b7dae9"
+    },
+    {
+      "case_id": "G2-F03-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F03-dev1.json",
+      "sha256": "4e047492880b97720cea4febfc74a61999f2eec02795c59bf1cf715054a54bf7"
+    },
+    {
+      "case_id": "G2-F03-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F03-dev2.json",
+      "sha256": "2b66960e14ccea0ab4f66c95b1e91a33471fb3042df848bb95425fa2e25dfe7b"
+    },
+    {
+      "case_id": "G2-F03-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F03-dev3.json",
+      "sha256": "c087dcbe41ece3f83aa54287883f0a2718e88acc2ef33f0b2f64ee5ecad1778d"
+    },
+    {
+      "case_id": "G2-F04-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F04-dev1.json",
+      "sha256": "8f1c31e976664ebb302cd9dc2de1ef557bd25b194c8a425d4e9000a5083ed5e0"
+    },
+    {
+      "case_id": "G2-F04-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F04-dev2.json",
+      "sha256": "75722cd93f99423953e7f044105353da517e356a441bb60cbe1e09860da54eb3"
+    },
+    {
+      "case_id": "G2-F04-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F04-dev3.json",
+      "sha256": "eb3c7a245a03d2eb86cbf3dbfd81c3981bcc1dd9c2b6e7376db7a254dc7b99fd"
+    },
+    {
+      "case_id": "G2-F05-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F05-dev1.json",
+      "sha256": "5257ed73c7ecbff8e66c29d4f274bb4c43d40dca407ef8b449a361ba2f114f4d"
+    },
+    {
+      "case_id": "G2-F05-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F05-dev2.json",
+      "sha256": "1b5c57e2977db708f8b6a819f9f85a9fe3649078559c8be5757fb0492a38c9b2"
+    },
+    {
+      "case_id": "G2-F05-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F05-dev3.json",
+      "sha256": "aa4d9aa3ef2a842ef9e9631b130c27e022206700ddf74d57f4b44680aeb4c743"
+    },
+    {
+      "case_id": "G2-F06-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F06-dev1.json",
+      "sha256": "50629a09d259f27f17520d2ac8929127c4a629c5ac68c473298576d8a9cbfaa9"
+    },
+    {
+      "case_id": "G2-F06-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F06-dev2.json",
+      "sha256": "78fea8c4ba98a72845133b0d6d55b0a3530405f6a00478ce86afaa16c66ac6a1"
+    },
+    {
+      "case_id": "G2-F06-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F06-dev3.json",
+      "sha256": "0e17b1c9794df433b82cf014af7447e2ffb753a802f093450e1b3f7b56d71bca"
+    },
+    {
+      "case_id": "G2-F07-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F07-dev1.json",
+      "sha256": "916e54d325b381cec59cd2febd78d18aecec87b75d800a6e90eb1acba6bf0c0a"
+    },
+    {
+      "case_id": "G2-F07-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F07-dev2.json",
+      "sha256": "01503ea68172f2eaf3e42564d9f973ebdab70ea85a23dbb9ad60842c1245d3b1"
+    },
+    {
+      "case_id": "G2-F07-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F07-dev3.json",
+      "sha256": "6d2d668b63d3ae6b42346f758db5d80706200e90dd3b5daa1fb0b1d7d6a1c738"
+    },
+    {
+      "case_id": "G2-F08-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F08-dev1.json",
+      "sha256": "202d8ade7189281bd342421351c38e2d499a65b39ae6e6c9ef9a2b84656603fc"
+    },
+    {
+      "case_id": "G2-F08-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F08-dev2.json",
+      "sha256": "4ecfb08d7515b3a19f9a942e1822b1e7425d811ed2a03a0650461042105369c8"
+    },
+    {
+      "case_id": "G2-F08-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F08-dev3.json",
+      "sha256": "1e08f0a92ec33ca1acf93ee9d99d42d16ce5c4035ac804176c4f6aefc0cd8a0f"
+    },
+    {
+      "case_id": "G2-F09-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F09-dev1.json",
+      "sha256": "773cb33a6578f85c8fa1298dc214e9e9e33d4f8d314f94bc366c70ea4ee0570c"
+    },
+    {
+      "case_id": "G2-F09-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F09-dev2.json",
+      "sha256": "9d649b85de7168efa0a355f7b037fcb04b152f38c3fe44a29e7a8e96dca5af90"
+    },
+    {
+      "case_id": "G2-F09-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F09-dev3.json",
+      "sha256": "558fca4843f8c7ef9cff5bf468d848dceeb57a117c78819421191ebded115cc7"
+    },
+    {
+      "case_id": "G2-F10-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F10-dev1.json",
+      "sha256": "64f73cd365cbafa3aea9f75fca2d414229f8633f619bdf9477c5db04912fadc0"
+    },
+    {
+      "case_id": "G2-F10-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F10-dev2.json",
+      "sha256": "0442272d4b8a1077bf274da11616ce4ab7814c2780d0e8153008a3163ad5b65e"
+    },
+    {
+      "case_id": "G2-F10-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F10-dev3.json",
+      "sha256": "d4f9173769d96c59bcaf4ebceb4915043eb002e0bc157d088de55999bc14b6fd"
+    },
+    {
+      "case_id": "G2-F11-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F11-dev1.json",
+      "sha256": "3f47846447f424e3613f9396832c70e2889bec1c7d870baca57da00f948ba05f"
+    },
+    {
+      "case_id": "G2-F11-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F11-dev2.json",
+      "sha256": "fa27a66aac1e58e27dbf4484eaf257ba0f1de07f552b6d0c9ed707dd0c928e0d"
+    },
+    {
+      "case_id": "G2-F11-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F11-dev3.json",
+      "sha256": "0e3b73c2ff1bbef6445419723ec019a6f69bb4051fda44d55771480af14814b0"
+    },
+    {
+      "case_id": "G2-F12-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F12-dev1.json",
+      "sha256": "54ac9edf50fd4c352aff4156e23fc8b8c527ccfb6841feaf57696c09471bdb8b"
+    },
+    {
+      "case_id": "G2-F12-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F12-dev2.json",
+      "sha256": "fd376ac5560e41ac08ca6a1d5eca6beb8a50ced4927be765bddf1135a2893c34"
+    },
+    {
+      "case_id": "G2-F12-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F12-dev3.json",
+      "sha256": "9664d6d4cc55e82960621c4efebd75307fafff6a3ff983d7bd43b6139835d7fc"
+    },
+    {
+      "case_id": "G2-F13-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F13-dev1.json",
+      "sha256": "a98c84020104e073e911cc809dce5723e6367864472699d13f6a651322e2e1ff"
+    },
+    {
+      "case_id": "G2-F13-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F13-dev2.json",
+      "sha256": "4069307a2229ac8a85a66f0c27a4f3c6fd09c6eb89806a9f014d9044953fa3f2"
+    },
+    {
+      "case_id": "G2-F13-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F13-dev3.json",
+      "sha256": "653bb843a917d7d4a9f042ea99e286b0ded72b1988977e53a954003d090767bb"
+    },
+    {
+      "case_id": "G2-F14-dev1",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F14-dev1.json",
+      "sha256": "c784a4d594cd44bfd438e353858e07186702dd01b5af10025af5e86f6080a326"
+    },
+    {
+      "case_id": "G2-F14-dev2",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F14-dev2.json",
+      "sha256": "167189a28f8abafcb81e97f67d9e46c71184fb914d6dc19676e2f65a37678c1e"
+    },
+    {
+      "case_id": "G2-F14-dev3",
+      "kind": "gate_rule",
+      "version": "1",
+      "answer_key_version": "K-2026.12.22-1",
+      "path": "expected/g2/G2-F14-dev3.json",
+      "sha256": "13413604ecbc1f916b8a20e2a291172c996f881d24b6839c4467b3bda72342ba"
+    },
+    {
+      "case_id": "G2-Q1-quiz1",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q1-quiz1.v2.json",
+      "sha256": "32271e1055990ff05359868519bb342c508e11aa25a9e1e6239cf9a821896a26",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q1-quiz1.json",
+        "sha256": "1488be6189349be7d99d8e49ca63a0214fd7f535f24550b56da2de6036717443",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q1-quiz2",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q1-quiz2.v2.json",
+      "sha256": "ebd64753384369a8ce1892d628815e461b70d8f745f748f45fa94b5ac3e59254",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q1-quiz2.json",
+        "sha256": "88f29d73ef88b408ffabe8e7f5938b2e67e4243839122f6e186069a84cd41e9e",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q1-quiz3",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q1-quiz3.v2.json",
+      "sha256": "1a22fb9d000a83fb6b8d3e9a23ae5b941f68a9f9464dae8a5520ca0975335ea1",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q1-quiz3.json",
+        "sha256": "e36a4ced245aad7e3a6efe4337b1b7b1d3decdd4a23bbd1d9dd6d82bbf9a8759",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q2-quiz1",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q2-quiz1.v2.json",
+      "sha256": "b4c1c7d6b38290906dbccb07e14a9a6adb1362defe98022bee52a73c7e10e21b",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q2-quiz1.json",
+        "sha256": "e82c35564b1a9966f6702e85713d4db8b13feee603b5e2dea45c80dd6c40331b",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q2-quiz2",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q2-quiz2.v2.json",
+      "sha256": "862e1e5687b220271dba45a9424d32fdc82901bcbb817b1a6f23ae022ee23f4a",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q2-quiz2.json",
+        "sha256": "47189d5e12e014bd1f5429d4cb2dd3f7df2c691228372312feb93ec48d17a7a8",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q2-quiz3",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q2-quiz3.v2.json",
+      "sha256": "e8acc3b20e46ce725e9ba254f51b30fcecf3cfd8bcb4ea7881ad68c074cbab04",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q2-quiz3.json",
+        "sha256": "f9c2407c5669eb2129f54b155fffb2f7f32510c5b1f4d674059f38c3985b603f",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q3-quiz1",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q3-quiz1.v2.json",
+      "sha256": "938d4c29f38a5b76382889017c943fb99adb2c42f4fa6122d44ee152bb353487",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q3-quiz1.json",
+        "sha256": "b25c4220691cd42bbe310773d3b6a917e1510ffc22b68bbeffadd9425a2b465b",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q3-quiz2",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q3-quiz2.v2.json",
+      "sha256": "04b9c3d5a12716384e511751db0e27de90c7a256f616362ab4548e8288369588",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q3-quiz2.json",
+        "sha256": "3e4287a6f448349fba82bf547345dc96dd9f0e564d8e828499ef629d9113bcd0",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q3-quiz3",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q3-quiz3.v2.json",
+      "sha256": "2f799f344938fa4c672d591adb1d59f19fe0879df44566dfa6ae46b0d7132543",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q3-quiz3.json",
+        "sha256": "a47201ba83ebc6344ea528ed4aa8dea5311461d294c8ab62d7b485b8ea4d3d47",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q4-quiz1",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q4-quiz1.v2.json",
+      "sha256": "15f2918215e9d3d40f76544058c1419f20023712bec773db3ee9c2a1ff04d9cc",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q4-quiz1.json",
+        "sha256": "c4d8b8c6958766b57303b6abd3b014b35d38448f68c1fcf037689e4b4b366d2c",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q4-quiz2",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q4-quiz2.v2.json",
+      "sha256": "030bc5dd2acd3ff96db4749f6258acc1e037615e12d9ae7087fb45a5dcdda542",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q4-quiz2.json",
+        "sha256": "085601e8f613c249cfceac85a870a9ced1b92160d74539304a186aaac00cb162",
+        "x_hash_basis": "canonical_json"
+      }
+    },
+    {
+      "case_id": "G2-Q4-quiz3",
+      "kind": "quiz_item",
+      "version": "2",
+      "answer_key_version": "K-2026.12.22-2",
+      "path": "expected/g2/G2-Q4-quiz3.v2.json",
+      "sha256": "ab4a0df0eb8a62508abe5a051eefbf5081d95057da667b652cd0454ff039ee1c",
+      "x_supersedes": {
+        "path": "expected/g2/G2-Q4-quiz3.json",
+        "sha256": "1fcdc78ac3035955abe425d128bc4d85ce21d40adc65409ffa0823aa2b49d784",
+        "x_hash_basis": "canonical_json"
+      }
+    }
+  ],
+  "x_supersedes": {
+    "path": "expected/g2/index.json",
+    "sha256": "b1cce3f506bdb2f4ad44b2a5ef811803092af8c4205e9b0062fa1c2eaf0fcdde",
+    "x_hash_basis": "canonical_json"
+  }
+}

@@ -1,0 +1,246 @@
+{
+  "template_schema": "n1.mutation-template/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "visibility": "staff",
+  "template_id": "MUT-C2-A2-01",
+  "ac_id": "A2",
+  "card": "C2",
+  "target_op": "borrow",
+  "ast_transform": {
+    "kind": "initial_value",
+    "from": "STANDARD_DAYS = 21",
+    "to": "STANDARD_DAYS = 14"
+  },
+  "position_match": {
+    "location": "LoanPolicy.STANDARD_DAYS",
+    "anchor": "STANDARD_DAYS = 21",
+    "must_match_exactly_once": true,
+    "checked_references": [
+      "reference/c2/library_submission.py"
+    ]
+  },
+  "pair_unit": {
+    "unit": "pair",
+    "mutations_per_template": 1,
+    "scripts": [
+      "yes",
+      "no",
+      "witness"
+    ],
+    "fallback_unit": "pair",
+    "fallback_reasons": [
+      "p2_contract_fail",
+      "ast_unmatched",
+      "witness_fail"
+    ],
+    "rule": "YES と NO は同じ変異の対で、1組として採用か参照問題への切替を決める。片方だけ学生版にしない。"
+  },
+  "scripts": {
+    "yes": {
+      "case_id": "MUT-C2-A2-01-YES",
+      "script": "cases/mutation/MUT-C2-A2-01-YES.case.json",
+      "expected": "expected/cases/mutation/MUT-C2-A2-01-YES.expected.json"
+    },
+    "no": {
+      "case_id": "MUT-C2-A2-01-NO",
+      "script": "cases/mutation/MUT-C2-A2-01-NO.case.json",
+      "expected": "expected/cases/mutation/MUT-C2-A2-01-NO.expected.json"
+    },
+    "witness": {
+      "case_id": "MUT-C2-A2-01-WITNESS",
+      "script": "cases/mutation/MUT-C2-A2-01-WITNESS.case.json",
+      "expected": "expected/cases/mutation/MUT-C2-A2-01-WITNESS.expected.json"
+    }
+  },
+  "expectations": {
+    "yes": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-22"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-22"
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-15"
+        }
+      ]
+    },
+    "no": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-08"
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-08"
+        }
+      ]
+    },
+    "witness": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-10",
+            "due_on": "2026-12-31"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-31"
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-10",
+            "due_on": "2026-12-24"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-24"
+        }
+      ]
+    }
+  },
+  "q2": {
+    "projection": {
+      "kind": "value",
+      "step": 2
+    },
+    "yes_key": [
+      "2026-12-15"
+    ],
+    "no_key": [
+      "2026-12-08"
+    ],
+    "prompt": "変異版の出力は何か（両問とも同じ文面）"
+  },
+  "q3": {
+    "condition_id": "COND-C2-A2-01",
+    "pool_ref": "mutation/q3-pool.json",
+    "accepted": {
+      "yes": [
+        "O1"
+      ],
+      "no": [
+        "O2"
+      ]
+    }
+  },
+  "q4_scale": {
+    "levels": [
+      0,
+      0.5,
+      1
+    ],
+    "parts": {
+      "yes": [
+        "mechanism",
+        "effect"
+      ],
+      "no": [
+        "invariance",
+        "contrast"
+      ]
+    },
+    "keys": {
+      "yes": {
+        "mechanism": "標準日数の定数が21から14に変わった。",
+        "effect": "標準期間の本の期限が貸出日+14日になり、12/01の貸出は12/15になる。"
+      },
+      "no": {
+        "invariance": "この本は期間を7日と明示しており、標準日数の定数を使わない。",
+        "contrast": "期間を明示しない本を12/01に貸すと、元は12/22、変異は12/15で差が出る。"
+      }
+    },
+    "scorer": "professor"
+  },
+  "priority": 1,
+  "reference_pair": {
+    "base_card": "C2",
+    "base_reference": "reference/c2/library_submission.py",
+    "base_sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b",
+    "find": "STANDARD_DAYS = 21",
+    "replace": "STANDARD_DAYS = 14",
+    "mutant_sha256": "37ec13537f15850305e91d1f8ab4d883e0ca5693fb0b254bde58489cd1eec570",
+    "same_ac_pair": true
+  }
+}
