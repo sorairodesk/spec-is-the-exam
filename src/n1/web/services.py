@@ -16,8 +16,8 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3 |
 | change.release | release(conn, exam_version_id, actor) -> ChangeRelease | §7 L4 |
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
-| change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None | 提案（公開後の学生向けカード） |
-| change.submit_prediction | submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision) -> Attempt | 提案（CHANGE_OPEN -> REVISING） |
+| change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
+| change.submit_prediction | submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt | L4（PR #6）。interfaces 未記載（CHANGE_OPEN -> REVISING） |
 
 自動検出：`n1.specgate`・`n1.generation`・`n1.change` のモジュールがあれば、上の名前の属性を拾う。
 生成は `n1.generation.default_provider()`（提案）が返すものを使う。モジュールがなければ未接続。
