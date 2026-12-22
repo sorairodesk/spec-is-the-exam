@@ -1,0 +1,23 @@
+"""L3 生成（interfaces.md §7、設計 §3.2 M2）。
+
+既定の提供者は ReplayProvider で、保存済みの生成物を返すだけにする。外部の LLM は呼ばない。
+生成の許可は AUTHORING／REVISING だけ（ガードはサーバー側の check_allowed）。
+生成に渡す入力は学生の仕様（spec_json）だけで、期待値・鍵・カードは渡さない。
+"""
+
+from .guard import ALLOWED_STATES, check_allowed, phase_for_state
+from .provider import (
+    DEFAULT_REPLAY_DIR,
+    REPLAY_SCHEMA,
+    GenerationArtifact,
+    GenerationProvider,
+    GenerationUnavailable,
+    ReplayProvider,
+    default_provider,
+)
+
+__all__ = [
+    "ALLOWED_STATES", "check_allowed", "phase_for_state",
+    "DEFAULT_REPLAY_DIR", "REPLAY_SCHEMA", "GenerationArtifact", "GenerationProvider",
+    "GenerationUnavailable", "ReplayProvider", "default_provider",
+]

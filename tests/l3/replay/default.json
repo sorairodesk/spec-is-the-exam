@@ -1,0 +1,9 @@
+{
+  "schema": "n1.replay/v1",
+  "replay_id": "test-replay-default",
+  "match": {"default": true},
+  "note": "L3 のテスト専用の最小の再生データ。中身は実行しない文字列。",
+  "files": {
+    "library_submission.py": "\"\"\"テスト用の再生データ（実行しない）。\"\"\"\n\n\ndef init_library(copies, users, loans=()):\n    raise NotImplementedError\n"
+  }
+}
