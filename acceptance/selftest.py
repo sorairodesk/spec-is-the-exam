@@ -362,6 +362,34 @@ class G6Rules(unittest.TestCase):
         with self.assertRaises(ValueError):
             g6.no_shared_match("x = 1\n")
 
+    def test_m8_page(self):
+        """M8 の表の外にある [reference] や理由を数えないこと。参考集計は行ごとに読むこと。"""
+        page = ('<p>[reference] ast_unmatched</p><table class="m8-table"><tr><th>Part change</th><td><strong>0</strong></td></tr>'
+                '<tr><th>Why</th><td>x ast_unmatched</td></tr></table>')
+        self.assertEqual(g6.m8_rows(page), {"Part change": "<strong>0</strong>", "Why": "x ast_unmatched"})
+        self.assertEqual(g6.m8_rows("<p>[reference]</p>"), {})
+        row = '<tr class="m8-row" data-source="reference" data-metric="delta" data-n="1" data-median="-45"><td>x</td></tr>'
+        self.assertEqual(g6.m8_summary_rows(row), {("reference", "delta"): ("1", "-45")})
+        with self.assertRaises(g6.Stop):
+            g6.m8_summary_rows(row * 2)
+
+    def test_run_troubles(self):
+        """わざと起こした分を、ふつうの Run の件数に混ぜないこと。"""
+        def row(att, purpose, status, n):
+            return {"run_id": "r", "attempt_id": att, "purpose": purpose, "status": status, "result_json": "{}",
+                    "cases": 30, "case_timeout": n}
+
+        def server(name, rows):
+            return argparse.Namespace(data=Path("/tmp") / name, q=lambda sql: rows)
+
+        got = g6.run_troubles([server("main", [row("a", "p2p", "ok", 1), row("b", "p1_contract", "ok", 2), row("b", "f2p", "ok", 9)]),
+                               server("no-podman", [row("c", "p1_contract", "infra_error", 0)])],
+                              {"base": argparse.Namespace(att="a"), "probe": argparse.Namespace(att="b")})
+        self.assertEqual([r["deliberate"] for r in got], [False, False, True, True])
+        text = "\n".join(g6.trouble_table(got))
+        self.assertIn("| ふつうの Run | 2 | 2 | 3 | 0 |", text)
+        self.assertIn("| わざと起こした Run | 2 | 1 | 9 | 1 |", text)
+
     def test_points(self):
         """附表の数値例を配点から計算し直せること、点の違いと未判定が FAIL になること。"""
         def num(v):
@@ -385,7 +413,8 @@ class G6Rules(unittest.TestCase):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", required=True)
+    ap.add_argument("--src", type=Path, default=SRC, help="候補をチェックアウトした作業ツリー（教材と製品をここから読む）")
     ap.add_argument("--image-digest", default="", help="渡すと、壊した G4 を隔離 worker でも動かす（podman を使う）")
     ns, rest = ap.parse_known_args()
-    CANDIDATE, IMAGE = c.full_sha(ns.candidate), ns.image_digest
+    CANDIDATE, IMAGE, SRC = c.full_sha(ns.candidate), ns.image_digest, ns.src.resolve()
     unittest.main(argv=[sys.argv[0], *rest])
