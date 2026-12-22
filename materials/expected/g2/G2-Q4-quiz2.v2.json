@@ -1,0 +1,90 @@
+{
+  "case_id": "G2-Q4-quiz2",
+  "kind": "quiz_item",
+  "answer_key_version": "K-2026.12.22-2",
+  "item": "Q4",
+  "quiz_id": "quiz-2",
+  "fixture_path": "fixtures/quiz/quiz-2.v2.json",
+  "card": "C1",
+  "ac_id": "A3",
+  "template_id": "MUT-C1-A3-01",
+  "template_ref": "mutation/templates/MUT-C1-A3-01.v2.json",
+  "order": [
+    "NO",
+    "YES"
+  ],
+  "problems": {
+    "YES": {
+      "mock_answer": "12/16の返却は1日遅れで有料になる分岐に入る。",
+      "key": {
+        "mechanism": "有料になる条件が超過日数>0から>1に変わった。",
+        "effect": "1日だけ遅れた返却（12/15期限、12/16返却）が無料になり、元の100円が0円になる。"
+      },
+      "machine_expected": "pending",
+      "human_fixed_points": {
+        "mechanism": 0,
+        "effect": 0
+      },
+      "expected_points": 0,
+      "max_points": 2
+    },
+    "NO": {
+      "mock_answer": "期限当日の返却は遅れていないので0円になると思う。",
+      "key": {
+        "invariance": "期限当日の返却は超過日数が0で、>0 でも >1 でも有料の分岐に入らない。",
+        "contrast": "12/16に返却すると元は100円、変異は0円で差が出る。"
+      },
+      "machine_expected": "pending",
+      "human_fixed_points": {
+        "invariance": {
+          "num": 1,
+          "den": 2
+        },
+        "contrast": 0
+      },
+      "expected_points": {
+        "num": 1,
+        "den": 2
+      },
+      "max_points": 2
+    }
+  },
+  "x_supersedes": {
+    "path": "expected/g2/G2-Q4-quiz2.json",
+    "sha256": "085601e8f613c249cfceac85a870a9ced1b92160d74539304a186aaac00cb162",
+    "x_hash_basis": "canonical_json"
+  },
+  "x_q4_corrections": {
+    "YES": {
+      "old": [
+        1,
+        0
+      ],
+      "new": [
+        0,
+        0
+      ],
+      "reason": "変異後も有料の分岐に入るという誤答。機構（>0 が >1 に変わった）を述べず、効果も逆なので両方0。"
+    },
+    "NO": {
+      "old": [
+        {
+          "num": 1,
+          "den": 2
+        },
+        {
+          "num": 1,
+          "den": 2
+        }
+      ],
+      "new": [
+        {
+          "num": 1,
+          "den": 2
+        },
+        0
+      ],
+      "reason": "不変の理由は関連するが >0・>1 の両方で分岐に入らない因果がないので1/2。対照入力を示していないので0。"
+    }
+  }
+}
