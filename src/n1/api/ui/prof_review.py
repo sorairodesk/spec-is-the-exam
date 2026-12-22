@@ -10,6 +10,7 @@ from n1.api.ui import prof_data
 from n1.contracts import AttemptState, InvalidRequest, N1Error, NotFound
 from n1.core.manifest import get_exam_version
 from n1.web import services as svc
+from n1.web.pages import prof_m8 as m8_page
 from n1.web.pages import prof_m9 as m9_page
 from n1.web.pages import prof_review as page
 from n1.web.strings import t
@@ -92,6 +93,7 @@ def student(req: Request) -> Response:
                 main.append(page.oral_section(att, card_data, dict(rubric.oral_parts), request_id))
             except N1Error as exc:
                 main.append(f'<p class="not-connected">{escape(exc.message)}</p>')
+        main.append(m8_page.m8_section(review.get("m8"), prof_data.m8_evidence(conn, att.attempt_id)))
         if att.state in M9_STATES:
             main.append(_m9_section(conn, services, att, request_id))
         main.append(page.action_section(att, review, request_id))
