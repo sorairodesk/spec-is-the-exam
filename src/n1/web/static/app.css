@@ -1,0 +1,47 @@
+/* 最小 UI。外部の CDN やフォントは使わない。色だけで意味を伝えず、必ず文字のラベルを併記する。 */
+:root {
+  --fg: #222;
+  --muted: #666;
+  --line: #d4d4d4;
+  --bg: #fafafa;
+  --panel: #fff;
+  --ok: #2e6b3a;
+  --warn: #8a6100;
+  --bad: #9b2c2c;
+  --na: #555;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg); line-height: 1.6; }
+header.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header.top .brand { font-weight: 600; color: var(--fg); text-decoration: none; }
+header.top .demo-note { color: var(--muted); font-size: 0.85em; }
+header.top .user { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.4em; margin: 0.4em 0 0.8em; }
+h2 { font-size: 1.15em; margin: 1.2em 0 0.4em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+h3 { font-size: 1em; margin: 0.8em 0 0.3em; }
+section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 16px; margin: 12px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+th { background: #f0f0f0; }
+code, .mono { font-family: ui-monospace, monospace; font-size: 0.9em; word-break: break-all; }
+textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9em; }
+label.field { display: block; font-weight: 600; margin-top: 8px; }
+.hint { color: var(--muted); font-size: 0.85em; }
+.notice { border: 1px solid var(--line); background: #f4f4f4; padding: 8px 12px; border-radius: 4px; }
+.not-connected { color: var(--na); font-weight: 600; }
+.replay { border: 2px solid var(--warn); padding: 6px 10px; display: inline-block; font-weight: 600; }
+.status-pass { color: var(--ok); }
+.status-flag { color: var(--warn); }
+.status-missing { color: var(--bad); }
+.status-na { color: var(--na); }
+ol.steps { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; padding: 0; margin: 0; }
+ol.steps li { border: 1px solid var(--line); padding: 2px 8px; border-radius: 3px; font-size: 0.85em; color: var(--muted); }
+ol.steps li.done { color: var(--fg); }
+ol.steps li.current { border: 2px solid var(--fg); color: var(--fg); font-weight: 700; }
+.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 800px) { .side-by-side { grid-template-columns: 1fr; } }
+pre.spec { white-space: pre-wrap; background: #f6f6f6; border: 1px solid var(--line); padding: 6px; font-size: 0.85em; max-height: 360px; overflow: auto; }
+button { padding: 4px 12px; }
+form.inline { display: inline; }
+.error-code { font-family: ui-monospace, monospace; color: var(--muted); }
