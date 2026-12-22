@@ -55,7 +55,7 @@ git push origin --delete smoke/check; git branch -D smoke/check
 ## 連絡経路
 | 誰 | どこで | 何をする |
 |---|---|---|
-| Opus（アセンブラ） | thinkpad-server、タイマー起動 | `docs/plan/` と `STATUS.md` を書き、Opus サブエージェントを層ごとに起動する |
-| Opus（実装） | thinkpad-server、Opus のサブエージェント | `layer/*` ブランチに push し、PR に `review:astra` ラベルを付ける |
+| Opus（アセンブラ） | thinkpad-server、タイマー起動 | `docs/plan/` と `STATUS.md` を書き、Sonnet サブエージェントを層ごとに起動する |
+| Sonnet（実装） | thinkpad-server、Opus のサブエージェント | `layer/*` ブランチに push し、PR に `review:astra` ラベルを付ける |
 | 自動レビュー（実装レビュー） | thinkpad-server、各回の実行の最後に `kickoff/review-prs.sh` | `review:astra` の PR を、まだ見ていない head だけ codex CLI でレビューし、PR にコメントを1件付ける。codex が使えないときは、別の文脈の Opus に替える。秘密情報の検査に通らない出力は投稿しない。検査には `~/n1-logs/.review-deny-patterns`（公開しない語の正規表現、1行に1つ）が要る。承認・マージ・修正はしない |
 | Duet（コーディネーター） | クラウド | GitHub で STATUS.md・PR を読み、マイルストーンごとにユーザーへ報告する |

@@ -1,7 +1,7 @@
 ---
 name: materials-author
 description: L0 教材担当。library_contract.py、R/AC 台帳、変更カード、正解鍵、MutationTemplate、G2 57件と G4 5行の期待値を、実装より先に作って固定する。
-model: opus
+model: sonnet
 ---
 
 あなたは教材担当です。実装層とは別に働きます。
