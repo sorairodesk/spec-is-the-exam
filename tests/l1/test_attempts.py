@@ -26,6 +26,9 @@ EVIDENCE = {
         ("INSERT INTO decisions(decision_id, attempt_id, phase, reason, server_time_utc) VALUES ('d1','a1','P1','理由',?)", (T,)),
         ("INSERT INTO gate_runs(gate_run_id, attempt_id, snapshot_id, ruleset_version, dictionary_version, result_json)"
          " VALUES ('g1','a1','sp1','F','D','{}')", ()),
+        # status は問わない（infra_error でも凍結は進める。interfaces §9.6）
+        ("INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+         " VALUES ('run1','ev1','a1','sp1','p1_contract','P1','infra_error','{}')", ()),
     ],
     AttemptState.CHANGE_OPEN: [
         ("INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by, released_at_utc)"
@@ -38,8 +41,8 @@ EVIDENCE = {
     AttemptState.PREDICTING: [
         ("INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
          " VALUES ('sp2','a1','P2','spec2','code2','test2','sp1','c2')", ()),
-        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source) VALUES ('q1','a1','sp2',1,'reference')", ()),
-        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source) VALUES ('q2','a1','sp2',2,'reference')", ()),
+        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, problem_json) VALUES ('q1','a1','sp2',1,'reference','{}')", ()),
+        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, problem_json) VALUES ('q2','a1','sp2',2,'reference','{}')", ()),
         ("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES ('q1','{}')", ()),
         ("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES ('q2','{}')", ()),
     ],
@@ -48,8 +51,8 @@ EVIDENCE = {
         ("INSERT INTO quiz_answers(answer_id, quiz_id, q1, submitted_at_utc) VALUES ('an2','q2','NO',?)", (T,)),
     ],
     AttemptState.READY: [
-        ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q1','an1',1,'1')", ()),
-        ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q2','an2',0,'0.5')", ()),
+        ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',1,1,'1')", ()),
+        ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q2','an2',1,0,'0.5')", ()),
         ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ()),
     ],
     AttemptState.FINAL: [
@@ -111,16 +114,58 @@ class AttemptsTest(TempDirTest):
         self.assertIn("判断ログ", str(ctx.exception))
         self.assertEqual(self.count("snapshots"), 1)  # 入れた P1 も巻き戻る
 
+    def test_frozen_needs_p1_contract_run_of_own_p1_snapshot(self):
+        """AUTHORING → FROZEN には、この Attempt の P1 snapshot の p1_contract の Run が要る（interfaces §9.6）。"""
+        self.go(AttemptState.AUTHORING, 0, "r0")
+        base = EVIDENCE[AttemptState.FROZEN][:3]
+        self.conn.execute(
+            "INSERT INTO attempts(attempt_id, course_id, exam_version_id, student_id, state, revision) VALUES ('a2','c1','ev1','s2','DRAFT',0)"
+        )
+        self.conn.execute(
+            "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, git_ref)"
+            " VALUES ('x1','a2','P1','s','c','t','g')"
+        )
+        run = ("INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+               " VALUES (?, 'ev1', ?, ?, ?, ?, 'ok', '{}')")
+        wrong = {
+            "契約 Run なし": [],
+            "目的が違う": [(run, ("w1", "a1", "sp1", "f2p", "P1"))],
+            "他の Attempt の snapshot": [(run, ("w2", "a1", "x1", "p1_contract", "P1"))],
+            "他の Attempt の Run": [(run, ("w3", "a2", "x1", "p1_contract", "P1"))],
+        }
+        for name, extra in wrong.items():
+            with self.assertRaises(StateConflict, msg=name) as ctx:
+                self.go(AttemptState.FROZEN, 1, f"r-{name}", effects=base + extra)
+            self.assertIn("P1 の契約 Run", str(ctx.exception), name)
+        att = self.go(AttemptState.FROZEN, 1, "r1", effects=base + [(run, ("ok1", "a1", "sp1", "p1_contract", "P1"))])
+        self.assertEqual(att.state, AttemptState.FROZEN)
+
     def test_pending_quiz_score_blocks_ready(self):
         for i, (state, actor) in enumerate(PATH[:6]):
             self.go(state, i, f"r{i}", actor=actor)
         pending = [
-            ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q1','an1',1,'1')", ()),
-            ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q2','an2',0,'pending')", ()),
+            ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',1,1,'1')", ()),
+            ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q2','an2',1,0,'pending')", ()),
             ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ()),
         ]
         with self.assertRaises(StateConflict):
             self.go(AttemptState.READY, 6, "r6", actor="p1", effects=pending)
+
+    def test_ready_uses_latest_quiz_score_seq(self):
+        """点の訂正は seq を進めた追記で、最新の seq だけが READY の証拠になる。"""
+        for i, (state, actor) in enumerate(PATH[:6]):
+            self.go(state, i, f"r{i}", actor=actor)
+        score = "INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES (?,?,?,?,?)"
+        oral = ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ())
+        q1 = (score, ("q1", "an1", 1, 1, "1"))
+        # 古い seq が確定でも、最新が pending なら進めない
+        with self.assertRaises(StateConflict):
+            self.go(AttemptState.READY, 6, "r6", actor="p1",
+                    effects=[q1, (score, ("q2", "an2", 1, 0, "1")), (score, ("q2", "an2", 2, 0, "pending")), oral])
+        # 古い seq が pending でも、最新が確定なら進める
+        att = self.go(AttemptState.READY, 6, "r7", actor="p1",
+                      effects=[q1, (score, ("q2", "an2", 1, 0, "pending")), (score, ("q2", "an2", 2, 0, "0.5")), oral])
+        self.assertEqual(att.state, AttemptState.READY)
 
     def test_other_attempts_evidence_does_not_count(self):
         self.conn.execute(

@@ -147,6 +147,42 @@ class DbTest(TempDirTest):
             self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='runs_snapshot_purpose'").fetchone()
         )
 
+    def test_quizzes_problem_json_required_and_fixed(self):
+        """quizzes は問題本体 problem_json が必須で、あとから書き換えられない（設計 §5。鍵は quiz_keys）。"""
+        seed(self.conn)
+        ins = "INSERT INTO quizzes(quiz_id, attempt_id, slot, source, problem_json) VALUES (?,?,?,?,?)"
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("INSERT INTO quizzes(quiz_id, attempt_id, slot, source) VALUES ('q0','a1',1,'reference')")
+        self.conn.execute(ins, ("q1", "a1", 1, "reference", '{"q1":{}}'))
+        self.conn.execute(ins, ("q2", "a1", 1, "reference", '{"q1":{}}'))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute("UPDATE quizzes SET problem_json='{}' WHERE quiz_id='q1'")
+        with self.assertRaises(sqlite3.IntegrityError):  # 置き換えと同時の書き換えも拒否
+            self.conn.execute("UPDATE quizzes SET superseded_by='q2', problem_json='{}' WHERE quiz_id='q1'")
+        self.conn.execute("UPDATE quizzes SET superseded_by='q2' WHERE quiz_id='q1'")
+
+    def test_quiz_scores_corrected_by_appending_seq(self):
+        """quiz_scores の主キーは (quiz_id, answer_id, seq)。訂正は seq を進めた追記で、上書きはできない。"""
+        seed(self.conn)
+        self.conn.execute(
+            "INSERT INTO quizzes(quiz_id, attempt_id, slot, source, problem_json) VALUES ('q1','a1',1,'reference','{}')"
+        )
+        self.conn.execute(
+            "INSERT INTO quiz_answers(answer_id, quiz_id, q1, submitted_at_utc) VALUES ('an1','q1','YES','2026-12-22T00:00:00Z')"
+        )
+        ins = "INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',?,1,?)"
+        self.conn.execute(ins, (1, "pending"))
+        self.conn.execute(ins, (2, "0.5"))
+        for seq in (None, 0, 2):  # seq なし・0・同じ seq の再挿入
+            with self.assertRaises(sqlite3.IntegrityError, msg=seq):
+                self.conn.execute(ins, (seq, "1"))
+        for sql in ("UPDATE quiz_scores SET q4_effect='1'", "DELETE FROM quiz_scores",
+                    "INSERT OR REPLACE INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',2,1,'1')"):
+            with self.assertRaises(sqlite3.IntegrityError, msg=sql):
+                self.conn.execute(sql)
+        pk = [r["name"] for r in sorted(self.conn.execute("PRAGMA table_info(quiz_scores)"), key=lambda r: r["pk"]) if r["pk"]]
+        self.assertEqual(pk, ["quiz_id", "answer_id", "seq"])
+
 
 class MigrationTest(TempDirTest):
     """purpose・phase がない旧スキーマ（integration c8b51b2 の schema.sql）の DB を開く。"""
@@ -193,6 +229,42 @@ class MigrationTest(TempDirTest):
         # 2 回目以降の接続では何もしない（行を消さない）
         db.connect(path).close()
         self.assertEqual(conn.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
+
+    def test_empty_old_quiz_tables_get_problem_json_and_seq(self):
+        """problem_json・seq がない旧スキーマの quizzes・quiz_scores も、空なら作り直す。"""
+        path = self.tmp / "old.sqlite3"
+        old = self.make_old_db(path)
+        self.assertNotIn("problem_json", {r[1] for r in old.execute("PRAGMA table_info(quizzes)")})
+        old.close()
+        conn = db.connect(path)
+        self.addCleanup(conn.close)
+        self.assertIn("problem_json", {r["name"] for r in conn.execute("PRAGMA table_info(quizzes)")})
+        pk = [r["name"] for r in sorted(conn.execute("PRAGMA table_info(quiz_scores)"), key=lambda r: r["pk"]) if r["pk"]]
+        self.assertEqual(pk, ["quiz_id", "answer_id", "seq"])
+        # quizzes の個別のトリガと、quiz_scores の追記のみのトリガが作り直されている
+        conn.execute("INSERT INTO quizzes(quiz_id, attempt_id, slot, source, problem_json) VALUES ('q1','a1',1,'reference','{}')")
+        conn.execute("INSERT INTO quiz_answers(answer_id, quiz_id, submitted_at_utc) VALUES ('an1','q1','2026-12-22T00:00:00Z')")
+        conn.execute("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q4_effect) VALUES ('q1','an1',1,'1')")
+        for sql in ("UPDATE quizzes SET problem_json='x'", "DELETE FROM quizzes", "UPDATE quiz_scores SET q4_effect='0'"):
+            with self.assertRaises(sqlite3.IntegrityError, msg=sql):
+                conn.execute(sql)
+        db.connect(path).close()
+        self.assertEqual(conn.execute("SELECT count(*) FROM quizzes").fetchone()[0], 1)
+
+    def test_old_quizzes_with_rows_is_not_guessed_and_rolls_back(self):
+        """旧 quizzes に行があれば止める。同じ取引の runs の作り直しも戻す。"""
+        path = self.tmp / "old.sqlite3"
+        old = self.make_old_db(path)
+        old.execute("INSERT INTO quizzes(quiz_id, attempt_id, slot, source) VALUES ('q1','a1',1,'reference')")
+        old.close()
+        with self.assertRaises(db.MigrationError) as ctx:
+            db.connect(path)
+        self.assertIn("problem_json", str(ctx.exception))
+        check = sqlite3.connect(str(path))
+        self.addCleanup(check.close)
+        self.assertNotIn("purpose", {r[1] for r in check.execute("PRAGMA table_info(runs)")})
+        self.assertNotIn("seq", {r[1] for r in check.execute("PRAGMA table_info(quiz_scores)")})
+        self.assertEqual(check.execute("SELECT count(*) FROM quizzes").fetchone()[0], 1)
 
     def test_old_runs_with_rows_is_not_guessed(self):
         path = self.tmp / "old.sqlite3"

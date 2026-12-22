@@ -31,10 +31,11 @@ DEMO_M9 = {
     "later_batch_rule": "P2-7 で確定",
 }
 
-# runner はデモの仮の値。image_digest は Day 1 隔離 PoC のイメージ、limits_id は L2 の現行版。
-# scorer_commit は L5 の採点器がまだないため、教材の固定 commit を置く（L5 の確定後に差し替える）。
+# image_digest は worker イメージ localhost/n1-worker:d2b の podman Image ID（`podman image inspect` の Id）。
+# レジストリの manifest digest ではない（interfaces §9.6 の決定）。limits_id は L2 の現行版。
+# scorer_commit は L5 の採点器の commit が決まるまで、教材の固定 commit を置く。
 DEMO_RUNNER = {
-    "image_digest": "sha256:8742017639728845d54fc9389d4e0a38fa127ac7ace4a761dd9a9b6aa84af522",
+    "image_digest": "sha256:349e1fddc8a2eedac2b00922c8a13aaa1a21ce8829f59f03fcb39c904de1631e",
     "limits_id": "L-2026.12.22-2",
     "scorer_commit": DEFAULT_MATERIALS_COMMIT,
 }
