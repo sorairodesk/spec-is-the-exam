@@ -8,7 +8,11 @@
 - partial: 仕様にあるが、コードかテストがない。
 - missing_requirement: 課題（L0 の台帳）にある要件が仕様にない。
 - unspecified_implementation: 仕様の裏付けがない公開関数が実装にある。内部ヘルパー（同じモジュールから
-  呼ばれる関数）、クラス、定数、import した名前は「機能」とみなさない。
+  呼ばれる関数）、クラス、定数は「機能」とみなさない。import した名前は、提出したほかのファイルに定義が
+  あるときだけ、定義のあるファイルまでたどって公開シンボルに数える（interfaces §9.8。標準ライブラリなどは数えない）。
+
+複数ファイルの提出では、いちばん浅い所の library_submission.py を入口にする。テストは test_files の全部
+（サブフォルダも含む）から探す。
 - unknown: 対応が取れない（宣言した R・AC が仕様にない、シンボルの形が読めない、コードを解析できない等）。
 
 赤＋・赤−は改訂差分の±とは別物で、AI 作者の推定も使わない。reason は人と機械に同じ文を返す。
@@ -160,18 +164,139 @@ class _Code:
     symbols: dict = field(default_factory=dict)  # 名前 → _Symbol（関数・クラス・代入・Class.method）
     functions: list = field(default_factory=list)  # 公開のトップレベル関数（行順）
     used_inside: set = field(default_factory=set)  # 同じモジュールの別の場所から参照される名前
+    unparsed_imports: dict = field(default_factory=dict)  # import した名前 → 解析できなかった定義先のファイル
 
     def source(self) -> dict:
         return {"file": self.file, "status": self.status, "error": self.error}
 
 
-def _scan_code(code_files: dict) -> _Code:
+_DEF_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_IMPORT_DEPTH = 16  # re-export をたどる段数の上限（循環 import でも止まる）
+
+
+def _depth(path: str) -> int:
+    return path.count("/")
+
+
+def _find_entry(code_files: dict) -> tuple[str | None, _Code | None]:
+    """採点の入口の library_submission.py。いちばん浅い所に1つだけあればそれを使う。"""
     paths = sorted(p for p in code_files if p.rsplit("/", 1)[-1] == SUBMISSION_FILE)
     if not paths:
-        return _Code(status="absent", error=f"{SUBMISSION_FILE} がない")
-    if len(paths) > 1:
-        return _Code(status="ambiguous", file=paths[0], error=f"{SUBMISSION_FILE} が複数ある: {', '.join(paths)}")
-    path = paths[0]
+        return None, _Code(status="absent", error=f"{SUBMISSION_FILE} がない")
+    top = min(_depth(p) for p in paths)
+    shallowest = [p for p in paths if _depth(p) == top]
+    if len(shallowest) > 1:
+        return None, _Code(status="ambiguous", file=shallowest[0],
+                           error=f"{SUBMISSION_FILE} が複数ある: {', '.join(shallowest)}")
+    return shallowest[0], None
+
+
+class _Modules:
+    """提出したファイルの間の `from X import name` を、定義のあるファイルまでたどる（AST だけ）。
+
+    モジュール名は library_submission.py のあるフォルダを起点に、`a.b` → `a/b.py` か `a/b/__init__.py`。
+    起点にないモジュール（標準ライブラリなど）はたどらない。
+    """
+
+    def __init__(self, code_files: dict, entry: str):
+        self.files = code_files
+        self.root = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
+        self._trees: dict[str, ast.Module | None] = {}
+
+    def tree(self, path: str) -> ast.Module | None:
+        if path not in self._trees:
+            text = self.files[path]
+            if isinstance(text, bytes):
+                text = text.decode("utf-8", "replace")
+            try:
+                self._trees[path] = ast.parse(text, filename=path)
+            except (SyntaxError, ValueError):
+                self._trees[path] = None
+        return self._trees[path]
+
+    def _path_for(self, dotted: str) -> str | None:
+        if not dotted or not all(p.isidentifier() for p in dotted.split(".")):
+            return None
+        base = self.root + dotted.replace(".", "/")
+        for cand in (base + ".py", base + "/__init__.py"):
+            if cand in self.files:
+                return cand
+        return None
+
+    def target(self, path: str, node: ast.ImportFrom) -> str | None:
+        """path のファイルにある from-import が指すファイル。"""
+        if node.level == 0:
+            return self._path_for(node.module or "")
+        rel = path[len(self.root):] if path.startswith(self.root) else path
+        package = rel.split("/")[:-1]  # __init__.py ならそのフォルダ、ほかは親のフォルダ
+        up = node.level - 1
+        if up > len(package):
+            return None
+        parts = package[: len(package) - up] + (node.module.split(".") if node.module else [])
+        return self._path_for(".".join(parts))
+
+    def find(self, path: str, name: str, depth: int = 0) -> tuple[str, ast.AST] | None | str:
+        """path で name に束縛される定義（ファイル, 節点）。解析できないファイルに当たったら、そのパス（str）。"""
+        if depth > _IMPORT_DEPTH:
+            return None
+        tree = self.tree(path)
+        if tree is None:
+            return path
+        for node in _top_statements(tree.body):
+            if isinstance(node, _DEF_TYPES) and node.name == name:
+                return path, node
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name == "*" or (alias.asname or alias.name) == name:
+                        target = self.target(path, node)
+                        if target is None:
+                            continue
+                        found = self.find(target, alias.name if alias.name != "*" else name, depth + 1)
+                        if found is not None:
+                            return found
+        return None
+
+
+def _add_definition(code: _Code, exported: str, file: str, node: ast.AST) -> None:
+    """公開名 exported で、file にある定義 node を記録する（クラスはメソッドも）。"""
+    kind = "class" if isinstance(node, ast.ClassDef) else "function"
+    sym = _Symbol(exported, kind, file, node.lineno, node.end_lineno or node.lineno)
+    code.symbols.setdefault(exported, sym)
+    if kind == "function":
+        code.functions.append(sym)
+        return
+    for item in node.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
+            qual = f"{exported}.{item.name}"
+            code.symbols.setdefault(qual, _Symbol(qual, "method", file, item.lineno, item.end_lineno or item.lineno))
+
+
+def _add_imports(code: _Code, modules: _Modules, path: str, node: ast.ImportFrom) -> None:
+    """library_submission.py の from-import のうち、提出したファイルに定義のあるものを公開シンボルにする。"""
+    target = modules.target(path, node)
+    if target is None:
+        return
+    for alias in node.names:
+        if alias.name == "*":
+            tree = modules.tree(target)
+            names = [n.name for n in _top_statements(tree.body) if isinstance(n, _DEF_TYPES)] if tree else []
+        else:
+            names = [alias.name]
+        for name in names:
+            exported = alias.asname or name
+            if exported.startswith("_"):
+                continue
+            found = modules.find(target, name)
+            if isinstance(found, str):
+                code.unparsed_imports.setdefault(exported, found)
+            elif found is not None and exported not in code.symbols:
+                _add_definition(code, exported, *found)
+
+
+def _scan_code(code_files: dict) -> _Code:
+    path, problem = _find_entry(code_files)
+    if problem is not None:
+        return problem
     text = code_files[path]
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
@@ -182,23 +307,16 @@ def _scan_code(code_files: dict) -> _Code:
         return _Code(status="unparsed", file=path, error=f"構文を解析できない（{line} 行目）" if line else "構文を解析できない")
 
     code = _Code(status="parsed", file=path)
+    modules = _Modules(code_files, path)
     defs: list[tuple[str, ast.AST]] = []
     for node in _top_statements(tree.body):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if isinstance(node, _DEF_TYPES):
             defs.append((node.name, node))
             if node.name.startswith("_"):
                 continue
-            kind = "class" if isinstance(node, ast.ClassDef) else "function"
-            sym = _Symbol(node.name, kind, path, node.lineno, node.end_lineno or node.lineno)
-            code.symbols.setdefault(node.name, sym)
-            if kind == "function":
-                code.functions.append(sym)
-            else:
-                for item in node.body:
-                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
-                        qual = f"{node.name}.{item.name}"
-                        code.symbols.setdefault(
-                            qual, _Symbol(qual, "method", path, item.lineno, item.end_lineno or item.lineno))
+            _add_definition(code, node.name, path, node)
+        elif isinstance(node, ast.ImportFrom):
+            _add_imports(code, modules, path, node)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
@@ -372,6 +490,10 @@ def matrix(spec: SpecDoc, code_files: dict, test_files: dict, ledger: dict, *, s
                     unknowns.append((f"code_{code.status}", f"{code.error}ため、{symbol} を確かめられない"))
                 elif code.status == "absent":
                     gaps.append(("code_absent", f"{SUBMISSION_FILE} がないので、{symbol} の実装がない"))
+                elif sym is None and symbol.split(".")[1] in code.unparsed_imports:
+                    unknowns.append(("code_unparsed",
+                                     f"{code.unparsed_imports[symbol.split('.')[1]]} の構文を解析できないため、"
+                                     f"{symbol} を確かめられない"))
                 elif sym is None:
                     gaps.append(("symbol_not_found", f"{symbol} が {code.file} の公開シンボルにない"))
                 else:
