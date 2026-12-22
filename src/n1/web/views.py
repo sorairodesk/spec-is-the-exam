@@ -417,15 +417,17 @@ def _artifact_block(artifact: Any, heading: str) -> str:
 
 # 提出するコードとテスト（P1・P2 の凍結）。提出の方法は、貼り付け、フォルダか ZIP のアップロード、
 # GitHub の 3 つで、同時に使えるのは 1 つ（interfaces §9.8）。
-# 貼り付けの上限は UI で先に検め、L3 の _text_files（件数・型）にも通す。アップロードがつながっていないと
-# フォームは application/x-www-form-urlencoded で送るので、本文の上限（Config.max_body_bytes）を
-# 符号化で超えないよう、貼り付けの 1 ファイルと合計の上限を小さめにしている。
+# 貼り付けの上限は UI で先に検め、L3 の _text_files（件数・型）にも通す。1 ファイルの上限は intake の
+# 1 ファイルの上限（256 KiB）にそろえる。合計は 4 欄（コード 1・テスト 3）のうち 3 欄分の 768 KiB にする。
+# アップロードがつながっていないとフォームは application/x-www-form-urlencoded で送り、非 ASCII の文字は
+# 1 バイトが 3 文字（%XX）に膨らむ。最悪でも 4 欄 × 256 KiB × 3 = 3 MiB で、本文の上限（L1 の
+# Config.max_body_bytes、既定 12 MiB）に収まる。
 # アップロードと GitHub の上限と検査は L3 の intake が持つ（UI は理由をそのまま見せる）。
 SUBMISSION_CODE_FILE = "library_submission.py"
 DEFAULT_TEST_FILE = "test_library_submission.py"
 SUBMISSION_TEST_SLOTS = 3
-MAX_SUBMISSION_FILE_BYTES = 64 * 1024
-MAX_SUBMISSION_TOTAL_BYTES = 192 * 1024
+MAX_SUBMISSION_FILE_BYTES = 256 * 1024
+MAX_SUBMISSION_TOTAL_BYTES = 768 * 1024
 
 
 def freeze_form(att: Any, request_id: str, *, connected: bool, upload_connected: bool = False,

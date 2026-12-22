@@ -1,7 +1,8 @@
 """L6：P1・P2 の提出画面から、フォルダ・ZIP のアップロードと GitHub で提出する（interfaces §9.8）。
 
-L1 の Request.multipart と L3 の intake（from_entries・from_zip・from_github・IntakeError）は並行して
-作られているため、ここでは仕様の形の偽の実装を差し込んで、UI の受け渡しと画面を確かめる。
+L3 の intake（from_entries・from_zip・from_github・IntakeError）は並行して作られているため、仕様の形の
+偽の実装を差し込んで、UI の受け渡しと画面を確かめる。multipart の読み取りは、多くのテストでは本文の形を
+固定した偽の読み取りを使い、RealMultipartTest で L1 の実物（Request.multipart）を通す。
 学生コードはバイト列・文字列として渡すだけで、読み込みも実行もしない。ネットワークも使わない。
 """
 
@@ -401,15 +402,19 @@ class P2IntakeTest(UiTest):
 
 # ---------------------------------------------------------------- 自動検出
 
+def fake_intake_module() -> types.ModuleType:
+    fake = types.ModuleType("n1.specgate.intake")
+    fake.IntakeError = FakeIntakeError
+    fake.from_entries = lambda entries, *, source=None: None
+    fake.from_zip = lambda data: None
+    fake.from_github = lambda url, ref, *, fetch=None: None
+    return fake
+
+
 class IntakeDetectTest(unittest.TestCase):
-    def test_detect_picks_intake_module_and_request_multipart(self):
-        fake = types.ModuleType("n1.specgate.intake")
-        fake.IntakeError = FakeIntakeError
-        fake.from_entries = lambda entries, *, source=None: None
-        fake.from_zip = lambda data: None
-        fake.from_github = lambda url, ref, *, fetch=None: None
-        with mock.patch.dict(sys.modules, {"n1.specgate.intake": fake}), \
-                mock.patch.object(Request, "multipart", create=True, new=lambda self: ["parts"]):
+    def test_detect_picks_intake_module_and_real_request_multipart(self):
+        fake = fake_intake_module()
+        with mock.patch.dict(sys.modules, {"n1.specgate.intake": fake}):
             slot = svc.Services.detect().intake
         self.assertIs(slot.from_entries, fake.from_entries)
         self.assertIs(slot.from_zip, fake.from_zip)
@@ -417,19 +422,80 @@ class IntakeDetectTest(unittest.TestCase):
         self.assertIs(slot.error, FakeIntakeError)
         self.assertTrue(slot.upload_connected)
         self.assertTrue(slot.github_connected)
-        probe = Request("POST", "/", {}, {}, {}, b"")
-        with mock.patch.object(Request, "multipart", create=True, new=lambda self: ["parts"]):
-            self.assertEqual(slot.multipart(probe), ["parts"])
+        # L1 の実物の Request.multipart がつながる
+        body = multipart_body({"code": "x"}, [("folder", "proj/pkg/a.py", b"A = 1\n")])
+        probe = Request("POST", "/", {}, {"content-type": f"multipart/form-data; boundary={BOUNDARY}"}, {}, body)
+        parts = slot.multipart(probe)
+        self.assertEqual([(p.name, p.filename, p.data) for p in parts],
+                         [("code", None, b"x"), ("folder", "proj/pkg/a.py", b"A = 1\n")])
 
-    def test_detect_without_intake_is_not_connected(self):
+    def test_detect_without_intake_keeps_l1_reader_but_upload_is_not_connected(self):
         with mock.patch.dict(sys.modules, {"n1.specgate.intake": None}):
             slot = svc.Services.detect().intake
         self.assertIsNone(slot.from_entries)
         self.assertIsNone(slot.error)
+        self.assertIsNotNone(slot.multipart)  # L1 の multipart は入っている
+        self.assertFalse(slot.upload_connected)
         self.assertFalse(slot.github_connected)
-        if not hasattr(Request, "multipart"):
-            self.assertIsNone(slot.multipart)
-            self.assertFalse(slot.upload_connected)
+
+
+# ---------------------------------------------------------------- 実物の L1 multipart を通す
+
+class RealMultipartTest(UiTest):
+    """偽の読み取りではなく、L1 の Request.multipart とテストクライアントの multipart= で送る。"""
+
+    def setUp(self):
+        super().setUp()
+        self.intake = FakeIntake()
+        self.freeze = RecordingFreeze(stub_freeze)
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(freeze=self.freeze),
+            intake=intake_slot(self.intake, multipart=lambda req: req.multipart()),
+        ))
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+
+    def send(self, fields: dict, files: list):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        base = {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")}
+        base.update(fields)
+        parts = [(k, None, None, v.encode("utf-8")) for k, v in base.items()]
+        parts += [(name, filename, "text/x-python", data) for name, filename, data in files]
+        return self.student.request("POST", f"/ui/attempts/{self.aid}/freeze", multipart=parts)
+
+    def test_folder_with_subfolders_reaches_from_entries_with_relative_paths(self):
+        files = [("folder", "proj/library_submission.py", CODE.encode()),
+                 ("folder", "proj/pkg/helpers.py", b"X = 1\n"),
+                 ("folder", "proj/tests/test_loan.py", TEST.encode()),
+                 ("zip", "", b"")]
+        r = self.send({"code": "", "test_body_1": "", "github_url": "", "github_ref": ""}, files)
+        self.assertEqual(r.status, 200, r.text[:500])
+        self.assertEqual(self.intake.calls, [("entries", [
+            ("proj/library_submission.py", CODE.encode()), ("proj/pkg/helpers.py", b"X = 1\n"),
+            ("proj/tests/test_loan.py", TEST.encode())], {"kind": "folder"})])
+        self.assertEqual(self.freeze.calls[0]["source"], {"kind": "folder"})
+
+    def test_paste_through_real_multipart_keeps_crlf_normalisation(self):
+        r = self.send({"code": "a = 1\r\n", "test_body_1": TEST, "test_name_1": views.DEFAULT_TEST_FILE}, [])
+        self.assertEqual(r.status, 303, r.text[:500])
+        self.assertEqual(self.freeze.calls, [{"code_files": {"library_submission.py": "a = 1\n"},
+                                              "test_files": {"test_library_submission.py": TEST}}])
+
+    def test_broken_multipart_body_is_422_and_does_not_freeze(self):
+        r = self.student.post(f"/ui/attempts/{self.aid}/freeze", body=b"--x\r\nbroken",
+                              headers={"Content-Type": "multipart/form-data; boundary=x"})
+        self.assertEqual(r.status, 422, r.text[:300])
+        self.assertEqual(self.freeze.calls, [])
+
+
+class PasteLimitTest(unittest.TestCase):
+    def test_worst_case_urlencoded_paste_fits_body_limit(self):
+        from n1.api.deps import Config
+        slots = 1 + views.SUBMISSION_TEST_SLOTS
+        # 非 ASCII は 1 バイトが %XX の 3 文字になる。4 欄とも上限まで埋めても本文の上限に収まる
+        self.assertLessEqual(slots * views.MAX_SUBMISSION_FILE_BYTES * 3, Config(data_dir="unused").max_body_bytes)
+        self.assertLess(views.MAX_SUBMISSION_TOTAL_BYTES, slots * views.MAX_SUBMISSION_FILE_BYTES)
 
 
 if __name__ == "__main__":
