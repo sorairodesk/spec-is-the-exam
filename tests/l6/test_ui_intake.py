@@ -504,6 +504,7 @@ def zip_bytes(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+NO_JUSTFILE = {"justfile": False, "recipes": {"setup": False, "run": False}}  # 本物の intake が足す結果
 PROJECT = {
     "proj/library_submission.py": b"from pkg.helpers import X\n",
     "proj/pkg/__init__.py": b"",
@@ -564,7 +565,7 @@ class RealIntakeTest(UiTest):
         files = [("folder", path, data) for path, data in PROJECT.items()] + [("zip", "", b"")]
         r, freeze_p1 = self.send(files)
         self.assertEqual(r.status, 200, r.text[:500])
-        self.assert_forwarded(freeze_p1, {"kind": "folder"})
+        self.assert_forwarded(freeze_p1, {"kind": "folder", **NO_JUSTFILE})
         for text in ("pkg/helpers.py", "tests/test_loan.py", "README.md", "Folder upload"):
             self.assertIn(text, r.text)
 
@@ -572,7 +573,7 @@ class RealIntakeTest(UiTest):
         data = zip_bytes(PROJECT)
         r, freeze_p1 = self.send([("zip", "proj.zip", data), ("folder", "", b"")])
         self.assertEqual(r.status, 200, r.text[:500])
-        self.assert_forwarded(freeze_p1, {"kind": "zip", "sha256": hashlib.sha256(data).hexdigest()})
+        self.assert_forwarded(freeze_p1, {"kind": "zip", "sha256": hashlib.sha256(data).hexdigest(), **NO_JUSTFILE})
         self.assertIn(hashlib.sha256(data).hexdigest(), r.text)
 
     def test_github_records_commit_sha(self):
@@ -594,7 +595,7 @@ class RealIntakeTest(UiTest):
         self.assertEqual(urls, ["https://api.github.com/repos/owner/repo/commits/main",
                                 f"https://codeload.github.com/owner/repo/zip/{sha}"])
         self.assert_forwarded(freeze_p1, {"kind": "github", "repo": "owner/repo", "ref": "main", "commit_sha": sha,
-                                          "zip_sha256": hashlib.sha256(archive).hexdigest()})
+                                          "zip_sha256": hashlib.sha256(archive).hexdigest(), **NO_JUSTFILE})
         self.assertIn(sha, r.text)
 
     def test_real_intake_errors_are_422_pages(self):
