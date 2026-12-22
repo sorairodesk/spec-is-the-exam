@@ -16,6 +16,7 @@ from l6_helpers import (
     SECRET_MARKER,
     StubChange,
     StubGate,
+    StubGenerate,
     StubProvider,
     UiTest,
     form_post,
@@ -210,9 +211,21 @@ class NotConnectedTest(UiTest):
         with mock.patch.dict(sys.modules, absent):
             detected = svc.Services.detect()
         self.assertFalse(detected.spec.gate_connected)
-        self.assertFalse(detected.generation.connected)
+        self.assertIsNone(detected.spec.generate)
+        self.assertIsNone(detected.generation.provider)
         for name in ("release", "record_view", "card_for_attempt", "submit_prediction"):
             self.assertIsNone(getattr(detected.change, name), name)
+
+    @unittest.skipUnless(importlib.util.find_spec("n1.specgate") is not None, "L3（n1.specgate）がまだない")
+    def test_auto_detect_binds_real_l3_generate(self):
+        import n1.specgate as spec_mod
+
+        detected = svc.Services.detect()
+        self.assertIs(detected.spec.generate, spec_mod.generate)
+        # UI が渡すキーワード引数を L3 の generate が受け付ける
+        params = inspect.signature(spec_mod.generate).parameters
+        for kw in ("actor_id", "request_id", "spec_json", "expected_revision", "provider"):
+            self.assertIn(kw, params)
 
     @unittest.skipUnless(importlib.util.find_spec("n1.change") is not None, "L4（n1.change）がまだない")
     def test_auto_detect_binds_real_l4(self):
@@ -234,10 +247,12 @@ class FlowWithStubsTest(UiTest):
         super().setUp()
         self.gate = StubGate()
         self.provider = StubProvider()
+        self.generate = StubGenerate()
         self.change = StubChange()
         self.saved_specs = []
         svc.install(self.app.ctx, svc.Services(
-            spec=svc.SpecGateSlot(parse=self.gate.parse, run_gate=self.gate.run_gate, save_spec=self._save_spec, freeze=stub_freeze),
+            spec=svc.SpecGateSlot(parse=self.gate.parse, run_gate=self.gate.run_gate, save_spec=self._save_spec, freeze=stub_freeze,
+                                  generate=self.generate),
             generation=svc.GenerationSlot(provider=self.provider),
             change=svc.ChangeSlot(release=self.change.release, record_view=self.change.record_view,
                                   card_for_attempt=self.change.card_for_attempt, submit_prediction=self.change.submit_prediction),
@@ -294,12 +309,21 @@ class FlowWithStubsTest(UiTest):
         self.assertEqual(spec["acceptance_criteria"], [])
 
     def test_generation_is_shown_as_replay(self):
-        r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", self.editor_fields())
+        fields = self.editor_fields()
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
         self.assertEqual(r.status, 200, r.text)
+        # L3 の generate に、フォームの仕様・revision・request_id と差し込み口の provider を渡す
+        call = self.generate.calls[0]
+        self.assertEqual(call["expected_revision"], 1)
+        self.assertEqual(call["request_id"], fields["request_id"])
+        self.assertIs(call["provider"], self.provider)
+        self.assertEqual(call["spec_json"]["fields"]["purpose"], "R3 の期限を管理する")
         self.assertEqual(self.provider.calls[0]["phase"], "P1")
         self.assertIn("⟲ 保存済み生成物の再生", r.text)
         self.assertIn("a" * 64, r.text)
         self.assertIn("library_submission.py", r.text)
+        self.assertIn("5" * 64, r.text)  # meta の spec_sha
+        self.assertIn("記録済みの生成物", r.text)
 
     def test_generation_guard_state_and_owner(self):
         other = self.login("student")
@@ -310,6 +334,7 @@ class FlowWithStubsTest(UiTest):
         form_post(self.student, "/ui/switch", {"role": "professor"})
         r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", {"request_id": "ui-prof", "revision": "1", "purpose": "x"})
         self.assertEqual(r.status, 403)
+        self.assertEqual(self.generate.calls, [])
         self.assertEqual(self.provider.calls, [])
 
     def test_full_flow_draft_to_revising(self):
@@ -439,6 +464,56 @@ class FlowWithStubsTest(UiTest):
         })
         self.assertEqual(long.status, 422)
         self.assertEqual(self.change.predictions, [])
+
+
+@unittest.skipUnless(importlib.util.find_spec("n1.specgate") is not None, "L3（n1.specgate）がまだない")
+class RealL3GenerateTest(UiTest):
+    """画面から本物の L3 generate を通す。provider だけスタブにする（再生データの有無に依らないため）。"""
+
+    editor_fields = FlowWithStubsTest.editor_fields
+
+    def setUp(self):
+        super().setUp()
+        from n1.specgate import generate
+
+        self.provider = StubProvider()
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(generate=generate),
+            generation=svc.GenerationSlot(provider=self.provider),
+        ))
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+
+    def _artifact_rows(self) -> int:
+        with contextlib.closing(self.app.ctx.connect()) as conn:
+            return conn.execute("SELECT COUNT(*) FROM generation_artifacts WHERE attempt_id=?", (self.aid,)).fetchone()[0]
+
+    def test_generate_records_and_resend_does_not_duplicate(self):
+        fields = self.editor_fields()
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
+        self.assertEqual(r.status, 200, r.text)
+        self.assertIn("⟲ 保存済み生成物の再生", r.text)
+        self.assertIn("a" * 64, r.text)
+        self.assertIn("記録済みの生成物", r.text)
+        self.assertEqual(self.provider.calls[0]["phase"], "P1")
+        self.assertEqual(self._artifact_rows(), 1)
+        self.assertNotIn("同じ要求の再送", r.text)
+        again = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
+        self.assertEqual(again.status, 200, again.text)
+        self.assertIn("同じ要求の再送", again.text)
+        self.assertEqual(self._artifact_rows(), 1)
+        self.assertEqual(len(self.provider.calls), 1)
+
+    def test_stale_revision_and_other_user_are_refused_by_l3_or_ui(self):
+        stale = form_post(self.student, f"/ui/attempts/{self.aid}/generate", self.editor_fields(revision="0"))
+        self.assertEqual(stale.status, 409, stale.text)
+        fields = self.editor_fields()
+        form_post(self.student, "/ui/switch", {"role": "professor"})
+        prof = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
+        self.assertEqual(prof.status, 403)
+        self.assertEqual(self._artifact_rows(), 0)
+        self.assertEqual(self.provider.calls, [])
 
 
 class StaffAssetsTest(UiTest):
