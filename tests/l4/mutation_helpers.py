@@ -15,12 +15,14 @@ READ = directory_reader(MATERIALS)
 TEMPLATE_IDS = ("MUT-C2-A2-01", "MUT-C1-A3-01", "MUT-C6-A4-01", "MUT-SH-A1-01", "MUT-SH-A5-01", "MUT-SH-A7-01")
 
 
-def template_doc(tid: str) -> dict:
-    return json.loads((MATERIALS / "mutation" / "templates" / ("%s.v2.json" % tid)).read_text(encoding="utf-8"))
+def template_doc(tid: str, version: str = "v3") -> dict:
+    """出題に使う版は v3（K-2026.12.22-3。v2 に slot_order を足したもの）。"""
+    path = MATERIALS / "mutation" / "templates" / ("%s.%s.json" % (tid, version))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def template(tid: str):
-    return load_template(template_doc(tid), READ)
+def template(tid: str, version: str = "v3"):
+    return load_template(template_doc(tid, version), READ)
 
 
 def reference_files(version: str) -> dict[str, bytes]:

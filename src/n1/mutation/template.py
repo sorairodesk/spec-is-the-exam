@@ -61,6 +61,12 @@ class MutationTemplate:
     reference_pair: Mapping[str, Any]
     doc: Mapping[str, Any] = field(compare=False, repr=False)
 
+    @property
+    def slot_order(self) -> tuple[str, str] | None:
+        """v3 の slot_order.order（order[i] の問題を quiz_slot_{i+1} に置く）。v2 以前は None。"""
+        so = self.doc.get("slot_order")
+        return tuple(so["order"]) if isinstance(so, Mapping) else None  # type: ignore[return-value]
+
     def key(self, kind: str) -> dict:
         role = kind.lower()
         return quiz_mod.problem_key(kind, self.q2["%s_key" % role], self.q3["accepted"][role],
@@ -271,6 +277,15 @@ def load_template(doc: Mapping[str, Any], read: Reader) -> MutationTemplate:
             n = len(T.locate(spec, {"library_submission.py": data}).matches)
             if n != 1:
                 problems.append("checked_references %s で一致が %d か所" % (ref, n))
+
+    # 枠の並び順（v3 から。v2 以前には無く、その場合は出題できない＝prepare.slot_order が UndecidedPolicy）
+    if "slot_order" in doc:
+        so = doc["slot_order"] if isinstance(doc["slot_order"], Mapping) else {}
+        order = so.get("order")
+        if not isinstance(order, list) or sorted(order) != ["NO", "YES"]:
+            problems.append("slot_order.order が YES と NO の並びでない")
+        elif "slots" in so and so["slots"] != {"quiz_slot_%d" % (i + 1): k for i, k in enumerate(order)}:
+            problems.append("slot_order.slots が slot_order.order と合わない")
 
     if problems:
         raise TemplateInvalid(tid, problems)

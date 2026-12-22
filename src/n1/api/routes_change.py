@@ -7,8 +7,10 @@
 | GET  /attempts/{attempt_id}/change | 本人・教授 | カード。本人の初回閲覧を記録する |
 | POST /attempts/{attempt_id}/prediction | 本人 | 影響予測の固定（CHANGE_OPEN → REVISING）。If-Match は Attempt の revision |
 | GET  /attempts/{attempt_id}/prediction | 本人・教授 | 固定した予測（点は教授にだけ返す） |
+| GET  /attempts/{attempt_id}/quizzes | 本人・教授 | 変異 Quiz 2 問。本人には問題だけ、教授には出題の記録と鍵も |
+| POST /attempts/{attempt_id}/quiz_answers | 本人 | 2 問の回答（PREDICTING → ORAL_PENDING）。If-Match は Attempt の revision |
 
-学生への応答に、未公開カード・鍵（影響する AC・維持する AC）・点を入れない。
+学生への応答に、未公開カード・鍵（影響する AC・維持する AC、Quiz の正解と YES/NO）・点を入れない。
 """
 
 from __future__ import annotations
@@ -18,9 +20,10 @@ from n1.api.router import Request, Response, Router
 from n1.change import prediction as prediction_mod
 from n1.change import publication as release_mod
 from n1.change.materials import ExamMaterials
-from n1.contracts import Forbidden, NotFound, StateConflict
+from n1.contracts import AttemptState, Forbidden, NotFound, StateConflict
 from n1.core import attempts, canonical
 from n1.core.manifest import get_exam_version
+from n1.mutation import answers as answers_mod
 
 router = Router()
 
@@ -168,3 +171,38 @@ def get_prediction(req: Request) -> Response:
             return Response.json(pred)
         pred["m5"] = prediction_mod.score_attempt(conn, att.attempt_id, _resolver(req))
         return Response.json(pred)
+
+
+# ---------------------------------------------------------------- 変異 Quiz
+
+@router.get("/attempts/{attempt_id}/quizzes")
+def get_quizzes(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _readable_attempt(conn, req, user.user_id)
+        staff = att.student_id != user.user_id
+        if not staff and att.state not in (AttemptState.PREDICTING, AttemptState.ORAL_PENDING,
+                                           AttemptState.READY, AttemptState.FINAL):
+            raise StateConflict("Quiz はまだ開いていない")
+        body = {
+            "attempt_id": att.attempt_id,
+            "state": att.state.value,
+            "revision": att.revision,
+            "quizzes": answers_mod.quiz_views(conn, att.attempt_id, staff=staff),
+        }
+        return Response.json(body, headers=_replay_headers(False, att.revision))
+
+
+@router.post("/attempts/{attempt_id}/quiz_answers")
+def post_quiz_answers(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = attempts.get_attempt(conn, req.path_params["attempt_id"])
+        if att.student_id != user.user_id:
+            raise Forbidden("Quiz に答えられるのは本人だけ")
+        request_id, revision = mutation_headers(req)
+        result, replayed = answers_mod.submit_answers(
+            conn, att.attempt_id, req.json(),
+            actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+        )
+        return Response.json(result, headers=_replay_headers(replayed, result["revision"]))

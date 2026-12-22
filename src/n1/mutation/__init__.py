@@ -2,6 +2,7 @@
 
 型 QuizPair・FallbackDecision は当面ここで定義する（Day 3 以降に n1.contracts へ移す。L1）。
 """
+from .answers import quiz_views, score_machine, student_quiz, submit_answers
 from .pair import (FallbackDecision, PreparationPending, QuizPair, QuizProblem, UndecidedPolicy,
                    build_quiz_pair, build_reference_pair, choose_quiz_pair)
 from .prepare import assign_slots, prepare_quiz, quiz_effects, slot_order, student_view
@@ -11,6 +12,7 @@ from .template import (MutationTemplate, TemplateInvalid, candidate_order, direc
 from .transforms import KINDS, TransformError
 
 __all__ = [
+    "quiz_views", "score_machine", "student_quiz", "submit_answers",
     "FallbackDecision", "PreparationPending", "QuizPair", "QuizProblem", "UndecidedPolicy",
     "build_quiz_pair", "build_reference_pair", "choose_quiz_pair",
     "assign_slots", "prepare_quiz", "quiz_effects", "slot_order", "student_view",
