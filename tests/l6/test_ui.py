@@ -1,7 +1,12 @@
 """L6 最小 UI の受け入れテスト（Day 2）。"""
 
 import contextlib
+import importlib.util
+import inspect
 import json
+import sys
+import unittest
+from unittest import mock
 
 from n1.api import deps
 from n1.api.testing import Client
@@ -200,10 +205,26 @@ class NotConnectedTest(UiTest):
             self.assertIn("未接続", r.text)
 
     def test_auto_detect_without_modules_is_not_connected(self):
-        detected = svc.Services.detect()
+        # L3・L4・L5 の有無に依らず「モジュールがないとき」を作る（None を置くと import が ModuleNotFoundError になる）
+        absent = {name: None for name in ("n1.specgate", "n1.generation", "n1.change")}
+        with mock.patch.dict(sys.modules, absent):
+            detected = svc.Services.detect()
         self.assertFalse(detected.spec.gate_connected)
         self.assertFalse(detected.generation.connected)
-        self.assertIsNone(detected.change.release)
+        for name in ("release", "record_view", "card_for_attempt", "submit_prediction"):
+            self.assertIsNone(getattr(detected.change, name), name)
+
+    @unittest.skipUnless(importlib.util.find_spec("n1.change") is not None, "L4（n1.change）がまだない")
+    def test_auto_detect_binds_real_l4(self):
+        import n1.change as change_mod
+
+        detected = svc.Services.detect()
+        for name in ("release", "record_view", "card_for_attempt", "submit_prediction"):
+            self.assertIs(getattr(detected.change, name), getattr(change_mod, name), name)
+        # UI が渡すキーワード引数を L4 の submit_prediction が受け付ける
+        params = inspect.signature(change_mod.submit_prediction).parameters
+        for kw in ("change_set", "keep_set", "reasons", "actor_id", "request_id", "expected_revision", "none_change", "none_keep"):
+            self.assertIn(kw, params)
 
 
 class FlowWithStubsTest(UiTest):
