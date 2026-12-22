@@ -8,6 +8,11 @@
 | POST /quizzes/{quiz_id}/q4 | 教授 | Q4 の人手点（q4_a・q4_b ∈ 0, 1/2, 1） |
 | POST /attempts/{attempt_id}/grade/professor_inputs | 教授 | 教授の枠（P1 判断・仕様の改訂・転換判断） |
 | GET  /attempts/{attempt_id}/grade | 教授・本人 | 教授は今の成績の全体、本人は FINAL の後の確定点だけ |
+| GET・PUT /exam-versions/{id}/points（`/exam_versions/` も同じ） | 教授 | v2 の配点。PUT は {points:{項目:点}}、合計 100・公開前だけ。If-Match は保存の数 |
+| POST /attempts/{attempt_id}/written/{item_id} | 学生 | 記述（stack_rationale）の答え {body}。凍結前だけ |
+| POST /attempts/{attempt_id}/written/{item_id}/decision | 教授 | {choice: right・partly・wrong}。点になるのはこの判定だけ（提案は参考） |
+| POST /attempts/{attempt_id}/presentation | 教授 | スライドの {craft, delivery} |
+| GET  /attempts/{attempt_id}/review | 教授 | 記述ごとの答え・提案・判定・点、足りないもの、Finalize を押せるか |
 | POST /attempts/{attempt_id}/ready | 教授 | ORAL_PENDING → READY |
 | POST /attempts/{attempt_id}/finalize | 教授 | READY → FINAL |
 | POST /attempts/{attempt_id}/grade/refresh_ready | 教授 | READY のまま成績と M8 を取り直す（revision は進まない） |
@@ -39,7 +44,10 @@ from n1.grading import amend as amend_mod
 from n1.grading import grade as grade_mod
 from n1.grading import m9 as m9_mod
 from n1.grading import oral as oral_mod
+from n1.grading import points as points_mod
 from n1.grading import quiz as quiz_mod
+from n1.grading import review as review_mod
+from n1.grading import written as written_mod
 
 router = Router()
 
@@ -130,6 +138,7 @@ def post_professor_inputs(req: Request) -> Response:
         request_id, revision = mutation_headers(req)
         result, replayed = grade_mod.record_professor_inputs(
             conn, att.attempt_id, req.json(), actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+            resolver=_resolver(req),
         )
         return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
 
@@ -258,6 +267,78 @@ def get_m9_classification(req: Request) -> Response:
         att = _professor_attempt(conn, req, user.user_id)
         return Response.json({"attempt_id": att.attempt_id, "classification": m9_mod.classification(conn, att.attempt_id)},
                              headers=_headers(False, att.revision))
+
+
+# ---------------------------------------------------------------- 配点（v2）・記述・スライド
+
+def _points_get(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        view = points_mod.points_view(conn, ev.exam_version_id, _resolver(req))
+        return Response.json(view, headers=_headers(False, view["versions"]))
+
+
+def _points_put(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev = _professor_exam_version(conn, req, user.user_id)
+        _, count = mutation_headers(req)
+        view = points_mod.save_points(conn, ev.exam_version_id, req.json(), actor_id=user.user_id,
+                                      expected_count=count, resolver=_resolver(req))
+        return Response.json(view, headers=_headers(False, view["versions"]))
+
+
+# 仕様書は /exam-versions/、既存の M9・amendments は /exam_versions/。両方で受ける
+for _prefix in ("/exam-versions", "/exam_versions"):
+    router.get(_prefix + "/{exam_version_id}/points")(_points_get)
+    router.put(_prefix + "/{exam_version_id}/points")(_points_put)
+
+
+@router.post("/attempts/{attempt_id}/written/{item_id}")
+def post_written_answer(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        result, replayed = written_mod.submit_answer(
+            conn, req.path_params["attempt_id"], req.path_params["item_id"], req.json(), actor_id=user.user_id,
+            request_id=request_id, expected_revision=revision, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+@router.post("/attempts/{attempt_id}/written/{item_id}/decision")
+def post_written_decision(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        result, replayed = written_mod.record_decision(
+            conn, req.path_params["attempt_id"], req.path_params["item_id"], req.json(), actor_id=user.user_id,
+            request_id=request_id, expected_revision=revision, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+@router.post("/attempts/{attempt_id}/presentation")
+def post_presentation(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        request_id, revision = mutation_headers(req)
+        result, replayed = review_mod.record_presentation(
+            conn, att.attempt_id, req.json(), actor_id=user.user_id, request_id=request_id,
+            expected_revision=revision, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+@router.get("/attempts/{attempt_id}/review")
+def get_review(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        view = review_mod.review_view(conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req))
+        return Response.json(view, headers=_headers(False, att.revision))
 
 
 # ---------------------------------------------------------------- RubricAmendment
