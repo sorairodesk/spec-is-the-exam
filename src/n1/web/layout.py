@@ -1,0 +1,44 @@
+"""ページの枠（L6）。ヘッダー、ユーザー欄、通知、学生の段階の線を 1 か所で作る。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from n1.api.render import Raw, escape as e, render_file
+from n1.web.components import hidden, stage_bar
+from n1.web.strings import DEFAULT_LANG, t
+
+TEMPLATES = Path(__file__).resolve().parent / "templates"
+STATIC = Path(__file__).resolve().parent / "static"
+
+
+def user_bar(user: Any) -> Raw:
+    if user is None:
+        return Raw(f'<span class="user"><a href="/ui/login">{e(t("common_log_in"))}</a></span>')
+    is_prof = user.role == "professor"
+    role_label = t("common_role_professor") if is_prof else t("common_role_student")
+    other = "student" if is_prof else "professor"
+    switch_label = t("common_switch_to_student") if is_prof else t("common_switch_to_professor")
+    return Raw(
+        '<span class="user">'
+        f'<span>{e(user.display_name)} ({e(role_label)})</span>'
+        f'<form class="inline" method="post" action="/ui/switch">{hidden("role", other)}'
+        f'<button type="submit" class="btn">{e(switch_label)}</button></form>'
+        f'<form class="inline" method="post" action="/ui/logout"><button type="submit" class="btn">{e(t("common_log_out"))}</button></form>'
+        '</span>'
+    )
+
+
+def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None, stage: int | None = None) -> str:
+    """ページ全体の HTML。stage は学生の画面の段階（1〜8）。指定すると上に 8 本の線を置く。"""
+    return render_file(
+        TEMPLATES / "base.html",
+        lang=DEFAULT_LANG,
+        title=title,
+        demo_note=t("common_demo_note"),
+        stage=stage_bar(stage) if stage else Raw(""),
+        user_bar=user_bar(user),
+        notice=Raw(f'<p class="notice" role="status">{e(notice)}</p>') if notice else Raw(""),
+        main=main,
+    )

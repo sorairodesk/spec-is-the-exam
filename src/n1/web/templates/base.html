@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="ja">
+<html lang="$lang">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>$title | The Spec Is the Exam</title>
+<link rel="stylesheet" href="/ui/static/tokens.css">
 <link rel="stylesheet" href="/ui/static/app.css">
 </head>
 <body>
+$stage
 <header class="top">
   <a class="brand" href="/ui/">The Spec Is the Exam</a>
-  <span class="demo-note">合成デモ（実在の学生・成績ではありません）</span>
+  <span class="demo-note">$demo_note</span>
   $user_bar
 </header>
 <main>
