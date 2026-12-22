@@ -464,3 +464,23 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 **HTTP（L5）**
 - `GET`／`PUT /exam-versions/{id}/points`（教授）、`POST /attempts/{id}/written/{item_id}`（学生、本文）、`POST /attempts/{id}/written/{item_id}/decision`（教授、`choice`）、`POST /attempts/{id}/presentation`（教授、`craft`・`delivery`）。
 - 教授の1人分の画面のために、項目ごとの答え・提案・判定・点をまとめて返す `GET /attempts/{id}/review` を置く。
+
+### 9.10 変更票（M1 の転換時の判断ログ）（12/22 21:xx 決定。設計 §2.2・§4 M1 の必須項目が未実装と分かったため）
+
+表 `change_tickets` はあるが、書く処理がなく、P2 の凍結も変更票を確かめていなかった。設計は、転換時の判断1件を必須とし、変更票と兼用して同じ判断を二度入力させない、と決めている。
+
+- 口（L4、`n1.change`）：`submit_ticket(conn, attempt_id, actor_id, body, …)` と `POST /attempts/{id}/change-ticket`。教授と本人は `GET /attempts/{id}/change-ticket` で読める。他人は 403。
+- 書けるのは REVISING のあいだ、P2 の凍結の前だけ。それ以外は 409。1つの Attempt に1件で、確定したあとの別の内容は 409、同じ要求の再送は冪等。
+- 本文：`variant`（変更点）、`invariant`（維持点）、`affected`（R/AC の ID の一覧。教員台帳にない ID は 422）、`options`（ちょうど3件。各 `title`・`cost`）、`recommendation`（選んだ案の番号）、`reason`（学生の決定と理由。R の ID を含む）、`cost`（選んだ案の代償）。空欄と「なし」は、M1 と同じ規則で 422。`parent_p1_sha` と `change_release_id` はサーバーが付ける。
+- 同じ取引で `decisions` に `phase='P2'` の行も書く。`reason` と `cost` は変更票の値、`rejected_alternative` は選ばなかった2案の `title` をつなげた文。`traceability.md` と既存の表示は、この行を読む。
+- P2 の凍結（REVISING → PREDICTING）には、変更票が要る。L3 の `freeze_p2` は、snapshot を作って Run を起こす前に確かめて 409 を返す。L1 の `EVIDENCE_REQUIREMENTS` にも足す。
+- 学生の画面は、予測を確定したあとの段（5 Submit again）の前に、変更票の欄を出す。教授の1人分の画面は、転換判断（P2-TURN-DECISION）の行に変更票を出す。自動の採点はしない。
+- 変更票を求めるようになる前に P2 へ進んだ Attempt は、そのままにする（遡って要求しない）。
+
+### 9.11 教材の英語の表示（12/22 21:xx 決定）
+
+画面は英語にするが、カード・問題文・口頭の問いの原文は日本語で、ハッシュで固定してある。原文、期待値、マニフェストは変えない。
+
+- L0 が、表示だけに使う訳を `materials/display/en-student.json`（公開後に学生へ見せてよいもの）と `en-staff.json`（職員だけ）に置く。1件は `asset`（`materials/` からの相対パス）、`pointer`（JSON Pointer）、`source_sha256`（原文の文字列の UTF-8 の SHA-256）、`text`。
+- L6 は、原文の SHA-256 で訳を引く。一致しなければ原文を出す。訳は採点に使わず、記録するのも原文の版のままにする。
+- 学生の画面は `en-staff.json` を読まない。未公開のカードや問いの訳を、公開前の画面に出さない。
