@@ -32,7 +32,8 @@ from n1.contracts import CaseResult, RunResult, StepObservation
 
 from . import limits as limits_mod
 
-IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d2b")
+# d3：サブフォルダとパッケージの提出を import できるハーネス（interfaces §9.8）。ハーネスはイメージに焼き込む
+IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d3")
 # 公式の契約モジュール（interfaces §9.2）。run_cases は学生が出した library_contract.py を必ずこれで置き換える。
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT_PATH = REPO_ROOT / "materials" / "public" / "library_contract.py"
@@ -46,15 +47,36 @@ KINDS = ("state", "return", "raise")
 
 @dataclass(frozen=True)
 class RunMeta:
-    """run_cases の呼び出し情報（interfaces §7 の L2）。n1.contracts に無いのでここに置く。"""
+    """run_cases の呼び出し情報（interfaces §7 の L2）。n1.contracts に無いのでここに置く。
+
+    code_role は変異の Run（purpose=mutation）で、コードが原版（"original"）か変異版（"mutant"）か。
+    podman の実行には使わない。偽の実行器（FakeRunner）が返す観測を選ぶのにだけ使う。
+    """
     run_id: str
     exam_version_id: str | None = None
     attempt_id: str | None = None
     snapshot_id: str | None = None
+    code_role: str | None = None
+
+
+DEFAULT_DATA_DIR = "~/n1-data"
+
+
+def resolve_data_dir(preferred: str | os.PathLike | None = None) -> str:
+    """監督記録を置くデータディレクトリ。環境変数 N1_DATA_DIR、preferred、~/n1-data の順に決める。
+
+    preferred はアプリのデータディレクトリ（serve --data、Config.data_dir）。
+    """
+    env = os.environ.get("N1_DATA_DIR")
+    if env:
+        return env
+    if preferred:
+        return os.path.expanduser(os.fspath(preferred))
+    return os.path.expanduser(DEFAULT_DATA_DIR)
 
 
 def data_dir() -> str:
-    return os.environ.get("N1_DATA_DIR", os.path.expanduser("~/n1-data"))
+    return resolve_data_dir(None)
 
 
 def _now() -> tuple[str, str]:
@@ -584,7 +606,8 @@ def parse_channel(chan: bytes, run_id: str, nonces: dict[str, str], run_nonce: s
 # ---------------------------------------------------------------- Run
 
 def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_id: str,
-              run_meta: RunMeta, contract: bytes | None = None, image: str | None = None) -> RunResult:
+              run_meta: RunMeta, contract: bytes | None = None, image: str | None = None,
+              data_dir: str | os.PathLike | None = None) -> RunResult:
     """worker 1 つ = Run 1 つ。ケースごとに worker 内で学生プロセスを作る。
 
     run_id・case_id は安全な識別子（^[A-Za-z0-9._-]{1,128}$、".." を含まない）でなければ ValueError。
@@ -592,6 +615,8 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     公式の契約で必ず置き換える。置き換えた契約の sha256 を監督記録に残す。
     契約は contract（承認済みマニフェストが指す実体）を使い、省略時は CONTRACT_PATH を読む。
     image は podman に渡すイメージ（タグか Image ID）。省略時は IMAGE。
+    監督記録は <データディレクトリ>/runs/<run_id>/ に置く。データディレクトリは resolve_data_dir(data_dir)
+    （環境変数 N1_DATA_DIR があればそれ、なければ data_dir、どちらもなければ ~/n1-data）。
     """
     if contract is None:
         contract = CONTRACT_PATH.read_bytes()
@@ -605,7 +630,7 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     ids = [s.get("case_id") if isinstance(s, dict) else None for s in case_scripts]
     if not all(is_safe_id(c) for c in ids) or len(set(ids)) != len(ids):
         raise ValueError("unsafe or duplicate case_id")
-    runs_root = os.path.join(data_dir(), "runs")
+    runs_root = os.path.join(resolve_data_dir(data_dir), "runs")
     rdir = safe_join(runs_root, run_id)
     nonces = {}
     cases_payload = []

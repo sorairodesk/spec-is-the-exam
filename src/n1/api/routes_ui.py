@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import secrets
 from functools import wraps
 from typing import Any, Callable
@@ -206,7 +207,21 @@ def home(req: Request) -> Response:
         main = views.panel("担当コースの Attempt", views.attempt_rows(rows, show_student=True))
         main += views.panel("変更カードの公開", views.exam_version_rows(
             exam_versions, release_connected=change.release is not None, request_id=_new_request_id()))
+        main += views.panel("M9（精読の抜き取り）", _home_m9(conn, svc.for_ctx(req.ctx), exam_versions))
         return _html("教授の画面", main, user=user)
+
+
+def _home_m9(conn, services: svc.Services, exam_versions: list[dict]) -> Raw:
+    """教授の一覧：ExamVersion ごとの M9 バッチと、バッチを走らせるフォーム。"""
+    if services.grading.list_batches is None:
+        return views.not_connected("M9 の表示（L5）")
+    parts = []
+    for ev in exam_versions:
+        ev_id = ev["exam_version_id"]
+        parts.append(f'<h3 class="mono">{e(ev_id)}</h3>')
+        parts.append(str(views.m9_batches(services.grading.list_batches(conn, ev_id))))
+        parts.append(str(_m9_form(conn, services, ev_id, _new_request_id())))
+    return Raw("".join(parts) or '<p class="hint">担当の ExamVersion はありません。</p>')
 
 
 def _professor_exam_versions(conn, user_id: str) -> list[dict]:
@@ -312,6 +327,13 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
         else:
             parts.append(views.panel("変更カード", Raw("<p>Part 1 は凍結されました。教授が変更カードを公開するまで待ってください。</p>")))
 
+    # FROZEN 以降：P1 契約の Run が infra_error なら準備保留（凍結は済み。L3 は infra_error でも凍結を進める）
+    if state in GRADING_STATES:
+        infra = _p1_contract_infra_error(conn, att.attempt_id)
+        if infra is not None:
+            parts.append(views.panel("P1 契約の準備保留", views.p1_contract_pending(
+                for_professor=is_prof and not is_owner, infra_reason=infra)))
+
     # CHANGE_OPEN 以降：カードと予測
     if state in CHANGE_VISIBLE_STATES:
         body = f'<p><a href="/ui/attempts/{e(att.attempt_id)}/change">変更カードを開く</a></p>'
@@ -393,6 +415,58 @@ def _error_note(exc: N1Error) -> Raw:
     return Raw(f'<p class="not-connected">{e(exc.message)}（{e(exc.code)}）</p>')
 
 
+INFRA_ERROR = "infra_error"
+
+
+def _p1_contract_infra_error(conn, attempt_id: str) -> str | None:
+    """P1 の最新の契約 Run が infra_error なら、その理由（無ければ空文字）。それ以外は None。"""
+    row = conn.execute(
+        "SELECT status, result_json FROM runs WHERE attempt_id=? AND purpose='p1_contract'"
+        " ORDER BY created_at_utc DESC, rowid DESC LIMIT 1",
+        (attempt_id,),
+    ).fetchone()
+    if row is None or row["status"] != INFRA_ERROR:
+        return None
+    try:
+        result = json.loads(row["result_json"] or "")
+    except ValueError:
+        result = None
+    reason = result.get("infra_reason") if isinstance(result, dict) else None
+    return reason if isinstance(reason, str) else ""
+
+
+def _p1_trace(conn, services: svc.Services, attempt_id: str) -> tuple[Any, str | None]:
+    """L3 の p1_trace の結果と、読めなかったときの理由。未接続なら (None, None)。"""
+    if services.grading.p1_trace is None:
+        return None, None
+    try:
+        return services.grading.p1_trace(conn, attempt_id), None
+    except N1Error as exc:
+        return None, f"{exc.message}（{exc.code}）"
+    except RuntimeError as exc:  # 証拠の Git を読めないとき（L5 の machine と同じ扱い）
+        return None, str(exc)
+
+
+def _m9_parts(conn, services: svc.Services, att: Attempt, request_id: str) -> list[str]:
+    """教授：この答案の M9 の区分と、ExamVersion のバッチ一覧・バッチを走らせるフォーム（L5 m9）。"""
+    grading = services.grading
+    if grading.classification is None or grading.list_batches is None:
+        return [views.panel("M9（精読の抜き取り）", views.not_connected("M9 の表示（L5）"))]
+    body = ["<h3>この答案の区分</h3>", str(views.m9_classification(grading.classification(conn, att.attempt_id)))]
+    body.append("<h3>この ExamVersion のバッチ</h3>")
+    body.append(str(views.m9_batches(grading.list_batches(conn, att.exam_version_id))))
+    body.append(str(_m9_form(conn, services, att.exam_version_id, request_id, back=f"/ui/attempts/{att.attempt_id}")))
+    return [views.panel("M9（精読の抜き取り）", Raw("".join(body)))]
+
+
+def _m9_form(conn, services: svc.Services, exam_version_id: str, request_id: str, *, back: str = "") -> Raw:
+    grading = services.grading
+    connected = grading.run_batch is not None and grading.batch_count is not None
+    count = grading.batch_count(conn, exam_version_id) if connected else 0
+    return views.m9_batch_form(exam_version_id, request_id, count, views.default_cutoff_jst(batch_count=count),
+                               connected=connected, back=back)
+
+
 def _professor_grading_parts(req: Request, conn, services: svc.Services, att: Attempt, request_id: str) -> list[str]:
     """教授：成績（grade_view 全体）、Quiz の Q4、口頭、教授の枠、READY・FINAL。値の判定は L5 に任せる。"""
     grading = services.grading
@@ -406,7 +480,8 @@ def _professor_grading_parts(req: Request, conn, services: svc.Services, att: At
         try:
             view = grading.grade_view(grading.current_grade(
                 conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req)))
-            parts.append(views.panel("成績（教授）", views.professor_grade(view, final)))
+            trace, trace_note = _p1_trace(conn, services, att.attempt_id)
+            parts.append(views.panel("成績（教授）", views.professor_grade(view, final, trace=trace, trace_note=trace_note)))
         except N1Error as exc:
             parts.append(views.panel("成績（教授）", _error_note(exc)))
 
@@ -437,10 +512,17 @@ def _professor_grading_parts(req: Request, conn, services: svc.Services, att: At
                 if grading.mark_ready is not None else views.not_connected("READY への移行（L5）"))
         parts.append(views.panel("READY", body))
     if state == AttemptState.READY:
+        body = (views.post_button(f"/ui/attempts/{att.attempt_id}/refresh_ready", request_id, att.revision,
+                                  "成績を取り直す（refresh_ready）",
+                                  "READY のまま、機械採点の入力（Run・P1-TRACE）から成績と M8 を記録し直します。状態は変わりません。")
+                if grading.refresh_ready_request is not None else views.not_connected("成績の取り直し（L5 refresh_ready）"))
+        parts.append(views.panel("成績の取り直し", body))
         body = (views.post_button(f"/ui/attempts/{att.attempt_id}/finalize", request_id, att.revision,
                                   "成績を確定（FINAL）する", "確定すると成績は変えられません。学生には合計だけを表示します。")
                 if grading.finalize is not None else views.not_connected("成績の確定（L5）"))
         parts.append(views.panel("成績の確定", body))
+    if state in (AttemptState.READY, AttemptState.FINAL):
+        parts.extend(_m9_parts(conn, services, att, request_id))
     return parts
 
 
@@ -584,8 +666,54 @@ def freeze(req: Request) -> Response:
         if att.state != AttemptState.AUTHORING:
             raise StateConflict(f"凍結できるのは AUTHORING だけ（今は {att.state.value}）")
         do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze, "Part 1 提出（L3）")
-        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        code_files, test_files = _submission_from_form(form)
+        files = {} if code_files is None else {"code_files": code_files, "test_files": test_files}
+        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+                  **files)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+TEST_FILE_NAME = re.compile(r"test_[A-Za-z0-9_]{1,59}\.py")
+
+
+def _submission_from_form(form: dict[str, list[str]]) -> tuple[dict | None, dict | None]:
+    """提出フォームのコードとテストを (code_files, test_files)（パス→本文）にする。
+
+    どちらも空なら (None, None)（L3 が保存済みの生成物で補う）。片方だけ、名前の形が違う、重複、
+    NUL を含む、上限を超える、のどれかなら 422。学生コードは文字列として渡すだけで、読み込みも実行もしない。
+    """
+    code = _one(form, "code")
+    tests: dict[str, str] = {}
+    for i in range(1, views.SUBMISSION_TEST_SLOTS + 1):
+        name = _one(form, f"test_name_{i}").strip()
+        body = _one(form, f"test_body_{i}")
+        if not body.strip():
+            continue  # 本文のない欄は使わない（1 つ目の名前は既定で入っている）
+        if not name:
+            raise InvalidRequest(f"テストファイル {i} の名前がない")
+        if not TEST_FILE_NAME.fullmatch(name):
+            raise InvalidRequest(f"テストファイルの名前は test_ で始まる英数字と _ の .py にする（{name[:64]}）")
+        if name in tests:
+            raise InvalidRequest(f"テストファイルの名前が重複している（{name}）")
+        tests[name] = body
+    if not code.strip():
+        if tests:
+            raise InvalidRequest(f"コード（{views.SUBMISSION_CODE_FILE}）が空。テストだけでは提出できない")
+        return None, None
+    if not tests:
+        raise InvalidRequest("テストが空。コードと一緒にテストを 1 つ以上貼り付ける")
+    files = {views.SUBMISSION_CODE_FILE: code, **tests}
+    total = 0
+    for path, text in files.items():
+        if "\x00" in text:
+            raise InvalidRequest(f"{path} に NUL 文字が入っている（テキストのファイルだけを提出できる）")
+        size = len(text.encode("utf-8"))
+        if size > views.MAX_SUBMISSION_FILE_BYTES:
+            raise InvalidRequest(f"{path} が大きすぎる（{size} バイト。{views.MAX_SUBMISSION_FILE_BYTES} バイトまで）")
+        total += size
+    if total > views.MAX_SUBMISSION_TOTAL_BYTES:
+        raise InvalidRequest(f"コードとテストの合計が大きすぎる（{total} バイト。{views.MAX_SUBMISSION_TOTAL_BYTES} バイトまで）")
+    return {views.SUBMISSION_CODE_FILE: code}, tests
 
 
 @router.post("/ui/attempts/{attempt_id}/generate")
@@ -927,3 +1055,36 @@ def mark_ready(req: Request) -> Response:
 @page
 def finalize(req: Request) -> Response:
     return _grading_transition(req, "finalize", "成績の確定（L5 finalize）")
+
+
+@router.post("/ui/attempts/{attempt_id}/refresh_ready")
+@page
+def refresh_ready(req: Request) -> Response:
+    """READY のまま成績を取り直す。READY でなければ L5 が 409 にする（revision は進まない）。"""
+    return _grading_transition(req, "refresh_ready_request", "成績の取り直し（L5 refresh_ready）")
+
+
+# ---------------------------------------------------------------- M9 バッチ（L5、教授だけ）
+
+@router.post("/ui/exam_versions/{exam_version_id}/m9/batches")
+@page
+def run_m9_batch(req: Request) -> Response:
+    """HTTP の POST /exam_versions/{id}/m9/batches と同じく L5 の run_batch を呼ぶ。
+
+    隠し欄の request_id が冪等の鍵、revision がバッチの数（If-Match）に当たる。締切の検めは L5 に任せる。
+    """
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        ev_id = req.path_params["exam_version_id"]
+        ev = conn.execute("SELECT course_id FROM exam_versions WHERE exam_version_id=?", (ev_id,)).fetchone()
+        if ev is None or not attempts.is_course_professor(conn, ev["course_id"], user.user_id):
+            raise Forbidden("M9 のバッチを走らせられるのは、このコースの教授だけ")
+        form = _form(req)
+        request_id, revision = _mutation(form)
+        do_batch = svc.require(svc.for_ctx(req.ctx).grading.run_batch, "M9 バッチ（L5 run_batch）")
+        cutoff = _one(form, "cutoff_jst").strip()
+        if not cutoff:
+            raise InvalidRequest("締切（cutoff_jst）を入れる")
+        do_batch(conn, ev_id, cutoff, actor_id=user.user_id, request_id=request_id, expected_count=revision)
+    back = _one(form, "back")
+    return Response.redirect(back if back.startswith("/ui/attempts/") else "/ui/")

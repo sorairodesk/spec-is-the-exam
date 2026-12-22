@@ -11,7 +11,7 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.parse | parse(spec_json: dict) -> SpecDoc | §7 L3 |
 | spec.run_gate | run_gate(spec: SpecDoc, *, phase, ruleset_version, dictionary_version) -> GateResult | §7 L3 |
 | spec.save_spec | save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision) | 提案（作業中の仕様の一時保存） |
-| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | 提案（AUTHORING -> FROZEN） |
+| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None) -> Attempt | L3（AUTHORING -> FROZEN）。UI はコードとテストを貼り付けたときだけ code_files・test_files（パス→本文）を渡す。省けば L3 が保存済みの生成物で補う |
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
 | spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
@@ -32,8 +32,14 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | grading.final_grade | final_grade(conn, attempt_id) -> dict or None | L5 n1.grading.grade |
 | grading.mark_ready | mark_ready(conn, attempt_id, *, actor_id, request_id, expected_revision, resolver, machine_inputs) -> (dict, replayed) | L5 n1.grading.grade |
 | grading.finalize | finalize(conn, attempt_id, *, actor_id, request_id, expected_revision, resolver, machine_inputs) -> (dict, replayed) | L5 n1.grading.grade |
+| grading.refresh_ready_request | refresh_ready_request(conn, attempt_id, *, actor_id, request_id, expected_revision, resolver, machine_inputs) -> (dict, replayed) | L5 n1.grading.grade（READY だけ。revision は進まない） |
+| grading.run_batch | run_batch(conn, exam_version_id, cutoff_jst, *, actor_id, request_id, expected_count) -> (batch_view, existed) | L5 n1.grading.m9 |
+| grading.list_batches | list_batches(conn, exam_version_id) -> list[batch_view] | L5 n1.grading.m9 |
+| grading.batch_count | batch_count(conn, exam_version_id) -> int | L5 n1.grading.m9（M9 バッチのフォームの revision） |
+| grading.classification | classification(conn, attempt_id) -> dict or None（batch_id・category・reason・cutoff_jst・selected） | L5 n1.grading.m9 |
+| grading.p1_trace | p1_trace(conn, attempt_id) -> dict（confirmed・required・pending・items） | L3 n1.specgate（成績の P1-TRACE の内訳） |
 
-自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade}` の
+自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade,m9}` の
 モジュールがあれば、上の名前の属性を拾う。
 生成は `n1.specgate.generate` が接続の条件で、provider には `n1.generation.default_provider()` が返すものを
 渡す（None なら L3 が既定の provider を使う）。モジュールがなければ未接続。
@@ -112,6 +118,12 @@ class GradingSlot:
     final_grade: Callable[..., Any] | None = None
     mark_ready: Callable[..., Any] | None = None
     finalize: Callable[..., Any] | None = None
+    refresh_ready_request: Callable[..., Any] | None = None
+    run_batch: Callable[..., Any] | None = None
+    list_batches: Callable[..., Any] | None = None
+    batch_count: Callable[..., Any] | None = None
+    classification: Callable[..., Any] | None = None
+    p1_trace: Callable[..., Any] | None = None
 
     @property
     def view_connected(self) -> bool:
@@ -124,7 +136,10 @@ QUIZ_NAMES = ("student_quiz", "submit_answers")
 GRADING_SOURCES = {
     "n1.grading.oral": ("oral_card_view", "record_oral"),
     "n1.grading.quiz": ("record_q4", "default_machine_scorer"),
-    "n1.grading.grade": ("record_professor_inputs", "current_grade", "grade_view", "final_grade", "mark_ready", "finalize"),
+    "n1.grading.grade": ("record_professor_inputs", "current_grade", "grade_view", "final_grade", "mark_ready", "finalize",
+                         "refresh_ready_request"),
+    "n1.grading.m9": ("run_batch", "list_batches", "batch_count", "classification"),
+    "n1.specgate": ("p1_trace",),
 }
 
 

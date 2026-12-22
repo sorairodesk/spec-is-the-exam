@@ -50,6 +50,51 @@ def submission(version):
     return {"library_submission.py": (REF / version / "library_submission.py").read_bytes()}
 
 
+def _cut(src, start, end):
+    """src の start の行から end の行の手前までを切り出す（どちらも行の先頭の文字列）。"""
+    i = src.index("\n" + start) + 1
+    j = src.index("\n" + end, i) + 1
+    return src[i:j], src[:i] + src[j:]
+
+
+def split_reference(version):
+    """参照実装を、サブフォルダとパッケージに分けた提出に組み替える（§9.8 の実行の試験用）。
+
+    文字列として切り貼りするだけで、ホストでは import も exec もしない。分け方は次のとおり。
+      domain/model.py          BookCopy・Borrower・Loan（__init__.py のない名前空間パッケージ）
+      pkg/__init__.py          from .policies import ...（通常のパッケージ。相対 import）
+      pkg/policies.py          LoanPolicy・FeePolicy
+      pkg/sub/__init__.py      空
+      pkg/sub/register.py      LoanRegister（from domain.model import Loan）
+      helpers.py               _check_id・_check_date・_check_period（最上位のモジュール）
+      library_submission.py    残り。import helpers、from pkg.sub.register import ... などで組み立てる
+    """
+    src = (REF / version / "library_submission.py").read_text(encoding="utf-8")
+    head_end = src.index("\n)\n", src.index("from library_contract import")) + 3
+    head = src[src.index("from __future__"):head_end]
+    model, src = _cut(src, "@dataclass(frozen=True)\nclass BookCopy", "class LoanPolicy")
+    policies, src = _cut(src, "class LoanPolicy", "class LoanRegister")
+    register, src = _cut(src, "class LoanRegister", "class LibraryService")
+    checks, src = _cut(src, "def _check_id", "def init_library")
+    imports = ("import helpers\n"
+               "from domain.model import BookCopy, Borrower, Loan\n"
+               "from pkg import FeePolicy, LoanPolicy\n"
+               "from pkg.sub.register import LoanRegister\n"
+               "from helpers import _check_date, _check_id, _check_period\n")
+    main = src[:head_end] + "\n" + imports + src[head_end:]
+    assert "class LoanRegister" not in main and "def _check_id" not in main and "class BookCopy" not in main
+    assert "import helpers\n" in main
+    return {
+        "library_submission.py": main.encode(),
+        "helpers.py": (head + "\n\n" + checks).encode(),
+        "domain/model.py": (head + "\n\n" + model).encode(),
+        "pkg/__init__.py": b"from .policies import FeePolicy, LoanPolicy\n",
+        "pkg/policies.py": (head + "\nfrom domain.model import BookCopy\n\n\n" + policies).encode(),
+        "pkg/sub/__init__.py": b"",
+        "pkg/sub/register.py": (head + "\nfrom domain.model import Loan\n\n\n" + register).encode(),
+    }
+
+
 class ServiceTestBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -243,14 +288,47 @@ class FakeServiceTest(ServiceTestBase):
         self.assertEqual(rec.status, "ok")
 
     def test_code_tree_skips_files_worker_cannot_take(self):
+        """サブフォルダの .py は相対パスのまま渡し、import できない名前と .py 以外は渡さない（§9.8）。"""
         files = dict(submission("p1"))
         files["library_contract.py"] = b"# forged\n"
         files["pkg/helper.py"] = b"x = 1\n"
+        files["pkg/__init__.py"] = b""
+        files["ns/deep/mod.py"] = b"y = 2\n"
         files["notes.txt"] = b"hi\n"
+        files["pkg/data.json"] = b"{}\n"
+        files["bad-name/x.py"] = b"z = 3\n"
+        files["1pkg/x.py"] = b"z = 4\n"
         tree = self.store.put_tree(files)
         code, skipped = service.read_code_tree(self.store, tree)
-        self.assertEqual(sorted(code), ["library_submission.py"])
-        self.assertEqual(sorted(skipped), ["library_contract.py", "notes.txt", "pkg/helper.py"])
+        self.assertEqual(sorted(code), ["library_submission.py", "ns/deep/mod.py", "pkg/__init__.py",
+                                        "pkg/helper.py"])
+        self.assertEqual(code["ns/deep/mod.py"], b"y = 2\n")
+        self.assertEqual(sorted(skipped), ["1pkg/x.py", "bad-name/x.py", "library_contract.py", "notes.txt",
+                                           "pkg/data.json"])
+
+    def test_code_tree_path_rule_matches_worker(self):
+        """read_code_tree が渡すパスの規則は、worker のハーネス（main.py の FILE_RE）と同じ。"""
+        src = (REPO / "runner" / "harness" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("FILE_RE = re.compile(r\"%s\")" % service._CODE_FILE.pattern, src)
+        ok = ["a.py", "_x.py", "pkg/__init__.py", "a/b/c/d/e/f/g/h/i.py"]
+        bad = ["/a.py", "../a.py", "a/../b.py", "a//b.py", "a/b", "a-b.py", "a/.b.py", "a/b/c/d/e/f/g/h/i/j.py",
+               "a\\b.py", "a.b.py"]
+        for p in ok:
+            self.assertRegex(p, service._CODE_FILE)
+        for p in bad:
+            self.assertIsNone(service._CODE_FILE.match(p), p)
+
+    def test_fake_runner_gets_subfolder_files(self):
+        ev = self.make_exam()
+        a = self.make_attempt(ev)
+        files = dict(split_reference("p1"))
+        s = self.make_snapshot(a, "P1", files)
+        runner = FakeRunner()
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner=runner,
+                                   store=self.store)
+        self.assertEqual(rec.status, "ok")
+        self.assertEqual(rec.result["code_files"], sorted(files))
+        self.assertEqual(runner.calls[0][2], sorted(files))
 
     def test_runs_rows_are_append_only(self):
         a, s = self.setup_p1()
@@ -322,10 +400,10 @@ class FakeScoreTest(ServiceTestBase):
         self.assertEqual(service.contract_scores(self.conn, a), {})
 
 
-def mutation_template(tid):
+def mutation_template(tid, version="v2"):
     from n1.mutation import directory_reader, load_template
     materials = REPO / "materials"
-    doc = json.loads((materials / "mutation" / "templates" / ("%s.v2.json" % tid)).read_text(encoding="utf-8"))
+    doc = json.loads((materials / "mutation" / "templates" / ("%s.%s.json" % (tid, version))).read_text(encoding="utf-8"))
     return load_template(doc, directory_reader(materials))
 
 
@@ -422,12 +500,21 @@ class FakeMutationTest(ServiceTestBase):
         self.assertNotEqual(res.run_id, "ignored")
         rec = service.get_run(self.conn, res.run_id)
         self.assertEqual((rec.purpose, rec.result["base_snapshot_id"]), ("mutation", s))
-        self.assertEqual(len(rec.cases), 18)
-        # 別のテンプレートでも同じコードなら同じ Run（コンテナは 1 回）
-        t2 = mutation_template("MUT-SH-A1-01")
-        res2 = run(code_files=submission("c2"), case_scripts=template_scripts(t2), limits_id=LID)
-        self.assertEqual(res2.run_id, res.run_id)
+        # 実行するのは渡した台本のケースだけ（索引の 18 件全部ではない）
+        wanted = [sc["case_id"] for sc in scripts]
+        self.assertEqual(sorted(c.case_id for c in rec.cases), sorted(wanted))
+        self.assertEqual(sorted(runner.calls[0][1]), sorted(wanted))
+        # 同じ台本の再送は同じ Run（コンテナは 1 回）
+        again = run(code_files=submission("c2"), case_scripts=list(reversed(scripts)), limits_id=LID)
+        self.assertEqual(again.run_id, res.run_id)
         self.assertEqual(len(runner.calls), 1)
+        # 別のテンプレート（別のケースの集合）は、同じコードでも別の Run で、そのケースだけを実行する
+        t2 = mutation_template("MUT-SH-A1-01")
+        scripts2 = template_scripts(t2)
+        res2 = run(code_files=submission("c2"), case_scripts=scripts2, limits_id=LID)
+        self.assertNotEqual(res2.run_id, res.run_id)
+        self.assertEqual(len(runner.calls), 2)
+        self.assertEqual(sorted(runner.calls[1][1]), sorted(sc["case_id"] for sc in scripts2))
 
     def test_mutation_runner_parallel_from_threads(self):
         import threading
@@ -456,12 +543,154 @@ class FakeMutationTest(ServiceTestBase):
         self.assertEqual(box["orig"].run_id, box["orig2"].run_id)
         self.assertNotEqual(box["orig"].run_id, box["mut"].run_id)
         self.assertEqual(len(self.run_rows(s)), 2)
-        # L4 の build_quiz_pair にそのまま渡せる（fake は観測が空なので切替か保留になる）
+        # L4 の build_quiz_pair にそのまま渡せる（型の食い違いや台本の不一致にならない）
         try:
             out = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
         except Exception as exc:  # noqa: BLE001
             out = exc
         self.assertNotIsInstance(out, (TypeError, InvalidRequest))
+
+    def test_fake_observations_follow_l0_expected(self):
+        """fake の変異の Run は L0 の期待値どおりの観測を返す（原版は steps、変異版は x_mutant_steps）。"""
+        from n1.runner import compare
+        a, s = self.setup_p2()
+        orig = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                    code_files=submission("c2"), store=self.store, code_role="original")
+        mutant = {"library_submission.py": submission("c2")["library_submission.py"] + b"\n# mutant\n"}
+        mut = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                   code_files=mutant, store=self.store, code_role="mutant")
+        self.assertEqual((orig.runner, mut.runner), ("fake", "fake"))
+        self.assertEqual((orig.result["code_role"], mut.result["code_role"]), ("original", "mutant"))
+        expected_dir = REPO / "materials" / "expected" / "cases" / "mutation"
+        differs = 0
+        for rec, key in ((orig, "steps"), (mut, "x_mutant_steps")):
+            res = rec.to_run_result([c.case_id for c in rec.cases])
+            self.assertEqual(len(res.cases), 18)
+            for cr in res.cases:
+                with self.subTest(role=key, case=cr.case_id):
+                    exp = json.loads((expected_dir / ("%s.expected.json" % cr.case_id)).read_text(encoding="utf-8"))
+                    self.assertEqual(cr.outcome, "completed")
+                    steps = exp.get(key, exp["steps"])
+                    self.assertEqual(len(cr.steps), len(steps))
+                    self.assertEqual(compare({"case_id": cr.case_id, "steps": steps}, cr).verdict, "pass")
+                    if key == "x_mutant_steps" and exp.get(key) is not None and exp[key] != exp["steps"]:
+                        differs += 1
+                        self.assertEqual(compare(exp, cr).verdict, "fail")
+        self.assertGreater(differs, 0)
+
+    def test_mutation_case_ids_run_only_given_cases(self):
+        """case_ids を渡すと、そのケースだけを索引の順で実行する。冪等のキーはケースの集合も含む。"""
+        a, s = self.setup_p2()
+        index = json.loads((REPO / "materials" / "cases" / "index.json").read_text(encoding="utf-8"))
+        all_ids = [e["case_id"] for e in index["suites"]["mutation"]]
+        pick = [all_ids[5], all_ids[1], all_ids[3]]
+        runner = FakeRunner()
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                   code_files=submission("c2"), store=self.store, case_ids=pick)
+        in_order = [c for c in all_ids if c in pick]
+        self.assertEqual(runner.calls[0][1], in_order)
+        self.assertEqual([c.case_id for c in rec.cases], in_order)
+        self.assertEqual(rec.result["case_ids"], in_order)
+        self.assertIsNotNone(rec.result["case_set_sha256"])
+        # 順序・重複が違っても同じ集合なら同じ Run
+        same = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                    code_files=submission("c2"), store=self.store, case_ids=in_order + [pick[0]])
+        self.assertEqual(same.run_id, rec.run_id)
+        self.assertEqual(len(runner.calls), 1)
+        # 別の集合と全件は別の Run
+        other = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                     code_files=submission("c2"), store=self.store, case_ids=pick[:2])
+        full = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                    code_files=submission("c2"), store=self.store)
+        self.assertEqual(len({rec.run_id, other.run_id, full.run_id}), 3)
+        self.assertEqual(runner.calls[1][1], [c for c in all_ids if c in pick[:2]])
+        self.assertEqual(runner.calls[2][1], all_ids)
+        self.assertIsNone(full.result["case_set_sha256"])
+        # 全件の再送は全件の Run を返す（絞った Run と取り違えない）
+        full2 = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                     code_files=submission("c2"), store=self.store)
+        self.assertEqual(full2.run_id, full.run_id)
+        self.assertEqual(len(runner.calls), 3)
+
+    def test_mutation_case_ids_infra_error_is_redone_per_case_set(self):
+        a, s = self.setup_p2()
+        all_ids = [e["case_id"] for e in json.loads(
+            (REPO / "materials" / "cases" / "index.json").read_text(encoding="utf-8"))["suites"]["mutation"]]
+        bad = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation",
+                                   runner=FakeRunner(status="infra_error"), code_files=submission("c2"),
+                                   store=self.store, case_ids=all_ids[:3])
+        other = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                     code_files=submission("c2"), store=self.store, case_ids=all_ids[3:6])
+        self.assertIsNone(other.result["retry_of"])
+        good = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                    code_files=submission("c2"), store=self.store, case_ids=all_ids[:3])
+        self.assertEqual(good.result["retry_of"], bad.run_id)
+
+    def test_mutation_case_ids_are_checked_before_running(self):
+        a, s = self.setup_p2()
+        runner = FakeRunner()
+        for bad in ([], ["NOT-IN-INDEX"], "MUT-C2-A2-01-yes", [1], [""], {"a": 1}):
+            with self.subTest(case_ids=bad), self.assertRaises(InvalidRequest):
+                service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                     code_files=submission("c2"), store=self.store, case_ids=bad)
+        p1_id = json.loads((REPO / "materials" / "cases" / "index.json").read_text(
+            encoding="utf-8"))["suites"]["p1_contract"][0]["case_id"]
+        with self.assertRaises(InvalidRequest):  # 索引の別のスイートのケースも断る
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                 code_files=submission("c2"), store=self.store, case_ids=[p1_id])
+        for purpose in ("p1_contract", "p2_contract", "f2p", "p2p"):
+            with self.subTest(purpose=purpose), self.assertRaises(InvalidRequest):
+                service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose=purpose, runner=runner,
+                                     store=self.store, case_ids=[p1_id])
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(self.run_rows(s), [])
+
+    def test_code_role_only_for_mutation(self):
+        a, s = self.setup_p2()
+        with self.assertRaises(InvalidRequest):
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p2_contract", runner="fake",
+                                 store=self.store, code_role="original")
+        with self.assertRaises(InvalidRequest):
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                 code_files=submission("c2"), store=self.store, code_role="other")
+        self.assertEqual(self.run_rows(s), [])
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                   code_files=submission("c2"), store=self.store)
+        self.assertIsNone(rec.result["code_role"])
+        # code_role が無ければ原版の観測（steps）を返す
+        self.assertTrue(all(c.outcome == "completed" and c.observation["steps"] for c in rec.cases))
+
+    def test_fake_build_quiz_pair_adopts_student_revision(self):
+        """fake でも L4 の build_quiz_pair が学生版のペアを採用する（original_not_completed で止まらない）。"""
+        from n1.mutation import QuizPair, build_quiz_pair
+        a, s = self.setup_p2()
+        t = mutation_template("MUT-C2-A2-01", "v3")
+        runner = FakeRunner()
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner=runner, store=self.store)
+        pair = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
+        self.assertIsInstance(pair, QuizPair, pair)
+        self.assertEqual((pair.source, pair.fallback_reason), ("student_revision", None))
+        self.assertEqual(pair.image_digest, "fake")
+        orig = service.get_run(self.conn, pair.original_run_id)
+        mut = service.get_run(self.conn, pair.mutant_run_id)
+        self.assertEqual((orig.result["code_role"], mut.result["code_role"]), ("original", "mutant"))
+        self.assertEqual((orig.runner, mut.runner), ("fake", "fake"))
+        self.assertEqual(len(runner.calls), 2)
+        # 2 回目も同じ（決定的）。Run は作り直さない
+        again = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
+        self.assertEqual((again.original_run_id, again.mutant_run_id), (pair.original_run_id, pair.mutant_run_id))
+        self.assertEqual(len(runner.calls), 2)
+
+    def test_fake_reference_pair_is_built(self):
+        """学生版が切り替わったときの参照ペアも fake で作れる（参照実装の原版を変異版と取り違えない）。"""
+        from n1.mutation import QuizPair, build_reference_pair, directory_reader
+        a, s = self.setup_p2("c1")
+        t = mutation_template("MUT-C2-A2-01", "v3")
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="fake", store=self.store)
+        pair = build_reference_pair(t, directory_reader(REPO / "materials"), "ast_unmatched", runner=run,
+                                    limits_id=LID)
+        self.assertIsInstance(pair, QuizPair)
+        self.assertEqual((pair.source, pair.fallback_reason), ("reference", "ast_unmatched"))
 
     def test_mutation_runner_rejects_mismatch(self):
         a, s = self.setup_p2()
@@ -512,6 +741,27 @@ class PodmanServiceTest(ServiceTestBase):
                                      store=self.store)
         self.assertEqual(again.run_id, rec.run_id)
 
+    def test_p1_contract_on_reference_split_into_packages(self):
+        """サブフォルダ・パッケージ・名前空間パッケージに分けた参照実装でも、P1 契約は 22/22・8/8（§9.8）。"""
+        ev = self.make_exam()
+        a = self.make_attempt(ev)
+        files = split_reference("p1")
+        s = self.make_snapshot(a, "P1", files)
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
+                                   store=self.store)
+        self.assertEqual(rec.status, "ok", rec.infra_reason)
+        self.assertEqual(rec.image_digest, IMAGE_ID)
+        self.assertEqual(rec.result["code_files"], sorted(files))
+        sc = service.run_score(rec)
+        bad = {c.case_id: (c.verdict, c.observation.get("diff"), c.observation.get("steps"))
+               for c in rec.cases if c.verdict != "pass"}
+        print("\nSERVICE p1_contract on p1 split into packages (podman): scored %d/%d, precondition %d/%d, "
+              "files=%s, mismatches=%s" % (sc.scored_pass, sc.scored_total, sc.precondition_pass,
+                                           sc.precondition_total, sorted(files), json.dumps(bad, ensure_ascii=False)))
+        self.assertEqual((sc.scored_pass, sc.scored_total, sc.precondition_pass, sc.precondition_total),
+                         (22, 22, 8, 8))
+        self.assertEqual(len(rec.cases), 30)
+
     def test_mutation_runner_with_build_quiz_pair(self):
         """参照実装を学生の P2 として、L4 の build_quiz_pair を mutation_runner で動かす。"""
         from n1.mutation import QuizPair, build_quiz_pair
@@ -537,13 +787,17 @@ class PodmanServiceTest(ServiceTestBase):
                 self.assertEqual((orig.purpose, mut.purpose), ("mutation", "mutation"))
                 self.assertEqual((orig.result["base_snapshot_id"], mut.result["base_snapshot_id"]), (s, s))
                 self.assertEqual(mut.result["code_sha256"]["library_submission.py"], pair.mutant_sha256)
+                # 原版・変異版の Run は、このテンプレートの台本のケースだけを実行した
+                wanted = sorted(sc["case_id"] for sc in template_scripts(t))
+                self.assertEqual(sorted(c.case_id for c in orig.cases), wanted)
+                self.assertEqual(sorted(c.case_id for c in mut.cases), wanted)
                 pairs.append(pair)
         rows = self.run_rows(s)
         print("\nSERVICE mutation (podman): pairs=%s runs=%d" % (
             [(p.template_id, p.original_run_id, p.mutant_run_id) for p in pairs], len(rows)))
-        # 原版の Run はテンプレートをまたいで 1 つ
-        self.assertEqual(len({p.original_run_id for p in pairs}), 1)
-        self.assertEqual(len(rows), 1 + len(pairs))
+        # ケースの集合が違うので、原版の Run もテンプレートごとに別
+        self.assertEqual(len({p.original_run_id for p in pairs}), len(pairs))
+        self.assertEqual(len(rows), 2 * len(pairs))
 
 
 if __name__ == "__main__":

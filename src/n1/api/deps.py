@@ -35,7 +35,8 @@ class Config:
     secret: bytes | None = None
     secure_cookies: bool = False
     routers: list[str] = field(default_factory=lambda: list(ROUTERS))
-    max_body_bytes: int = 1 << 20
+    # 12 MiB：ZIP（8 MiB まで）の multipart と、URL エンコードした貼り付けが入る大きさ（interfaces §9.8）
+    max_body_bytes: int = 12 << 20
     # 合成デモ（n1.api.demo）。止めるのは demo_enabled=False のときだけ。
     # 教材のリポジトリは None なら n1 パッケージの位置から探す（src/n1 の 2 つ上）。commit は固定。
     demo_enabled: bool = True
