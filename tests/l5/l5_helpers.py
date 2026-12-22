@@ -24,6 +24,7 @@ from n1.core.db import new_id
 MATERIALS = REPO_ROOT / "materials"
 
 L5_ITEMS = (
+    "cases/index.json",
     "cards/C1.json",
     "cards/C2.json",
     "cards/C6.json",
@@ -238,6 +239,29 @@ MACHINE_INPUTS = {
 def stub_machine_inputs(conn, attempt_id: str) -> dict:
     """契約 Run（interfaces §9.6）の代わりのスタブ。"""
     return MACHINE_INPUTS
+
+
+def add_run(conn, run_id: str, snapshot_id: str, purpose: str, verdicts: dict, *,
+            status: str = "ok", runner: str = "podman", attempt_id: str | None = None) -> None:
+    """runs・run_cases の行（L2 の contract_run が書く形の fixture）。verdicts は case_id → verdict。"""
+    result = {"runner": runner}
+    if status == "infra_error":
+        result["infra_reason"] = "worker_timeout"
+    phase = "P1" if snapshot_id.endswith("-p1") else "P2"
+    conn.execute(
+        "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (run_id, "ev1", attempt_id or snapshot_id.split("-")[1], snapshot_id, purpose, phase, status, json.dumps(result)),
+    )
+    for cid, verdict in verdicts.items():
+        conn.execute(
+            "INSERT INTO run_cases(run_id, case_id, outcome, verdict, observation_json) VALUES (?,?,?,?,'{}')",
+            (run_id, cid, "invalid" if verdict in (None, "invalid") else "ok", verdict),
+        )
+
+
+def case_index() -> dict:
+    return read_json("cases/index.v2.json")
 
 
 def add_day4_rows(conn, attempt_id: str) -> None:

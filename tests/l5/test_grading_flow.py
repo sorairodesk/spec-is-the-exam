@@ -2,6 +2,7 @@
 
 import json
 from fractions import Fraction as F
+from unittest import mock
 
 from n1.contracts import Forbidden, IdempotencyConflict, InvalidRequest, NotFound, RevisionConflict, StateConflict
 from n1.core import db
@@ -179,7 +180,8 @@ class OralTest(FlowBase):
 
 class Q4Test(FlowBase):
     def test_no_scorer_is_409(self):
-        with self.assertRaises(StateConflict):
+        # L4 の score_machine が入っても、供給元が無い場合の挙動を確かめられるよう既定を外す
+        with mock.patch.object(quiz, "default_machine_scorer", return_value=None), self.assertRaises(StateConflict):
             self.q4(1, 1, 1, scorer=None)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM quiz_scores").fetchone()[0], 0)
 
@@ -278,10 +280,11 @@ class ReadyFinalTest(FlowBase):
         with self.assertRaises(StateConflict):
             self.oral(oral_body("a1", "q1"), rev=7)
 
-        # 機械の枠が未接続なら確定しない（0 で埋めない）
+        # 機械の枠の Run が無い・未接続なら確定しない（0 で埋めない）。既定は runs から読む
         with self.assertRaises(StateConflict) as cm:
             self.final(inputs=None)
-        self.assertIn("未接続", str(cm.exception))
+        self.assertIn("P1 契約 の Run がない", str(cm.exception))
+        self.assertIn("P1 追跡 が未接続", str(cm.exception))
         # M8・M9 の行（Day 4）が無ければ遷移の証拠不足で 409
         with self.assertRaises(StateConflict):
             self.final()
