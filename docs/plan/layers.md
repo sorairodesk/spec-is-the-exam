@@ -20,7 +20,7 @@
 |---|---|---|---|---|
 | L0 教材資産 | `library_contract.py`、R/AC/操作ID台帳、C2/C1/C6 カード、配点・正解鍵、参照実装（P1 と各カード後）、契約ケース（F2P/P2P）、MutationTemplate、口頭バリアント、F06 曖昧語辞書 v1・規則版、M8① 適用規則 ID、開発 fixture 3件、G2 57件・G4 5行の期待値 | `materials/`（ただし `materials/g1-ledger.md` を除く） | §2・§3.1・§4（規則の定義）・§5・§5.1・§6・§8 G2/G4 | なし（最初に走る） |
 | G1 独立 | holdout の作成と封印、台帳 | `materials/g1-ledger.md` のみ。本体は `~/sealed/n1-g1/`（リポジトリ外） | §2.2 C6、§4 F01–F14、§8 G1、`interfaces.md` §2（仕様文書の形式） | なし。`src/`・`materials/` の他ファイルを読まない |
-| L1 基盤 | `pyproject.toml` と依存ロック、`n1.contracts`（`interfaces.md` の型の実体）、SQLite スキーマ、indexレス Git 証拠保存、正規 JSON・マニフェスト・ExamVersion、状態機械・冪等・401/403/409/422、認証（合成デモログイン。Google は差し込み口だけ）、Web アプリの土台とルーター登録、配備スクリプト | `pyproject.toml`、`uv.lock`、`src/n1/__init__.py`、`src/n1/contracts/`、`src/n1/core/`、`src/n1/api/`（`routes_*.py` は各層。下の注）、`deploy/`、`tests/l1/` | §3・§3.1・§3.2 | `interfaces.md` |
+| L1 基盤 | `pyproject.toml`、テスト実行器 `tools/run_tests.py`、`n1.contracts`（`interfaces.md` の型の実体）、SQLite スキーマ、indexレス Git 証拠保存、正規 JSON・マニフェスト・ExamVersion、状態機械・冪等・401/403/409/422、認証（合成デモログイン。Google は差し込み口だけ）、Web アプリの土台とルーター登録、配備スクリプト | `pyproject.toml`、`tools/run_tests.py`、`src/n1/__init__.py`、`src/n1/contracts/`、`src/n1/core/`、`src/n1/api/`（`routes_*.py` は各層。下の注）、`deploy/`、`tests/l1/`、`.gitignore`、`tests/__init__.py`（空。L2 が同じ空ファイルを先に置いたのは追認） | §3・§3.1・§3.2 | `interfaces.md` |
 | L2 隔離実行 | worker イメージ、監督、資源上限と強制終了・回収、ケースごとの子プロセス、構造化結果チャネル、Run 記録、契約ケースの実行と F2P/P2P 判定、M4 用の元版／変異版の並行 Run | `src/n1/runner/`、`runner/`（Containerfile・worker 内ハーネス）、`tests/l2/`、`docs/reports/isolation-poc-*.md` | §3.2（安全と再現性・隔離）・§5 前半（F2P/P2P）、レビュー P2-2・P2-6 | L1 の `n1.contracts`・`core.db`、L0 の `library_contract.py` と契約ケース |
 | L3 仕様ゲート・生成 | 仕様文書の解析、F01–F14、M1 判断ログ、M2 生成ガード、M7 表示、M3 行列（AST 突合）、`traceability.md` 再生成、`GenerationProvider`（再生） | `src/n1/specgate/`、`src/n1/generation/`、`src/n1/api/routes_spec.py`、`tests/l3/` | §4・§3.2（生成の許可）・§8 G2（F01–14 の42件） | L0 の辞書・規則版・開発 fixture、L1 |
 | L4 変更・変異 | 変更公開・閲覧記録、影響予測と M5 採点、MutationTemplate の検証、AST 変換4種、witness、参照フォールバックと `fallback_reason`、Quiz と Q1–Q3 採点 | `src/n1/change/`、`src/n1/mutation/`、`src/n1/api/routes_change.py`、`tests/l4/` | §2.2・§5・§5.1、P2-1・P2-6 | L0・L1・L2 |
@@ -37,7 +37,8 @@
 - PR は draft で作り、`review:astra` ラベルを付け、本文に層 ID・設計の節・受け入れ条件・テスト結果を書く。この段階では main にマージしない。統合は `integration` ブランチでアセンブラが行う。
 - Claude API を呼ばない。`~/sealed/` を読まない。`materials/expected/` を書き換えない（L0 の追記版を除く）。学生コード（参照実装・fixture の `library_submission.py` を含む）をホストで import / exec しない。
 - 期待値を後から書き換えてテストを通さない。失敗は失敗として報告する。
-- Python 3.12、パッケージ管理は uv、テストは pytest。依存の追加は L1 に頼む（L1 以外は `pyproject.toml` を書かない）。
+- Python 3.12 の標準ライブラリだけを使う（外部依存なし。`interfaces.md` §8 v1.1）。テストは `unittest`、実行は `python3 tools/run_tests.py <層>`。`pyproject.toml` と `tools/run_tests.py` は L1 が書く。
+- ヘッドレス実行の Bash は、1回に1コマンド・許可済みの先頭コマンド（`git -C`、`python3`、`gh pr`、`ls`、`mkdir`、`sha256sum`、`chmod`、`date`、`cat`、`podman`）だけ。`&&`・`;`・パイプ・リダイレクト・`cd`・環境変数の前置きは拒否される。拒否されたら回り道をせず報告する。
 
 ## 3. Day ごとの割当（JST）
 
