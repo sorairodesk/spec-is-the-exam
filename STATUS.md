@@ -3,15 +3,15 @@
 Opus アセンブラが終業時ごとに更新する。Duet はこのファイルを読んで進捗を報告する。
 
 ## 現在
-- 日：Day 0（準備）
-- 状態：未開始（12/22 09:00 JST にタイマーで開始）
+- 日：Day 1（2026-12-22 火）
+- 状態：進行中。層の分け方と層間インタフェースを固定し、L0・G1・L1・L2 を並列に起動した（09:30 JST 頃）。
 
 ## ゲート
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
 |---|---|---|
-| Day 1 隔離PoC（強制終了・回収） | 未評価 | |
-| G2/G4 期待値の実装前固定 | 未評価 | |
-| G1 封印 | 未評価 | |
+| Day 1 隔離PoC（強制終了・回収） | 未評価（L2 実施中） | |
+| G2/G4 期待値の実装前固定 | 未評価（L0 実施中） | |
+| G1 封印 | 未評価（G1 担当 実施中） | |
 | Day 2 状態ごとの受入 | 未評価 | |
 | Day 3 縦の1本（DRAFT→FINAL） | 未評価 | |
 | Day 4 事前期待値との一致 | 未評価 | |
@@ -20,8 +20,20 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 ## 層
 | 層 | ブランチ | PR | 状態 | Astraレビュー |
 |---|---|---|---|---|
+| L0 教材資産 | `layer/L0-materials` | — | 実施中（materials-author） | — |
+| G1 独立 | `layer/G1-holdout-ledger` | — | 実施中（holdout-sealer、別文脈） | — |
+| L1 基盤 | `layer/L1-foundation` | — | 実施中（layer-implementer） | — |
+| L2 隔離実行 | `layer/L2-isolation` | — | 実施中（layer-implementer） | — |
 
 ## 判断が必要なこと
-- （なし）
+- **12:00 の承認依頼（Duet）**：`docs/plan/layers.md`（層・排他パス・Day ごとの割当）と `docs/plan/interfaces.md`（正規 JSON、仕様文書 `n1.spec/v1`、契約ケースの台本と期待値の分離 `n1.case/v1`、Run 結果 `n1.run/v1`、マニフェスト、DB スキーマ、内部 API、HTTP）。重なりと依存の確認をお願いしたい。
+- **milestones §0 の暫定の扱い**（`layers.md` §0）。D1：生成は保存済み生成物の再生のみ（画面で区別）。D2：Day 5 の検収担当は実装と別の Opus サブエージェント、Astra は実装レビューのみ。D3：thinkpad-server（podman rootless）。D4：本リポジトリ。D5：12/24 18:00 材料、同夜判断。覆す場合は指示がほしい。
+- **環境（参考）**：thinkpad-server に `uv`・`pip` がない。依存なしで進めるので判断は不要だが、入れる場合は `.claude/settings.json` の許可も合わせて見直す必要がある。
+- **正本の欠落**：起動プロンプトが正本3番に挙げる `docs/design/neon-review-v1.2.1.md` がリポジトリにない。内容は Opus 最終レビューの照合から読み取れるので作業は止めていないが、追加してほしい。
 
 ## ログ
+- 2026-12-22 09:00 Day 1 開始。設計 v1.2.1・Opus 最終レビュー・決定シート・milestones を読んだ。
+- 09:20 `docs/plan/layers.md`・`docs/plan/interfaces.md` v1 を main に push（4363885）。P2-1 は「1テンプレート＝1変異＝YES/NO/witness の3台本、フォールバックはペア単位」と方針を決め、L0 に資産で確定させる。P2-2 は台本と期待値のファイル分離と構造化チャネルの分離を interfaces に入れた。P2-6 は Run 結果で「ケース単位の上限超過（outcome）」と「基盤障害（infra_error）」を分けて返す形にした（§5.1 への追記は Day 3 に承認を得る）。
+- 09:25 L0（materials-author）と G1（holdout-sealer）を起動。L0 は最初の Bash がヘッドレスの許可で拒否されたため、1コマンドずつ・許可済みコマンドだけで再開させた。
+- 09:35 L1（基盤の土台）と L2（隔離 PoC）を起動。どちらも G2/G4 の期待値に依存しない作業だけにし、`materials/` を読まないよう指示した。
+- 10:00 **interfaces v1.1**：L1 が「`uv`・`pip` がこのPCにない」と報告。venv の pip はヘッドレスの許可外で拒否された（回り道はしない）。外部依存（FastAPI など）をやめ、標準ライブラリ（wsgiref・string.Template・hmac・unittest）だけで作るよう §8 を改訂した。`uv` を入れれば戻せるが、6日の工程では依存なしの方が配備と再現が単純なので、このまま進める。

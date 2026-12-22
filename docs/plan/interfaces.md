@@ -243,7 +243,13 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 
 ## 8. HTTP（L1 が土台、各層が自分のルーター）
 
-- フレームワーク：FastAPI ＋ Jinja2、`uvicorn` で起動。セッションは署名付き cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
+**v1.1（2026-12-22 10:00 改訂）**：thinkpad-server に `uv`・`pip` がなく、venv の pip はヘッドレス実行の許可外だったため、外部依存を使わない。Python 3.12 の標準ライブラリだけで作る。
+
+- サーバー：標準ライブラリの WSGI（`wsgiref`）。`n1.api.app.make_app(config) -> WSGI callable`。起動は `python3 -m n1.api.serve --data ~/n1-data --port 8765`（threading の WSGI サーバー）。テストは WSGI 関数を直接呼ぶ（`n1.api.testing.Client`）。
+- ルーティング：L1 が `n1.api.router.Router`（`@router.get("/attempts/{attempt_id}")` の形、パス引数・JSON 本文・cookie を `Request` に入れ、`Response(status, json|html)` を返す）を作る。各層の `routes_*.py` は `router = Router()` を公開する。
+- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.api.render`（自動エスケープ付き）。重い SPA は使わない。
+- セッションは `hmac` で署名した cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
 - `src/n1/api/app.py` は `ROUTERS = ["n1.api.routes_spec", "n1.api.routes_change", "n1.api.routes_grading", "n1.api.routes_ui"]` を、存在するものだけ読み込む。
+- テストは `unittest`。実行は `python3 tools/run_tests.py <層>`（L1 が作る。`src/` を `sys.path` に入れて `tests/<層>/` を discover する。例：`python3 /abs/path/tools/run_tests.py l1`）。`pyproject.toml` は依存なしのメタデータだけ、`uv.lock` は作らない。
 - 状態を変える要求は `X-Request-Id`（冪等キー）と `If-Match: <revision>` を必須にする。応答コード：未認証 401、非所有 403、状態違反・版競合・本文違いの再送 409、入力不正 422（設計 §3.2）。
 - 学生向けの応答に、未公開カード・期待値・鍵・他人の成績・YES/NO の区別を入れない。
