@@ -548,6 +548,14 @@ class RunnerModeTest(TempDirTest):
             "sha256:349e1fddc8a2eedac2b00922c8a13aaa1a21ce8829f59f03fcb39c904de1631e",
         )
 
+    def test_demo_m9_later_batch_rule_is_p2_7_decision(self):
+        """デモの m9.later_batch_rule は P2-7 で決めた値（L5 の m9 が後続のバッチで要求する）。"""
+        from n1.api.demo import DEMO_M9
+        from n1.grading import m9
+
+        self.assertEqual(DEMO_M9["later_batch_rule"], "later_bernoulli_initial_rate")
+        self.assertEqual(DEMO_M9["later_batch_rule"], m9.RULE_LATER)
+
 
 class SecretKeyTest(TempDirTest):
     """署名鍵は 32 バイト以上・権限 0600・本人所有の通常ファイルでなければ起動しない（P1-9）。"""
