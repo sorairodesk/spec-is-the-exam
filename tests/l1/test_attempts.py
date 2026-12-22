@@ -41,8 +41,8 @@ EVIDENCE = {
     AttemptState.PREDICTING: [
         ("INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
          " VALUES ('sp2','a1','P2','spec2','code2','test2','sp1','c2')", ()),
-        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source) VALUES ('q1','a1','sp2',1,'reference')", ()),
-        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source) VALUES ('q2','a1','sp2',2,'reference')", ()),
+        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, problem_json) VALUES ('q1','a1','sp2',1,'reference','{}')", ()),
+        ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, problem_json) VALUES ('q2','a1','sp2',2,'reference','{}')", ()),
         ("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES ('q1','{}')", ()),
         ("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES ('q2','{}')", ()),
     ],
@@ -51,8 +51,8 @@ EVIDENCE = {
         ("INSERT INTO quiz_answers(answer_id, quiz_id, q1, submitted_at_utc) VALUES ('an2','q2','NO',?)", (T,)),
     ],
     AttemptState.READY: [
-        ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q1','an1',1,'1')", ()),
-        ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q2','an2',0,'0.5')", ()),
+        ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',1,1,'1')", ()),
+        ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q2','an2',1,0,'0.5')", ()),
         ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ()),
     ],
     AttemptState.FINAL: [
@@ -144,12 +144,28 @@ class AttemptsTest(TempDirTest):
         for i, (state, actor) in enumerate(PATH[:6]):
             self.go(state, i, f"r{i}", actor=actor)
         pending = [
-            ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q1','an1',1,'1')", ()),
-            ("INSERT INTO quiz_scores(quiz_id, answer_id, q1, q4_effect) VALUES ('q2','an2',0,'pending')", ()),
+            ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q1','an1',1,1,'1')", ()),
+            ("INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES ('q2','an2',1,0,'pending')", ()),
             ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ()),
         ]
         with self.assertRaises(StateConflict):
             self.go(AttemptState.READY, 6, "r6", actor="p1", effects=pending)
+
+    def test_ready_uses_latest_quiz_score_seq(self):
+        """点の訂正は seq を進めた追記で、最新の seq だけが READY の証拠になる。"""
+        for i, (state, actor) in enumerate(PATH[:6]):
+            self.go(state, i, f"r{i}", actor=actor)
+        score = "INSERT INTO quiz_scores(quiz_id, answer_id, seq, q1, q4_effect) VALUES (?,?,?,?,?)"
+        oral = ("INSERT INTO orals(oral_id, evidence_key_json) VALUES ('o1','{\"attempt_id\":\"a1\"}')", ())
+        q1 = (score, ("q1", "an1", 1, 1, "1"))
+        # 古い seq が確定でも、最新が pending なら進めない
+        with self.assertRaises(StateConflict):
+            self.go(AttemptState.READY, 6, "r6", actor="p1",
+                    effects=[q1, (score, ("q2", "an2", 1, 0, "1")), (score, ("q2", "an2", 2, 0, "pending")), oral])
+        # 古い seq が pending でも、最新が確定なら進める
+        att = self.go(AttemptState.READY, 6, "r7", actor="p1",
+                      effects=[q1, (score, ("q2", "an2", 1, 0, "pending")), (score, ("q2", "an2", 2, 0, "0.5")), oral])
+        self.assertEqual(att.state, AttemptState.READY)
 
     def test_other_attempts_evidence_does_not_count(self):
         self.conn.execute(

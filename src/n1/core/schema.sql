@@ -185,6 +185,8 @@ CREATE TABLE IF NOT EXISTS quizzes (
   template_id TEXT,
   ac_id TEXT,
   problem_sha TEXT,
+  -- 学生に見せる問題の本体（正準 JSON）。鍵は入れない（設計 §5。鍵は quiz_keys）。
+  problem_json TEXT NOT NULL,
   original_run_id TEXT,
   mutant_run_id TEXT,
   key_ref TEXT,
@@ -209,9 +211,11 @@ CREATE TABLE IF NOT EXISTS quiz_answers (
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- 点の訂正は seq を 1 つ進めた行の追記で行い、上書きしない。(quiz_id, answer_id) の最大の seq が現行。
 CREATE TABLE IF NOT EXISTS quiz_scores (
   quiz_id TEXT NOT NULL REFERENCES quizzes(quiz_id),
   answer_id TEXT NOT NULL REFERENCES quiz_answers(answer_id),
+  seq INTEGER NOT NULL CHECK (seq >= 1),
   q1 INTEGER CHECK (q1 IN (0,1)),
   q2 INTEGER CHECK (q2 IN (0,1)),
   q3 INTEGER CHECK (q3 IN (0,1)),
@@ -219,7 +223,7 @@ CREATE TABLE IF NOT EXISTS quiz_scores (
   q4_effect TEXT CHECK (q4_effect IN ('0','0.5','1','pending')),
   scored_by TEXT,
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  PRIMARY KEY (quiz_id, answer_id)
+  PRIMARY KEY (quiz_id, answer_id, seq)
 );
 
 CREATE TABLE IF NOT EXISTS orals (
@@ -390,6 +394,7 @@ WHEN OLD.superseded_by IS NOT NULL
   OR NEW.template_id IS NOT OLD.template_id
   OR NEW.ac_id IS NOT OLD.ac_id
   OR NEW.problem_sha IS NOT OLD.problem_sha
+  OR NEW.problem_json IS NOT OLD.problem_json
   OR NEW.original_run_id IS NOT OLD.original_run_id
   OR NEW.mutant_run_id IS NOT OLD.mutant_run_id
   OR NEW.key_ref IS NOT OLD.key_ref
