@@ -1,31 +1,15 @@
 """採点対象外のダミー（隔離 PoC 用の最小実装）。本物の教材ではない。"""
 import datetime
 import itertools
-from dataclasses import dataclass
+
+from library_contract import CopySpec, LibraryState, LoanRecord, ZeroPeriod  # noqa: F401
 
 _ids = itertools.count(1)
 
 
-class ZeroPeriod(Exception):
-    pass
+class _State(LibraryState):
+    __slots__ = ("copies", "borrowers", "loans")
 
-
-@dataclass(frozen=True)
-class CopySpec:
-    copy_id: str
-    period_days: int | None = None
-
-
-@dataclass(frozen=True)
-class LoanRecord:
-    loan_id: str
-    copy_id: str
-    borrower_id: str
-    borrowed_on: datetime.date
-    due_on: datetime.date
-
-
-class LibraryState:
     def __init__(self, copies, borrowers, loans):
         self.copies = {c.copy_id: c for c in copies}
         self.borrowers = set(borrowers)
@@ -36,7 +20,7 @@ def init_library(copies, borrowers, initial_loans):
     for c in copies:
         if c.period_days == 0:
             raise ZeroPeriod(c.copy_id)
-    return LibraryState(copies, borrowers, initial_loans)
+    return _State(copies, borrowers, initial_loans)
 
 
 def borrow(state, copy_id, borrower_id, on):

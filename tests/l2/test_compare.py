@@ -47,6 +47,31 @@ class CompareTest(unittest.TestCase):
     def test_resource_outcome_is_fail(self):
         self.assertEqual(compare(EXP, cr("case_timeout")).verdict, "fail")
 
+    # P1-12: 新しい貸出 ID が初期貸出の ID と衝突したら fail
+    def test_new_id_colliding_with_literal_initial_loan_fails(self):
+        exp = {"case_id": "C", "steps": [
+            {"kind": "return", "value": dict(LOAN, loan_id="X1")},          # 期待値に直書きされた既存の ID
+            {"kind": "return", "value": dict(LOAN, loan_id="$new:L1")}]}
+        steps = [StepObservation(0, "return", LOAN, None), StepObservation(1, "return", LOAN, None)]
+        v = compare(exp, cr("completed", steps))
+        self.assertEqual(v.verdict, "fail")
+        self.assertEqual(v.diff[0]["reason"], "id_collision")
+
+    def test_new_id_colliding_with_script_initial_loan_fails(self):
+        script = {"steps": [{"call": "init_library", "args": {
+            "copies": [], "borrowers": [],
+            "initial_loans": [{"loan_id": "X1", "copy_id": "B", "borrower_id": "U",
+                               "borrowed_on": "2026-11-01", "due_on": "2026-11-22"}, {"$raw": "junk"}]}}]}
+        exp = {"case_id": "C", "steps": [{"kind": "state"},
+                                         {"kind": "return", "value": dict(LOAN, loan_id="$new:L1")}]}
+        steps = [StepObservation(0, "state", None, None), StepObservation(1, "return", LOAN, None)]
+        self.assertEqual(compare(exp, cr("completed", steps)).verdict, "pass")   # 台本なしでは見えない
+        v = compare(exp, cr("completed", steps), script=script)
+        self.assertEqual(v.verdict, "fail")
+        self.assertEqual(v.diff[0]["reason"], "id_collision")
+        ok = [steps[0], StepObservation(1, "return", dict(LOAN, loan_id="X2"), None)]
+        self.assertEqual(compare(exp, cr("completed", ok), script=script).verdict, "pass")
+
     def test_classify(self):
         P, F, I = (CaseVerdict("c", v) for v in ("pass", "fail", "invalid"))
         self.assertEqual(classify(F, P, "F2P"), "achieved")

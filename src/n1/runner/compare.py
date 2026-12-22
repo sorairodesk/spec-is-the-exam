@@ -44,7 +44,40 @@ def _match(exp, act, path, ctx: _Ctx, diff: list) -> None:
         diff.append({"path": path, "expected": exp, "actual": act})
 
 
-def compare(expected: dict, result: CaseResult) -> CaseVerdict:
+def _loan_ids(v, out: set, *, literal_only: bool = False) -> None:
+    """値の中の loan_id（文字列）を集める。literal_only なら "$" で始まる参照を除く。"""
+    if isinstance(v, dict):
+        lid = v.get("loan_id")
+        if isinstance(lid, str) and lid and not (literal_only and lid.startswith("$")):
+            out.add(lid)
+        for x in v.values():
+            _loan_ids(x, out, literal_only=literal_only)
+    elif isinstance(v, list):
+        for x in v:
+            _loan_ids(x, out, literal_only=literal_only)
+
+
+def initial_loan_ids(script: dict | None) -> set[str]:
+    """台本の init_library の initial_loans にある貸出 ID（{"$raw": ...} の要素は除く）。"""
+    out: set[str] = set()
+    for step in (script or {}).get("steps", []) or []:
+        if not isinstance(step, dict) or step.get("call") != "init_library":
+            continue
+        loans = (step.get("args") or {}).get("initial_loans")
+        if isinstance(loans, list):
+            for e in loans:
+                if isinstance(e, dict) and set(e) != {"$raw"} and isinstance(e.get("loan_id"), str):
+                    out.add(e["loan_id"])
+    return out
+
+
+def compare(expected: dict, result: CaseResult, *, script: dict | None = None) -> CaseVerdict:
+    """期待値と観測値を照合する。
+
+    "$new:<bind>" は既存の ID と衝突しないことも確かめる（interfaces §3、P1-12）。既存の ID は、
+    (1) 期待値に直書きされた loan_id（初期貸出など）、(2) 台本を渡したときは initial_loans の loan_id、
+    (3) それより前の手順の観測値に出た loan_id。script は省略できる（省略時は (1) と (3)）。
+    """
     cid = expected.get("case_id", result.case_id)
     if result.outcome in ("malformed", "missing"):
         return CaseVerdict(cid, "invalid", [{"reason": result.outcome}])
@@ -55,6 +88,8 @@ def compare(expected: dict, result: CaseResult) -> CaseVerdict:
         return CaseVerdict(cid, "invalid", [{"reason": "step_count", "expected": len(exp_steps),
                                              "actual": len(result.steps)}])
     ctx, diff = _Ctx(), []
+    _loan_ids(exp_steps, ctx.seen, literal_only=True)
+    ctx.seen |= initial_loan_ids(script)
     for i, (e, a) in enumerate(zip(exp_steps, result.steps)):
         p = "steps[%d]" % i
         if a.kind != e["kind"]:
@@ -64,6 +99,8 @@ def compare(expected: dict, result: CaseResult) -> CaseVerdict:
             _match(e["value"], a.value, p + ".value", ctx, diff)
         elif e["kind"] == "raise" and e["exception"] != a.exception:
             diff.append({"path": p + ".exception", "expected": e["exception"], "actual": a.exception})
+        if a.kind == "return":
+            _loan_ids(a.value, ctx.seen)
     return CaseVerdict(cid, "fail" if diff else "pass", diff)
 
 
