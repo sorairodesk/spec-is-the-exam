@@ -11,16 +11,18 @@ Type=simple
 WorkingDirectory=%h/work/spec-is-the-exam
 Environment=PYTHONPATH=%h/work/spec-is-the-exam/src
 Environment=PYTHONUNBUFFERED=1
-ExecStartPre=/usr/bin/mkdir -p %h/n1-data
-ExecStart=/usr/bin/python3 -m n1.api.serve --data %h/n1-data --host 127.0.0.1 --port 8765
+# データディレクトリは systemd が起動前に 0700 で作る（ユーザー unit では ~/.local/state/n1）。
+# ReadWritePaths に存在しないディレクトリを書くと、初回起動で名前空間の準備に失敗するため使わない。
+StateDirectory=n1
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -m n1.api.serve --data %S/n1 --host 127.0.0.1 --port 8765
 Restart=on-failure
 RestartSec=3
 
-# 最低限の防御（ユーザー unit で使える範囲）
+# 最低限の防御（ユーザー unit で使える範囲）。StateDirectory は自動で書き込み可になる。
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=%h/n1-data
 ProtectHome=read-only
 
 [Install]
