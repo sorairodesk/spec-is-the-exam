@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import parse_qs
 
+from n1.api import multipart
+from n1.api.multipart import Part
 from n1.contracts import InvalidRequest
 
 
@@ -49,6 +51,12 @@ class Request:
         # ValueError: 4,300 桁を超える整数など（JSONDecodeError も ValueError の一種）
         except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             raise InvalidRequest("本文が JSON として読めない") from exc
+
+    def multipart(self) -> list[Part]:
+        """multipart/form-data の本文を Part の列で返す（interfaces §9.8）。boundary の欠落・壊れた本文は 422。"""
+        if "multipart" not in self.cache:
+            self.cache["multipart"] = multipart.parse(self.body, self.header("content-type"))
+        return list(self.cache["multipart"])
 
 
 @dataclass
