@@ -1,0 +1,195 @@
+"""L6 のテスト用の部品：一時データでアプリを作り、L3・L4 のスタブを差し込む。
+
+スタブは interfaces §7 と n1.web.services の差し込み口の形に合わせる。状態を変えるスタブは
+L1 の attempts.transition を通し、EVIDENCE_REQUIREMENTS の行を effects で書く（本物の L3・L4 と同じ道筋）。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import urlencode
+
+from n1.api.app import Config, make_app
+from n1.api.testing import Client
+from n1.contracts import AttemptState, InvalidRequest
+from n1.core import attempts
+from n1.core.db import new_id, utc_now
+from n1.web import services as svc
+
+SECRET_MARKER = "SECRET-KEY-MARKER-7f3a"
+
+
+def form_post(client: Client, path: str, fields: dict | list) -> "object":
+    body = urlencode(fields, doseq=True).encode("utf-8")
+    return client.post(path, body=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+
+def hidden_value(html: str, name: str) -> str:
+    m = re.search(r'<input type="hidden" name="' + re.escape(name) + r'" value="([^"]*)">', html)
+    if not m:
+        raise AssertionError(f"隠し欄 {name} がない")
+    return m.group(1)
+
+
+class StubGate:
+    def __init__(self):
+        self.calls = []
+
+    def parse(self, spec_json):
+        return {"parsed": spec_json}
+
+    def run_gate(self, spec, *, phase, ruleset_version, dictionary_version):
+        self.calls.append({"phase": phase, "ruleset_version": ruleset_version, "dictionary_version": dictionary_version})
+        return {
+            "rules": [
+                {"rule_id": "F01", "status": "pass", "locations": [], "evidence": "5欄あり", "suggestion": None},
+                {"rule_id": "F06", "status": "flag", "locations": [{"path": "fields.purpose", "start": 0, "end": 2}],
+                 "evidence": "曖昧語「適切」", "suggestion": "観測できる値にする"},
+                {"rule_id": "F02", "status": "na", "locations": [], "evidence": "AC 0件", "suggestion": None},
+            ],
+            "ruleset_version": ruleset_version,
+            "dictionary_version": dictionary_version,
+            "format_rate": {"num": 1, "den": 2},
+            "expected_answer": SECRET_MARKER,  # UI が許可リストで落とすべき項目
+        }
+
+
+class StubProvider:
+    def __init__(self):
+        self.calls = []
+
+    def generate(self, spec_json, *, attempt_id, phase, request_id):
+        self.calls.append({"attempt_id": attempt_id, "phase": phase, "request_id": request_id})
+        return {"provider": "replay", "artifact_sha": "a" * 64, "is_replay": True,
+                "files": {"library_submission.py": b"# replay"}, "request_id": request_id}
+
+
+def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
+    """P1 の snapshot・判断ログ・ゲート記録を書いて FROZEN へ（L3 の代わり）。"""
+    snap = new_id("s_")
+    # 本物の L3 は P1 の commit を作る。スタブは DRAFT0 の実在する commit を流用し、ref の張り直しが通る値にする。
+    draft_commit = conn.execute(
+        "SELECT git_ref FROM snapshots WHERE attempt_id=? AND phase='DRAFT0'", (attempt_id,)
+    ).fetchone()[0]
+    effects = [
+        ("INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, git_ref) VALUES (?,?,?,?,?,?,?)",
+         (snap, attempt_id, "P1", "1" * 64, "2" * 64, "3" * 64, draft_commit)),
+        ("INSERT INTO decisions(decision_id, attempt_id, phase, reason, requirement_refs, rejected_alternative, cost, server_time_utc)"
+         " VALUES (?,?,?,?,?,?,?,?)", (new_id("d_"), attempt_id, "P1", "R3", "R3", "直書き", "クラスが1つ増える", utc_now())),
+        ("INSERT INTO gate_runs(gate_run_id, attempt_id, snapshot_id, ruleset_version, dictionary_version, result_json)"
+         " VALUES (?,?,?,?,?,?)", (new_id("g_"), attempt_id, snap, "F-2026.12.22-1", "D-2026.12.22-1",
+                                   json.dumps({"rules": [{"rule_id": "F13", "status": "pass", "locations": [], "evidence": "ID 一意", "suggestion": None}],
+                                               "secret": SECRET_MARKER}))),
+    ]
+    return attempts.transition(conn, attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
+                               request_id=request_id, body_sha="freeze", actor_id=actor_id, effects=effects)
+
+
+class StubChange:
+    """L4（PR #6、d259f2b）の n1.change の公開関数と同じ形のスタブ。
+
+    - release(conn, exam_version_id, actor)：取引の外から呼ぶ（L4 は取引中なら RuntimeError）
+    - card_for_attempt：card_id・title・variant・invariant・examples・choice_ids・prediction_fixed。
+      options は予測の確定後だけ。秘密の項目は L4 は返さないが、UI の許可リストを試すために混ぜる。
+    - submit_prediction(..., none_change=False, none_keep=False)：「なし」の明示、理由 1 つ以上を L4 と同じく検める。
+    """
+
+    def __init__(self):
+        self.views = []
+        self.predictions = []
+
+    def release(self, conn, exam_version_id, actor):
+        if conn.in_transaction:
+            raise RuntimeError("release は取引の外から呼ぶ")
+        card = conn.execute("SELECT selected_card FROM exam_versions WHERE exam_version_id=?", (exam_version_id,)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by, released_at_utc) VALUES (?,?,?,?,?)",
+            (new_id("cr_"), exam_version_id, card, actor, utc_now()),
+        )
+        for row in conn.execute("SELECT attempt_id, revision FROM attempts WHERE exam_version_id=? AND state='FROZEN'", (exam_version_id,)).fetchall():
+            attempts.transition(conn, row["attempt_id"], to_state=AttemptState.CHANGE_OPEN, expected_revision=row["revision"],
+                                request_id=new_id("rel_"), body_sha="release", actor_id=actor)
+
+    def record_view(self, conn, attempt_id):
+        self.views.append(attempt_id)
+
+    def card_for_attempt(self, conn, attempt_id):
+        # 実物のカード（materials/cards/C2.json）に近い形。学生に出してはいけない項目を混ぜる。
+        fixed = conn.execute("SELECT 1 FROM predictions WHERE attempt_id=?", (attempt_id,)).fetchone() is not None
+        card = {
+            "card_id": "C2",
+            "title": "標準貸出期間の変更",
+            "variant": "新規貸出の標準期間を14日から21日にする。",
+            "invariant": "すでに貸し出した本の確定済みの期限は変えない。",
+            "examples": [{"input": "12/01に新規貸出", "before": "2026-12-15", "after": "2026-12-22", "x_key": SECRET_MARKER}],
+            "affected_acs": [SECRET_MARKER + "-affected"],
+            "keep_acs": [SECRET_MARKER + "-keep"],
+            "eligibility": {"eligible": True, "note": SECRET_MARKER},
+            "visibility": "staff_until_release",
+            "choice_ids": ["A2", "A8", "A9"],
+            "prediction_fixed": fixed,
+        }
+        if fixed:
+            card["options"] = [{"id": "O1", "title": "定数を1か所で変える", "recommended": True, "cost": "既存の期限の保存に頼る",
+                                "x_key": SECRET_MARKER}]
+        return card
+
+    def submit_prediction(self, conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision,
+                          none_change=False, none_keep=False):
+        # L4 の validate と同じ規則（「なし」は明示、理由は 1 つ以上）
+        for items, flag in ((change_set, none_change), (keep_set, none_keep)):
+            if not items and not flag:
+                raise InvalidRequest("集合が空。「なし」なら明示する")
+            if items and flag:
+                raise InvalidRequest("「なし」と ID の指定が両立しない")
+        if not reasons or any(not str(v).strip() for v in reasons.values()):
+            raise InvalidRequest("reasons に理由を 1 つ以上書く")
+        unknown = set(reasons) - {"change", "keep", "A2", "A8", "A9"}
+        if unknown:
+            raise InvalidRequest(f"reasons に未知のキー: {sorted(unknown)}")
+        self.predictions.append({"change_set": change_set, "keep_set": keep_set, "reasons": reasons,
+                                 "none_change": none_change, "none_keep": none_keep})
+        release = conn.execute(
+            "SELECT c.change_release_id FROM change_releases c JOIN attempts a ON a.exam_version_id=c.exam_version_id WHERE a.attempt_id=?",
+            (attempt_id,),
+        ).fetchone()[0]
+        effects = [(
+            "INSERT INTO predictions(prediction_id, attempt_id, change_release_id, change_set_json, keep_set_json, reasons_json, submitted_at_utc)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (new_id("p_"), attempt_id, release, json.dumps(change_set), json.dumps(keep_set), json.dumps(reasons, ensure_ascii=False), utc_now()),
+        )]
+        return attempts.transition(conn, attempt_id, to_state=AttemptState.REVISING, expected_revision=expected_revision,
+                                   request_id=request_id, body_sha="prediction", actor_id=actor_id, effects=effects)
+
+
+class UiTest(unittest.TestCase):
+    """一時データのアプリ。既定は service 未接続（空の Services を差し込む）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.app = make_app(Config(data_dir=self.tmp / "data", secret=b"k" * 32))
+        svc.install(self.app.ctx, svc.Services())
+
+    def login(self, role: str) -> Client:
+        client = Client(self.app)
+        r = form_post(client, "/ui/login", {"role": role})
+        self.assertEqual(r.status, 303, r.text)
+        return client
+
+    def student_attempt(self, client: Client) -> str:
+        info = client.get("/demo/switch?role=student").json()
+        return info["attempt_id"]
+
+    def save_draft(self, client: Client, aid: str, purpose: str = "貸出期間を管理する") -> "object":
+        page = client.get(f"/ui/attempts/{aid}").text
+        return form_post(client, f"/ui/attempts/{aid}/draft", {
+            "request_id": hidden_value(page, "request_id"),
+            "revision": hidden_value(page, "revision"),
+            "purpose": purpose, "io": "", "classes": "", "acceptance": "", "tradeoffs": "",
+        })
