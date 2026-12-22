@@ -330,4 +330,12 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - **L4**：REVISING → PREDICTING の P2 の契約 Run とペア作成の Run は、同じ `contract_run`（`purpose='p2_contract'`・`mutation`）で記録する。
 - **L6**：`runs.result_json` の `runner` が `fake` なら、画面で偽の実行であることを表示する。
 - L1 の実装（PR #12）：値の一覧は `n1.contracts` の `RUN_PURPOSES`・`RUN_PHASES`・`RUNNER_MODES`。索引 `runs(snapshot_id, purpose)`。既存 DB の `runs` が空なら作り直して列を足し、行があれば `db.MigrationError` で止める。`serve.parse_args()`。証拠要件は `runs.attempt_id` が snapshot の Attempt と一致することも求めるので、`contract_run` は `attempt_id` を必ず書く。
+- L2 の実装（PR #15）：`contract_run` は `RunRecord` を返し、`get_run`・`latest_run`・`configure(mode)`・`read_code_tree` も公開。`runner=None` の既定は `configure` で決まるので、L1 が起動時に `configure(config.runner_mode)` を呼ぶ。トランザクションの中から呼ぶと RuntimeError。`p2_contract` は選ばれたカードのスイート全件、`f2p`・`p2p` はそのうち F2P・P2P のケース。`contract_tests_sha` は契約・索引・各ケースの台本と期待値の sha256 から作る。
+- **12/22 13:xx の決定**：
+  - Run とマニフェストに記録するイメージは podman の Image ID（d2b は `sha256:349e1fdd…`）。§9.5 の manifest digest の記述はこれに置き換える。
+  - `purpose='mutation'` は `contract_run(..., code_files=…)` で変異体のファイルを渡す（L2）。冪等のキーは `(snapshot_id, purpose, code_files のハッシュ)`。
+  - REVISING → PREDICTING（P2 の凍結）は L3 の `freeze` の P2 版が持つ。P2 snapshot・gate_run・`p2_contract`（と F2P・P2P）の Run のあと、L4 の `prepare_quiz` を呼び、`quiz_effects` を遷移の effects に入れる。ペアがそろわなければ凍結 P2 のまま準備保留。
+  - `quizzes`・`quiz_keys`・`quiz_answers` の書き込みと解答の受付は L4。L5 は Q1–Q3 を `n1.mutation.score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}` で受ける。
+  - L1：`quizzes.problem_json`、`quiz_scores.seq`（追記で直す）。
+  - L5：P1 契約・F2P・P2P の分母は、マニフェストの該当スイートの採点対象ケース数（p1_contract は前提を除く 22）。`infra_error` の Run は準備保留。fake の Run は Grade に fake と記録する。`grades.state ∈ {scoring, ready, final}`、口頭の mode ∈ `{in_person, remote, sync_written}`。
 - 変更の公開は、FROZEN の Attempt が1件もなくても許す（設計 §3.2 は禁じておらず、DRAFT の Attempt は束縛されずカードも見えないことを検収で確かめた）。UI の公開（`routes_ui.py`）は HTTP の公開と同じく冪等と If-Match を通す（L6）。
