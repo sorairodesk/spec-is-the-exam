@@ -138,8 +138,9 @@ def run_cases(path: str, *, code_files: dict[str, bytes], case_scripts: list[dic
     started, _ = supervisor._now()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            # 実行器の待ち（同時実行の枠）と後始末の分を足す
-            s.settimeout(lim.run_wall_s * 2 + 180)
+            # 実行器の待ち（同時実行の枠）と後始末の分を足す。時間切れのケースの再実行（2 回目の Run）も
+            # 同じ要求の中で行うので、Run 2 回分の実時間を見込む
+            s.settimeout(lim.run_wall_s * 4 + 180)
             s.connect(path)
             _send(s, req)
             resp = _recv(s, MAX_RESPONSE_BYTES)

@@ -43,6 +43,7 @@ CGROUP_ROOT = "/sys/fs/cgroup"
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OUTCOMES = ("completed", "case_timeout", "case_memory", "case_output_limit", "malformed", "missing")
 KINDS = ("state", "return", "raise")
+RETRY_DIR = "retry1"  # 時間切れのケースの 2 回目の Run の監督記録とケース出力を置く場所（<run_id>/ の下）
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,8 @@ class ContainerRecord:
     error: str = ""
     note: str = ""
     cases: dict = field(default_factory=dict)
+    # case_timeout のケースを別の Run で 1 回だけ再実行したときの記録（run_cases）。再実行がなければ None
+    retry: dict | None = None
 
 
 def _write_record(record_dir: str | None, rec: ContainerRecord) -> None:
@@ -632,6 +635,42 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
         raise ValueError("unsafe or duplicate case_id")
     runs_root = os.path.join(resolve_data_dir(data_dir), "runs")
     rdir = safe_join(runs_root, run_id)
+    common = dict(code_files=code_files, lim=lim, limits_id=limits_id, run_id=run_id, contract=contract,
+                  image=image, replaced=replaced)
+    res, rec = _run_once(case_scripts=case_scripts, rdir=rdir, **common)
+    if rec is None or res.status != "ok":
+        return res  # 1 回目が infra_error なら再実行しない（再実行は合計 1 回）
+    # 混雑で正しい答案の 1 ケースが case_wall_ms に当たることがある。時間切れのケースだけを、新しい
+    # container の別の Run で 1 回だけ走らせ直す。2 回目も時間切れなら、従来どおり case_timeout のまま。
+    timed_out = [c.case_id for c in res.cases if c.outcome == "case_timeout"]
+    if not timed_out:
+        return res
+    retry_scripts = [s for s in case_scripts if s["case_id"] in timed_out]
+    res2, _rec2 = _run_once(case_scripts=retry_scripts, rdir=os.path.join(rdir, RETRY_DIR),
+                            extra_note="retry of %s: %s" % (run_id, ",".join(timed_out)), **common)
+    rec.retry = {"reason": "case_timeout", "cases": timed_out,
+                 "first_outcomes": {c: "case_timeout" for c in timed_out},
+                 "record": "%s/supervisor.json" % RETRY_DIR, "second_status": res2.status,
+                 "second_infra_reason": res2.infra_reason,
+                 "second_outcomes": {c.case_id: c.outcome for c in res2.cases}}
+    try:
+        _write_record(rdir, rec)
+    except OSError:
+        pass
+    if res2.status != "ok":
+        reason = "retry of case_timeout cases %s failed: %s" % (",".join(timed_out), res2.infra_reason)
+        return RunResult(run_id, "n1.run/v1", "infra_error", reason, res.image_digest, limits_id, res.cases,
+                         res.started_at_utc, res2.ended_at_utc or res.ended_at_utc, res.supervisor_log_ref)
+    second = {c.case_id: c for c in res2.cases}
+    merged = tuple(second.get(c.case_id, c) if c.case_id in timed_out else c for c in res.cases)
+    return RunResult(run_id, "n1.run/v1", "ok", None, res.image_digest, limits_id, merged,
+                     res.started_at_utc, res2.ended_at_utc, res.supervisor_log_ref)
+
+
+def _run_once(*, code_files: dict[str, bytes], case_scripts: list[dict], lim: limits_mod.Limits, limits_id: str,
+              run_id: str, rdir: str, contract: bytes, image: str | None, replaced: bool,
+              extra_note: str = "") -> tuple[RunResult, ContainerRecord]:
+    """container を 1 つ起動して 1 回の Run にする。rdir は監督記録とケースの出力を置く場所。"""
     nonces = {}
     cases_payload = []
     for s in case_scripts:
@@ -656,11 +695,13 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
 
     note = "contract=%s sha256=%s%s" % (CONTRACT_NAME, hashlib.sha256(contract).hexdigest(),
                                          " (submitted copy replaced)" if replaced else "")
+    if extra_note:
+        note += "; " + extra_note
     rec, _out, _err, chan = run_container(run_id=run_id, lim=lim, stdin_bytes=payload, record_dir=rdir, image=image,
                                           summary_parser=summary_parser, note=note)
     if not rec.launched:
         return RunResult(run_id, "n1.run/v1", "infra_error", "supervisor: %s" % rec.error, rec.image_digest,
-                         limits_id, (), rec.started_utc, rec.ended_utc, log_ref)
+                         limits_id, (), rec.started_utc, rec.ended_utc, log_ref), rec
     parsed = parsed_box.get("p") or parse_channel(chan, run_id, nonces, run_nonce)
 
     reasons = []
@@ -701,4 +742,4 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     except OSError:
         pass
     return RunResult(run_id, "n1.run/v1", "infra_error" if infra else "ok", infra, rec.image_digest,
-                     limits_id, tuple(cases), rec.started_utc, rec.ended_utc, log_ref)
+                     limits_id, tuple(cases), rec.started_utc, rec.ended_utc, log_ref), rec
