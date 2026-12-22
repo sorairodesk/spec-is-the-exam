@@ -21,14 +21,14 @@ from n1.core import manifest
 # L0 の固定 commit（鍵 K-2026.12.22-3。再生データ・デモの仕様・build_v3・MUT-*.v3 を含む）
 DEFAULT_MATERIALS_COMMIT = "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce"
 
-# m9 は interfaces.md §5 の例の値。
+# m9 は interfaces.md §5 の例の値。later_batch_rule は P2-7 の決定（L5 が後続のバッチで要求する）。
 DEMO_M9 = {
     "algorithm": "python-random.Random.sample",
     "python_version": "3.12",
     "min_k": 2,
     "rate": {"num": 1, "den": 20},
     "order": "attempt_id_asc",
-    "later_batch_rule": "P2-7 で確定",
+    "later_batch_rule": "later_bernoulli_initial_rate",
 }
 
 # image_digest は worker イメージ localhost/n1-worker:d2b の podman Image ID（`podman image inspect` の Id）。
