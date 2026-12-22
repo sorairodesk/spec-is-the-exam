@@ -378,6 +378,21 @@ def _run_contract(conn, attempt_id: str, snapshot_id: str, purpose: str, *, cont
     }
 
 
+# 冪等記録に応答と一緒に置く、遷移を書いた要求の印。応答には出さない。
+# 同じ要求 ID の2本が並行に来ると、後の1本は遷移の取引の中で再送と判定される。その1本にも
+# Idempotent-Replay を付けるため、記録の印が自分の出したものかで再送かを決める。
+ISSUE_KEY = "x_issue"
+
+
+def _strip_issue(response: dict) -> dict:
+    return {k: v for k, v in response.items() if k != ISSUE_KEY}
+
+
+def _settle(stored: dict, issue: str) -> tuple[dict, bool]:
+    """(応答, 再送かどうか)。記録の印が issue と違えば、別の要求が先に遷移を書いている（再送）。"""
+    return _strip_issue(stored), stored.get(ISSUE_KEY) != issue
+
+
 def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore,
               require_tests: bool = True, contract_run=None, runner=None) -> tuple[dict, bool]:
@@ -404,7 +419,7 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     replay = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
     if replay is not None:
         restore_refs_quietly(conn, store, att.attempt_id)
-        return replay["response"], True
+        return _strip_issue(replay["response"]), True
     if att.revision != expected_revision:
         raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
     if att.state != AttemptState.AUTHORING:
@@ -461,56 +476,50 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "gate": {"label": GATE_LABEL, **result},
         "contract": contract,
     }
+    issue = new_id("iss_")
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
-        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=(), response=response,
+        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=(),
+        response={**response, ISSUE_KEY: issue},
     )
     stored = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
-    final = stored["response"]
+    final, replayed = _settle(stored["response"], issue)
     try:
         store.publish_ref(att.attempt_id, "P1", final["git_commit"])
     except EvidenceError:
         log.exception("DB の確定後に ref を張れなかった: attempt=%s", att.attempt_id)
-    return final, final["snapshot_id"] != snapshot_id
+    return final, replayed
 
 
 # ---------------------------------------------------------------- P2 凍結と出題の準備
 
-def _quiz_runner_for(runner, quiz_runner):
-    """出題の準備（L4 の build_quiz_pair）に渡す run_cases の形の実行器。使えなければ None。
-
-    - quiz_runner を渡せばそれを使う（テスト用）。
-    - 方式（runner の文字列、なければ L2 の current_mode()）が podman なら、L4 の既定（n1.runner.run_cases）。
-    - fake では使えない（L2 の偽物は contract_run の形だけで、run_cases の形がない）。準備保留にする。
-    """
-    if quiz_runner is not None:
-        return quiz_runner, None
-    mode = runner
-    if mode is None:
-        from n1.runner.service import current_mode
-
-        mode = current_mode()
-    if mode == "podman":
-        return None, None  # L4 の既定
-    return None, "mutation_runner_unavailable"
+def _recorded_mutation_run(conn, attempt_id: str, snapshot_id: str, run_id) -> bool:
+    """run_id が、この attempt・P2 snapshot の変異の Run として runs にあるか。"""
+    if not isinstance(run_id, str) or not run_id:
+        return False
+    return conn.execute(
+        "SELECT 1 FROM runs WHERE run_id=? AND attempt_id=? AND snapshot_id=? AND purpose='mutation'",
+        (run_id, attempt_id, snapshot_id),
+    ).fetchone() is not None
 
 
-def _prepare_quiz_pair(conn, att: Attempt, store: EvidenceStore, code_sha: str, *, prepare=None,
-                       quiz_runner=None, runner=None, resolver=None):
+def _prepare_quiz_pair(conn, att: Attempt, store: EvidenceStore, code_sha: str, snapshot_id: str, *,
+                       prepare=None, quiz_runner=None, runner=None, resolver=None):
     """L4 の prepare_quiz で変異ペアを作り、(pair, template, order) を返す。
 
+    変異の Run は L2 の mutation_runner（中身は contract_run(purpose='mutation')）で動かし、runs に記録する
+    （interfaces §9.6）。quiz_runner はその実行器（L2 の実行器のオブジェクトか方式の文字列）で、
+    省けば runner（契約実行と同じ方式）を使う。
     準備できなければ PreparationPending を送出する（L4 の UndecidedPolicy・TemplateInvalid も同じ扱い）。
+    原版・変異版の run_id が runs にない場合も、quizzes に入れずに準備保留にする。
     学生の P2 コードはバイト列のまま L4 へ渡すだけで、ホストでは実行しない。
     """
-    from n1.change.materials import ExamMaterials, default_resolver, load_json
+    from n1.change.materials import ExamMaterials, default_resolver
     from n1.core.manifest import get_exam_version
     from n1.mutation import (PreparationPending, TemplateInvalid, UndecidedPolicy, candidate_order,
                              load_template, manifest_reader, prepare_quiz, slot_order)
-    from n1.runner.service import read_code_tree
+    from n1.runner.service import mutation_runner, read_code_tree
 
-    exec_runner, unavailable = _quiz_runner_for(runner, quiz_runner)
-    if unavailable and prepare is None:
-        raise PreparationPending(unavailable, "変異の Run を動かす実行器がない（runner_mode が fake）")
     try:
         ev = get_exam_version(conn, att.exam_version_id)
         resolver = resolver or default_resolver()
@@ -518,17 +527,23 @@ def _prepare_quiz_pair(conn, att: Attempt, store: EvidenceStore, code_sha: str, 
         templates = {tid: load_template(doc, read)
                      for tid, doc in ExamMaterials(ev.manifest, resolver).templates().items()}
         candidates = candidate_order(list(templates.values()), ev.selected_card)
-        fixtures = [load_json(ev.manifest, e["item_id"], resolver) for e in ev.manifest.get("entries", []) or []
-                    if isinstance(e, dict) and str(e.get("item_id", "")).startswith("fixtures/quiz/")]
     except (StateConflict, TemplateInvalid) as exc:
         raise PreparationPending("materials_unavailable", str(exc)) from exc
     files, _skipped = read_code_tree(store, code_sha)
+    exec_runner = mutation_runner(conn, attempt_id=att.attempt_id, snapshot_id=snapshot_id,
+                                  runner=quiz_runner if quiz_runner is not None else runner, store=store)
     try:
         pair = (prepare or prepare_quiz)(conn, att.attempt_id, files, candidates, read, runner=exec_runner)
         template = templates[pair.template_id]
-        order = slot_order(pair.template_id, fixtures)
+        order = slot_order(template)
     except UndecidedPolicy as exc:
         raise PreparationPending(exc.reason, exc.detail) from exc
+    except InvalidRequest as exc:  # mutation_runner が台本・limits の不一致を返した
+        raise PreparationPending("mutation_run_invalid", str(exc)) from exc
+    missing = [rid for rid in (pair.original_run_id, pair.mutant_run_id)
+               if not _recorded_mutation_run(conn, att.attempt_id, snapshot_id, rid)]
+    if missing:
+        raise PreparationPending("mutation_run_unrecorded", {"run_ids": missing})
     return pair, template, order
 
 
@@ -574,7 +589,8 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     4. attempts.transition で PREDICTING にする（quizzes・quiz_keys・監査・冪等記録を同じ取引で書く）。
     3 で準備できなければ遷移せず、REVISING のまま凍結 P2 を残して準備保留を返す（応答の quiz.pending が
     True、state は REVISING）。同じ中身の再送は 1 の行と ok の Run を使い直し、3 からやり直す。
-    quiz_runner は run_cases の形の実行器（テスト用）、prepare は L4 の prepare_quiz の差し替え。
+    変異の Run は L2 の mutation_runner で動かして runs に記録し、quizzes の run_id は runs の run_id にする。
+    quiz_runner は変異の Run の実行器（省けば runner）、prepare は L4 の prepare_quiz の差し替え（テスト用）。
     """
     from n1.mutation import PreparationPending, quiz_effects
 
@@ -588,7 +604,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     replay = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
     if replay is not None:
         restore_refs_quietly(conn, store, att.attempt_id)
-        return replay["response"], True
+        return _strip_issue(replay["response"]), True
     if att.revision != expected_revision:
         raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
     if att.state != AttemptState.REVISING:
@@ -644,7 +660,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     # 3. 出題の準備（取引の外。変異の Run を動かす）。
     try:
         pair, template, order = _prepare_quiz_pair(
-            conn, att, store, code_sha, prepare=prepare, quiz_runner=quiz_runner, runner=runner,
+            conn, att, store, code_sha, snapshot_id, prepare=prepare, quiz_runner=quiz_runner, runner=runner,
             resolver=materials_resolver,
         )
     except PreparationPending as exc:
@@ -661,14 +677,16 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
                                   quiz_ids=quiz_ids)
     response = {**base, "state": AttemptState.PREDICTING.value, "revision": expected_revision + 1,
                 "quiz": {"pending": False, "quiz_ids": list(quiz_ids), "problems": views}}
+    issue = new_id("iss_")
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.PREDICTING, expected_revision=expected_revision,
-        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=effects, response=response,
+        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=effects,
+        response={**response, ISSUE_KEY: issue},
     )
     stored = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
-    final = stored["response"]
+    final, replayed = _settle(stored["response"], issue)
     _publish_quietly(store, att.attempt_id, "P2", final["git_commit"])
-    return final, final["quiz"]["quiz_ids"] != list(quiz_ids)
+    return final, replayed
 
 
 def _publish_quietly(store: EvidenceStore, attempt_id: str, phase: str, commit: str) -> None:
@@ -676,6 +694,41 @@ def _publish_quietly(store: EvidenceStore, attempt_id: str, phase: str, commit: 
         store.publish_ref(attempt_id, phase, commit)
     except EvidenceError:
         log.exception("DB の確定後に ref を張れなかった: attempt=%s phase=%s", attempt_id, phase)
+
+
+# ---------------------------------------------------------------- 凍結の振り分け
+
+_FREEZE_OPERATIONS = {
+    attempts.operation_name(AttemptState.FROZEN): "P1",
+    attempts.operation_name(AttemptState.PREDICTING): "P2",
+}
+
+
+def recorded_freeze_phase(conn, attempt_id: str, request_id: str) -> str | None:
+    """この要求 ID で記録済みの凍結の段階（"P1"・"P2"）。記録がない・凍結以外の操作なら None。
+
+    凍結の再送は、今の状態ではなく記録した操作の種別で P1・P2 に振り分ける。P2 の凍結のあとは
+    PREDICTING なので、状態で振り分けると再送が P1 の凍結へ回って 409 になるため。
+    実行者・本文の照合は振り分け先の find_replay が行う。
+    """
+    row = conn.execute(
+        "SELECT response_json FROM idempotency WHERE scope=? AND request_id=?", (attempt_id, request_id)
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        operation = json.loads(row["response_json"]).get("operation")
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return _FREEZE_OPERATIONS.get(operation)
+
+
+def freeze_phase_for(conn, att: Attempt, request_id: str) -> str:
+    """凍結の要求を P1・P2 のどちらで扱うか。記録済みの要求 ID はその種別、そうでなければ今の状態で決める。"""
+    recorded = recorded_freeze_phase(conn, att.attempt_id, request_id)
+    if recorded is not None:
+        return recorded
+    return "P2" if AttemptState(att.state) == AttemptState.REVISING else "P1"
 
 
 # ---------------------------------------------------------------- UI 向けの凍結
@@ -698,7 +751,7 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
-    p2 = AttemptState(att.state) == AttemptState.REVISING
+    p2 = freeze_phase_for(conn, att, request_id) == "P2"
     if spec_json is None:
         spec_json = latest_spec(conn, attempt_id)
         if spec_json is None:
@@ -732,12 +785,13 @@ def freeze_revised(conn, attempt_id: str, *, actor_id: str, request_id: str, exp
                    **options) -> Attempt:
     """REVISING -> PREDICTING（UI 向けの形）。n1.specgate.freeze_p2 として公開する。
 
-    REVISING 以外は 409。そのほかは freeze と同じで、options も freeze にそのまま渡す。
+    REVISING 以外は 409（ただし P2 の凍結として記録済みの要求 ID の再送は、冪等の再送として通す）。
+    そのほかは freeze と同じで、options も freeze にそのまま渡す。
     出題の準備が保留になったら、REVISING のままの Attempt を返す（audit に quiz.pending が残る）。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
-    if AttemptState(att.state) != AttemptState.REVISING:
+    if freeze_phase_for(conn, att, request_id) != "P2":
         raise StateConflict(f"P2 の凍結は REVISING でだけできる（今は {att.state}）")
     return freeze(conn, attempt_id, actor_id=actor_id, request_id=request_id,
                   expected_revision=expected_revision, **options)
