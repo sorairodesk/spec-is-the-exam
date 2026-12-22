@@ -283,9 +283,13 @@ def first_view(conn: sqlite3.Connection, attempt_id: str) -> str | None:
     return row["first_viewed_at_utc"] if row else None
 
 
-def student_card(card: Mapping[str, Any], *, prediction_fixed: bool) -> dict:
-    """学生向けのカード。鍵（影響する AC・維持する AC）と適格の内訳は出さない。"""
+def student_card(card: Mapping[str, Any], *, options_visible: bool) -> dict:
+    """学生向けのカード。鍵（影響する AC・維持する AC）と適格の内訳は出さない。
+
+    対応案（options：title・cost・recommended）は、学生が変更票を確定したあとにだけ出す
+    （確定前に出すと、変更票を書く前に答えの例が見える。interfaces §9.10）。
+    """
     out = {k: card[k] for k in STUDENT_CARD_FIELDS if k in card}
-    if prediction_fixed:
+    if options_visible:
         out.update({k: card[k] for k in AFTER_PREDICTION_FIELDS if k in card})
     return out

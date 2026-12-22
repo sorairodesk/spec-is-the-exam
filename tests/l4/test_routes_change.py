@@ -6,7 +6,7 @@ from n1.api.app import Config, make_app
 from n1.api.deps import COOKIE_NAME, sign_session
 from n1.api.testing import Client
 
-from l4_helpers import GOOD_PREDICTION, MATERIALS, TempDirTest, add_attempt, seed_course, state_of
+from l4_helpers import GOOD_PREDICTION, GOOD_TICKET, MATERIALS, TempDirTest, add_attempt, seed_course, state_of
 
 SECRET = b"k" * 32
 
@@ -96,13 +96,29 @@ class RoutesChangeTest(TempDirTest):
         self.assertEqual(prof.json()["binding"]["p1_snapshot_id"], "snap-a2-p1")
         self.assertEqual(self.client("p9").get("/attempts/a1/change").status, 403)
 
-    def test_options_shown_only_after_prediction(self):
+    def test_options_shown_only_after_change_ticket(self):
+        """対応案（recommended を含む）は、変更票の確定後だけ。予測の確定後でも、票の前は出さない（interfaces §9.10）。"""
         self.release()
         self.assertNotIn("options", self.client("s1").get("/attempts/a1/change").json()["card"])
         self.assertEqual(self.predict().status, 200)
         body = self.client("s1").get("/attempts/a1/change").json()
-        self.assertIn("options", body["card"])
+        self.assertNotIn("options", body["card"])
+        self.assertNotIn("recommended", json.dumps(body, ensure_ascii=False))
         self.assertTrue(body["prediction_fixed"])
+        r = self.client("s1").post("/attempts/a1/change-ticket", json_body=GOOD_TICKET,
+                                   headers={"X-Request-Id": "tk", "If-Match": "4"})
+        self.assertEqual(r.status, 201, r.text)
+        body = self.client("s1").get("/attempts/a1/change").json()
+        self.assertIn("options", body["card"])
+        self.assertIn("recommended", body["card"]["options"][0])
+        # 他の学生（票なし）には出ない
+        self.assertNotIn("options", self.client("s2").get("/attempts/a2/change").json()["card"])
+
+    def test_legacy_attempt_past_p2_without_ticket_still_sees_options(self):
+        self.release()
+        self.assertEqual(self.predict().status, 200)
+        self.conn.execute("UPDATE attempts SET state='PREDICTING' WHERE attempt_id='a1'")
+        self.assertIn("options", self.client("s1").get("/attempts/a1/change").json()["card"])
 
     # ---------------------------------------------------------------- 影響予測
     def test_prediction_flow(self):

@@ -50,7 +50,7 @@ class Fixture(UiTest):
     def to_frozen(self):
         stub_freeze(self.conn(), self.aid, actor_id=self.student_id, request_id="fz", expected_revision=1)
 
-    def to_revising(self):
+    def to_revising(self, *, ticket: bool = True):
         self.to_frozen()
         conn = self.conn()
         att = attempts.get_attempt(conn, self.aid)
@@ -59,6 +59,8 @@ class Fixture(UiTest):
         self.change.release(conn, att.exam_version_id, prof)
         self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "期間"},
                                       actor_id=self.student_id, request_id="pr", expected_revision=3)
+        if ticket:
+            self.change.add_ticket(conn, self.aid, self.student_id)
         self.assertEqual(attempts.get_attempt(conn, self.aid).state, AttemptState.REVISING)
 
     def fields(self, path: str, **over) -> dict:
@@ -401,7 +403,7 @@ class SpecOnStepFiveTest(Fixture):
 
 
 class PredictionRedirectTest(Fixture):
-    def test_prediction_goes_to_step_five(self):
+    def test_prediction_goes_to_the_change_ticket_before_step_five(self):
         self.to_frozen()
         conn = self.conn()
         att = attempts.get_attempt(conn, self.aid)
@@ -412,7 +414,20 @@ class PredictionRedirectTest(Fixture):
                              choice_A9="keep", reason_A2="R3 の期間が変わる")
         r = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", fields)
         self.assertEqual(r.status, 303, r.text[:300])
-        self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/again")
+        self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/ticket")
+
+    def test_step_five_without_ticket_asks_for_the_ticket_first(self):
+        self.to_revising(ticket=False)
+        page = self.student.get(f"/ui/attempts/{self.aid}/again").text
+        self.assertIn(f'href="/ui/attempts/{self.aid}/ticket"', page)
+        self.assertNotIn(f'action="/ui/attempts/{self.aid}/freeze_p2"', page)
+        self.assertIn('name="slides"', page)
+
+    def test_step_five_with_ticket_opens_code_resubmission(self):
+        self.to_revising(ticket=True)
+        page = self.student.get(f"/ui/attempts/{self.aid}/again").text
+        self.assertNotIn(f'href="/ui/attempts/{self.aid}/ticket"', page)
+        self.assertIn(f'action="/ui/attempts/{self.aid}/freeze_p2"', page)
 
 
 if __name__ == "__main__":

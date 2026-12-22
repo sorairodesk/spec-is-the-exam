@@ -39,6 +39,8 @@ EVIDENCE = {
          " VALUES ('pr1','a1','cr1','[]','[]',?)", (T,)),
     ],
     AttemptState.PREDICTING: [
+        # 変更票（REVISING → PREDICTING の証拠。interfaces §9.10）
+        ("INSERT INTO change_tickets(ticket_id, attempt_id, change_release_id) VALUES ('tk1','a1','cr1')", ()),
         ("INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
          " VALUES ('sp2','a1','P2','spec2','code2','test2','sp1','c2')", ()),
         ("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, problem_json) VALUES ('q1','a1','sp2',1,'reference','{}')", ()),
@@ -139,6 +141,18 @@ class AttemptsTest(TempDirTest):
             self.assertIn("P1 の契約 Run", str(ctx.exception), name)
         att = self.go(AttemptState.FROZEN, 1, "r1", effects=base + [(run, ("ok1", "a1", "sp1", "p1_contract", "P1"))])
         self.assertEqual(att.state, AttemptState.FROZEN)
+
+    def test_predicting_needs_change_ticket(self):
+        """REVISING → PREDICTING には変更票が要る。P2 の snapshot と Quiz があっても、票がなければ 409。"""
+        for i, (state, actor) in enumerate(PATH[:4]):
+            self.go(state, i, f"r{i}", actor=actor)
+        without_ticket = EVIDENCE[AttemptState.PREDICTING][1:]
+        with self.assertRaises(StateConflict) as ctx:
+            self.go(AttemptState.PREDICTING, 4, "r4", effects=without_ticket)
+        self.assertIn("変更票", str(ctx.exception))
+        self.assertEqual(self.count("snapshots"), 2)  # 入れた P2 も巻き戻る
+        att = self.go(AttemptState.PREDICTING, 4, "r4b")
+        self.assertEqual(att.state, AttemptState.PREDICTING)
 
     def test_pending_quiz_score_blocks_ready(self):
         for i, (state, actor) in enumerate(PATH[:6]):

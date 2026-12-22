@@ -193,7 +193,7 @@ EN: dict[str, str] = {
     "change_col_before": "Before",
     "change_col_after": "After",
     "change_recommended": "Recommended",
-    "change_options_head": "Options on the change ticket (shown after the prediction is fixed)",
+    "change_options_head": "Options on the change ticket (shown after the change ticket is submitted)",
     "change_col_option": "Option",
     "change_col_content": "Content",
     "change_col_recommended": "Recommended",

@@ -648,6 +648,11 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     if att.state != AttemptState.REVISING:
         raise StateConflict(f"P2 を凍結できる状態ではない（{att.state.value}）")
     require_part2_open(conn, att)
+    # 変更票（M1 の転換時の判断。interfaces §9.10）がなければ、snapshot も Run も作らずに 409。
+    # 凍結済みの P2 の再送（出題の準備の保留）は、求める前に凍結した Attempt を遡って止めないよう確かめない。
+    if (not p2_snapshot_exists(conn, att.attempt_id)
+            and conn.execute("SELECT 1 FROM change_tickets WHERE attempt_id=?", (att.attempt_id,)).fetchone() is None):
+        raise StateConflict("変更票を出してから P2 を凍結する（change-ticket）")
 
     spec = parse(spec_json)
     result = gate_for_snapshot(spec, phase="p2")

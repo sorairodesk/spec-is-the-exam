@@ -150,6 +150,18 @@ def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
                                request_id=request_id, body_sha="freeze", actor_id=actor_id, effects=effects)
 
 
+STUB_TICKET = {
+    "variant": "標準貸出期間を14日から21日にする",
+    "invariant": "確定済みの期限は変えない",
+    "affected": ["R2", "A2"],
+    "options": [{"title": "定数を1か所で変える", "cost": "小さい"}, {"title": "期限を保存する", "cost": "中くらい"},
+                {"title": "全件を再計算する", "cost": "大きい"}],
+    "recommendation": 2,
+    "reason": "R2 の期限は貸出のときに決まる",
+    "cost": "移行の手間",
+}
+
+
 class StubChange:
     """L4（PR #6、d259f2b）の n1.change の公開関数と同じ形のスタブ。
 
@@ -163,6 +175,7 @@ class StubChange:
         self.views = []
         self.predictions = []
         self.releases = []
+        self.tickets = []
 
     def release(self, conn, exam_version_id, actor, *, resolver=None, expected_release_count=None, idempotency=None):
         if conn.in_transaction:
@@ -184,6 +197,7 @@ class StubChange:
     def card_for_attempt(self, conn, attempt_id):
         # 実物のカード（materials/cards/C2.json）に近い形。学生に出してはいけない項目を混ぜる。
         fixed = conn.execute("SELECT 1 FROM predictions WHERE attempt_id=?", (attempt_id,)).fetchone() is not None
+        ticketed = conn.execute("SELECT 1 FROM change_tickets WHERE attempt_id=?", (attempt_id,)).fetchone() is not None
         card = {
             "card_id": "C2",
             "title": "標準貸出期間の変更",
@@ -197,7 +211,7 @@ class StubChange:
             "choice_ids": ["A2", "A8", "A9"],
             "prediction_fixed": fixed,
         }
-        if fixed:
+        if ticketed:  # 対応案は変更票の確定後だけ（interfaces §9.10）
             card["options"] = [{"id": "O1", "title": "定数を1か所で変える", "recommended": True, "cost": "既存の期限の保存に頼る",
                                 "x_key": SECRET_MARKER}]
         return card
@@ -228,6 +242,34 @@ class StubChange:
         )]
         return attempts.transition(conn, attempt_id, to_state=AttemptState.REVISING, expected_revision=expected_revision,
                                    request_id=request_id, body_sha="prediction", actor_id=actor_id, effects=effects)
+
+    def submit_ticket(self, conn, attempt_id, actor_id, body, *, request_id, expected_revision=None):
+        """L4 の submit_ticket の形のスタブ。検証は L4 の側（ここでは形だけ）。保存は change_tickets の 1 行。"""
+        self.tickets.append(body)
+        release = conn.execute(
+            "SELECT c.change_release_id FROM change_releases c JOIN attempts a ON a.exam_version_id=c.exam_version_id WHERE a.attempt_id=?",
+            (attempt_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO change_tickets(ticket_id, attempt_id, change_release_id, variant, invariant, affected_json,"
+            " options_json, recommendation, cost, student_decision, created_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (new_id("tk_"), attempt_id, release, body["variant"], body["invariant"], json.dumps(body["affected"]),
+             json.dumps(body["options"], ensure_ascii=False), str(body["recommendation"]), body["cost"], body["reason"],
+             utc_now()))
+        conn.commit()
+        return {"attempt_id": attempt_id}, False
+
+    def get_ticket(self, conn, attempt_id):
+        row = conn.execute("SELECT * FROM change_tickets WHERE attempt_id=?", (attempt_id,)).fetchone()
+        if row is None:
+            return None
+        return {"variant": row["variant"], "invariant": row["invariant"], "affected": json.loads(row["affected_json"]),
+                "options": json.loads(row["options_json"]), "recommendation": int(row["recommendation"]),
+                "reason": row["student_decision"], "cost": row["cost"]}
+
+    def add_ticket(self, conn, attempt_id, actor_id="u"):
+        """予測のあと P2 を凍結する前に、変更票を 1 件出す（実物は P2 凍結が変更票を要る）。"""
+        return self.submit_ticket(conn, attempt_id, actor_id, STUB_TICKET, request_id=new_id("tkr_"))
 
 
 class UiTest(unittest.TestCase):

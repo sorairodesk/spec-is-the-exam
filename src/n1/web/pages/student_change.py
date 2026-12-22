@@ -59,7 +59,7 @@ def change_card(card: Any) -> Raw:
         parts.append(f'<h3>{e(t("change_examples"))}</h3><table><tr><th>{e(t("change_col_input"))}</th>'
                      f'<th>{e(t("change_col_before"))}</th><th>{e(t("change_col_after"))}</th></tr>' + rows + "</table>")
     options = get(card, "options")
-    if get(card, "prediction_fixed") and isinstance(options, (list, tuple)) and options:
+    if isinstance(options, (list, tuple)) and options:  # L4 は変更票の確定後だけ options を入れる
         recommended = e(t("change_recommended"))
         rows = "".join(
             f'<tr><td class="mono">{e(get(o, "id"))}</td><td>{e(get(o, "title"))}</td>'

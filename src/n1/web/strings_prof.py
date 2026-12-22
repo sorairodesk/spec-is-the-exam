@@ -82,6 +82,8 @@ EN: dict[str, str] = {
     "prof_inputs_head": "Your scores",
     "prof_input_spec_revision": "Spec revision",
     "prof_input_turn_decision": "Turn decision",
+    "prof_ticket_head": "Change ticket",
+    "prof_ticket_none": "No change ticket.",
     "prof_input_unchanged": "Not scored",
     "prof_input_save": "Save scores",
     "prof_input_locked": "Scores can be set once the exam is frozen and until it is final.",

@@ -134,7 +134,22 @@ def _selected_options(options: list[tuple[str, str]], current: str | None, blank
     return "".join(opts)
 
 
-def inputs_section(att: Any, fields: list[dict], request_id: str) -> str:
+def ticket_rows(ticket: dict | None) -> str:
+    """学生の変更票（転換判断の根拠）。Turn decision の行の下に出す。"""
+    if ticket is None:
+        return f'<tr><td colspan="2" class="hint">{e(t("prof_ticket_none"))}</td></tr>'
+    rows = [(t("student_ticket_variant"), ticket["variant"]), (t("student_ticket_invariant"), ticket["invariant"]),
+            (t("student_ticket_affected"), " ".join(ticket["affected"]))]
+    for n, option in enumerate(ticket["options"], 1):
+        mark = " ✓" if n == ticket["recommendation"] else ""
+        rows.append((t("student_ticket_option", n=n) + mark, f'{option["title"]} / {option["cost"]}'))
+    rows += [(t("student_ticket_reason"), ticket["reason"]), (t("student_ticket_cost"), ticket["cost"])]
+    inner = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+    return (f'<tr><td colspan="2"><div class="ticket-view"><strong>{e(t("prof_ticket_head"))}</strong>'
+            f'<table>{inner}</table></div></td></tr>')
+
+
+def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict | None = None) -> str:
     """Spec revision・Turn decision などの教授の枠。選べる段階と今の値は L5 の rubric から来る。"""
     if not fields:
         return ""
@@ -144,6 +159,8 @@ def inputs_section(att: Any, fields: list[dict], request_id: str) -> str:
         select_html = (f'<select class="input" name="{e(f["key"])}"{"" if enabled else " disabled"}>'
                        + _selected_options(f["options"], f["current"], t("prof_input_unchanged")) + "</select>")
         rows.append(f'<tr><th>{e(t(f["label"]))}</th><td>{select_html}</td></tr>')
+        if f["key"] == "p2_turn_decision":
+            rows.append(ticket_rows(ticket))
     form = (f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/inputs">{hidden("request_id", request_id)}'
             f'{hidden("revision", att.revision)}<table>' + "".join(rows) + "</table>"
             + advance_button(t("prof_input_save"), disabled=not enabled) + "</form>")

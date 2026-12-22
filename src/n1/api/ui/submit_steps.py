@@ -103,6 +103,8 @@ def again_step(req: Request) -> Response:
             spec = found if isinstance(found, dict) else None
         body = pages.again_page(
             att, common.new_request_id(), code_open=att.state == AttemptState.REVISING and not p2_frozen,
+            ticket_missing=att.state == AttemptState.REVISING and conn.execute(
+                "SELECT 1 FROM change_tickets WHERE attempt_id=?", (att.attempt_id,)).fetchone() is None,
             spec=spec, spec_open=att.state == AttemptState.REVISING and not p2_frozen,
             spec_connected=services.spec.save_spec is not None,
             code_connected=services.spec.freeze_p2 is not None,

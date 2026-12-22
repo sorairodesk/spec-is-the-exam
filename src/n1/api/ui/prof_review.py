@@ -77,10 +77,13 @@ def student(req: Request) -> Response:
                 slide_levels[field] = {"current": prof_data.slide_current(
                     rubric, grade["factors"], field, review["presentation"].get(field))}
         grading = services.grading
+        get_ticket = services.change.get_ticket
+        ticket = get_ticket(conn, att.attempt_id) if get_ticket is not None else None
         main = [back, head, page.scores_block(grade), str(page.items_table(grade)),
                 page.written_section(att, review, request_id),
                 page.slides_section(att, review, request_id, slide_levels),
-                page.inputs_section(att, prof_data.input_fields(rubric, grade["state"]["professor_inputs"]), request_id),
+                page.inputs_section(att, prof_data.input_fields(rubric, grade["state"]["professor_inputs"]), request_id,
+                                    ticket),
                 page.quick_check_section(att, prof_data.quick_check_rows(conn, att.attempt_id, grade["state"]["quiz"]),
                                          prof_data.Q4_OPTIONS, request_id)]
         if att.state in common.ORAL_STATES and grading.oral_card_view is not None:

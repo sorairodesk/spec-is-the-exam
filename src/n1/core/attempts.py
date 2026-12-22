@@ -11,7 +11,7 @@ Git だけ成功した孤立物は、この取引が成功するまで証拠に�
 | AUTHORING → FROZEN | P1 の snapshot（spec・code・student_test の SHA）、P1 の decision、P1 snapshot の gate_run、P1 snapshot の runs（purpose='p1_contract'、status は問わない。interfaces §9.6） | 「判断ログ・仕様・コード・テスト・形式Runの版を確定」 |
 | FROZEN → CHANGE_OPEN | この ExamVersion の change_release | 「封印済みカードを各AttemptのP1と束縛。初回公開時刻を記録」 |
 | CHANGE_OPEN → REVISING | この Attempt の prediction | 「変更・維持の集合指定と理由を先に固定」 |
-| REVISING → PREDICTING | P2 の snapshot（親＝P1）、P2 に結び付く有効な Quiz の slot 1・2 と各 quiz_keys | 「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」 |
+| REVISING → PREDICTING | この Attempt の change_tickets（変更票。interfaces §9.10）、P2 の snapshot（親＝P1）、P2 に結び付く有効な Quiz の slot 1・2 と各 quiz_keys | 「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」 |
 | PREDICTING → ORAL_PENDING | 有効な Quiz 2 問それぞれの quiz_answers | 「2問の個人回答」 |
 | ORAL_PENDING → READY | 2 問の答案それぞれの最新の seq の quiz_scores（q4_effect が pending でない）、この Attempt の orals | 「口頭・教員採点完了」 |
 | READY → FINAL | finalized_by のある grade、その m8_results、この Attempt の m9_classifications | 「M8・M9確認→教授が明示確定」 |
@@ -81,6 +81,8 @@ EVIDENCE_REQUIREMENTS: dict[AttemptState, list[tuple[str, str]]] = {
         ("影響予測", "SELECT 1 FROM predictions WHERE attempt_id=?"),
     ],
     AttemptState.PREDICTING: [
+        # 設計 §2.2・§4 M1：転換時の判断（変更票）が要る（interfaces §9.10）。P2 の判断ログも同じ取引で書かれる
+        ("変更票", "SELECT 1 FROM change_tickets WHERE attempt_id=?"),
         ("P2 の snapshot（親は P1）",
          "SELECT 1 FROM snapshots p2 JOIN snapshots p1 ON p1.snapshot_id=p2.parent_snapshot_id"
          " WHERE p2.attempt_id=? AND p2.phase='P2' AND p1.phase='P1' AND p1.attempt_id=p2.attempt_id"),
