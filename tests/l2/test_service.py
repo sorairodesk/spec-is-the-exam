@@ -120,9 +120,15 @@ class FakeServiceTest(ServiceTestBase):
         self.assertEqual(rec.scorer_commit, DEFAULT_MATERIALS_COMMIT)
         self.assertRegex(rec.contract_tests_sha or "", r"^[0-9a-f]{64}$")
         self.assertEqual(len(rec.cases), 30)
-        self.assertEqual(rec.result["summary"]["p1_contract"],
-                         {"scored_pass": 22, "scored_total": 22, "precondition_pass": 8, "precondition_total": 8})
+        sc = service.run_score(rec)
+        self.assertEqual((sc.purpose, sc.run_id), ("p1_contract", rec.run_id))
+        self.assertEqual((sc.scored_pass, sc.scored_total, sc.precondition_pass, sc.precondition_total),
+                         (22, 22, 8, 8))
+        self.assertEqual(rec.result["summary"], {"total": 30, "pass": 30, "fail": 0, "invalid": 0})
         self.assertEqual(rec.result["code_files"], ["library_submission.py"])
+        self.assertIsNone(rec.result["base_snapshot_id"])
+        self.assertEqual(rec.code_sha, self.conn.execute("SELECT code_sha FROM snapshots WHERE snapshot_id=?",
+                                                         (s,)).fetchone()[0])
         # DB の行そのものにも runner=fake と attempt_id が入っている
         rows = self.run_rows(s)
         self.assertEqual(len(rows), 1)
@@ -151,7 +157,9 @@ class FakeServiceTest(ServiceTestBase):
                                    runner=FakeRunner(status="infra_error"), store=self.store)
         self.assertEqual(bad.status, "infra_error")
         self.assertEqual(bad.infra_reason, "fake: infra_error")
-        self.assertIsNone(bad.result["summary"]["p1_contract"])
+        self.assertIsNone(bad.result["scoring"])
+        self.assertIsNone(service.run_score(bad))
+        self.assertEqual(service.contract_scores(self.conn, a), {})
         good = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract",
                                     runner=FakeRunner(), store=self.store)
         self.assertNotEqual(bad.run_id, good.run_id)
@@ -252,12 +260,231 @@ class FakeServiceTest(ServiceTestBase):
             self.conn.execute("UPDATE runs SET status='infra_error' WHERE run_id=?", (rec.run_id,))
 
 
+class FakeScoreTest(ServiceTestBase):
+    """L5 向けの点の読み出し。分母はマニフェストの索引から決める。"""
+
+    def test_p1_denominator_excludes_preconditions(self):
+        a, s = self.setup_p1()
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract",
+                                   runner=FakeRunner(verdicts={"P1-BRW-01": "fail", "P1-PRE-01": "fail"}),
+                                   store=self.store)
+        sc = service.run_score(rec)
+        self.assertEqual(sc.scored_total, 22)
+        self.assertEqual(sc.precondition_total, 8)
+        pre = set(rec.result["scoring"]["precondition_ids"])
+        self.assertEqual(sc.scored_pass, 22 - (0 if "P1-BRW-01" in pre else 1))
+        self.assertEqual(sc.precondition_pass, 8 - sum(1 for c in ("P1-BRW-01", "P1-PRE-01") if c in pre))
+        self.assertEqual(service.contract_scores(self.conn, a),
+                         {"p1_contract": {"passed": sc.scored_pass, "denominator": 22}, "p1_run_id": rec.run_id})
+
+    def test_p2_scores_from_p2_contract_groups(self):
+        ev = self.make_exam(card="C2")
+        a = self.make_attempt(ev)
+        p1 = self.make_snapshot(a, "P1", submission("p1"))
+        p2 = self.make_snapshot(a, "P2", submission("c2"))
+        r1 = service.contract_run(self.conn, attempt_id=a, snapshot_id=p1, purpose="p1_contract", runner="fake",
+                                  store=self.store)
+        f2p_ids = [c.case_id for c in service.contract_run(
+            self.conn, attempt_id=a, snapshot_id=p2, purpose="f2p", runner="fake", store=self.store).cases]
+        whole = service.contract_run(self.conn, attempt_id=a, snapshot_id=p2, purpose="p2_contract",
+                                     runner=FakeRunner(verdicts={f2p_ids[0]: "invalid"}), store=self.store)
+        sc = service.run_score(whole)
+        self.assertEqual((sc.scored_total, sc.scored_pass), (8, 7))
+        self.assertEqual(dict(sc.groups), {"F2P": {"total": 3, "pass": 2}, "P2P": {"total": 5, "pass": 5}})
+        got = service.contract_scores(self.conn, a)
+        self.assertEqual(got, {
+            "p1_contract": {"passed": 22, "denominator": 22}, "p1_run_id": r1.run_id,
+            "f2p": {"passed": 2, "denominator": 3}, "f2p_run_id": whole.run_id,
+            "p2p": {"passed": 5, "denominator": 5}, "p2p_run_id": whole.run_id,
+            "p2_run_id": whole.run_id,
+        })
+
+    def test_p2_scores_fall_back_to_separate_runs(self):
+        ev = self.make_exam(card="C2")
+        a = self.make_attempt(ev)
+        p2 = self.make_snapshot(a, "P2", submission("c2"))
+        f2p = service.contract_run(self.conn, attempt_id=a, snapshot_id=p2, purpose="f2p", runner="fake",
+                                   store=self.store)
+        p2p = service.contract_run(self.conn, attempt_id=a, snapshot_id=p2, purpose="p2p",
+                                   runner=FakeRunner(default="fail"), store=self.store)
+        self.assertEqual(service.contract_scores(self.conn, a), {
+            "f2p": {"passed": 3, "denominator": 3}, "f2p_run_id": f2p.run_id,
+            "p2p": {"passed": 0, "denominator": 5}, "p2p_run_id": p2p.run_id,
+        })
+
+    def test_mutation_run_has_no_score(self):
+        ev = self.make_exam(card="C2")
+        a = self.make_attempt(ev)
+        p2 = self.make_snapshot(a, "P2", submission("c2"))
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=p2, purpose="mutation", runner="fake",
+                                   code_files=submission("c2"), store=self.store)
+        self.assertIsNone(service.run_score(rec))
+        self.assertEqual(service.contract_scores(self.conn, a), {})
+
+
+def mutation_template(tid):
+    from n1.mutation import directory_reader, load_template
+    materials = REPO / "materials"
+    doc = json.loads((materials / "mutation" / "templates" / ("%s.v2.json" % tid)).read_text(encoding="utf-8"))
+    return load_template(doc, directory_reader(materials))
+
+
+def template_scripts(t):
+    return [t.cases[r].script for r in ("yes", "no", "witness")]
+
+
+class FakeMutationTest(ServiceTestBase):
+    def setup_p2(self, version="c2"):
+        ev = self.make_exam(card="C2")
+        a = self.make_attempt(ev)
+        return a, self.make_snapshot(a, "P2", submission(version))
+
+    def test_code_files_required_only_for_mutation(self):
+        a, s = self.setup_p2()
+        with self.assertRaises(InvalidRequest):
+            service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                 store=self.store)
+        for purpose in ("p1_contract", "p2_contract", "f2p", "p2p"):
+            with self.subTest(purpose=purpose), self.assertRaises(InvalidRequest):
+                service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose=purpose, runner="fake",
+                                     code_files=submission("c2"), store=self.store)
+        for bad in ({}, {"library_submission.py": "text"}, {"notes.txt": b"x"}, {"../x.py": b"x"}):
+            with self.subTest(code_files=bad), self.assertRaises(InvalidRequest):
+                service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                     code_files=bad, store=self.store)
+        self.assertEqual(self.run_rows(s), [])
+
+    def test_mutation_records_given_code_and_base_snapshot(self):
+        import hashlib
+        a, s = self.setup_p2()
+        mutant = {"library_submission.py": submission("c2")["library_submission.py"] + b"\n# mutant\n"}
+        runner = FakeRunner()
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                   code_files=mutant, store=self.store)
+        self.assertEqual(rec.status, "ok")
+        self.assertEqual((rec.purpose, rec.phase, rec.snapshot_id), ("mutation", "P2", s))
+        self.assertEqual(rec.result["suite"], "mutation")
+        self.assertEqual(len(rec.cases), 18)
+        self.assertTrue(all(c.verdict is None for c in rec.cases))
+        self.assertIsNone(rec.result["summary"])
+        self.assertIsNone(rec.result["scoring"])
+        self.assertEqual(rec.result["base_snapshot_id"], s)
+        self.assertEqual(rec.result["code_sha256"],
+                         {"library_submission.py": hashlib.sha256(mutant["library_submission.py"]).hexdigest()})
+        snap_sha = self.conn.execute("SELECT code_sha FROM snapshots WHERE snapshot_id=?", (s,)).fetchone()[0]
+        self.assertNotEqual(rec.code_sha, snap_sha)
+        self.assertEqual(rec.code_sha, self.store.put_tree(mutant))
+        # 実行器に渡ったのは渡したコード（snapshot の tree ではない）
+        self.assertEqual(runner.calls[0][2], ["library_submission.py"])
+        # run_cases の verdict は NULL
+        nulls = self.conn.execute("SELECT count(*) FROM run_cases WHERE run_id=? AND verdict IS NULL",
+                                  (rec.run_id,)).fetchone()[0]
+        self.assertEqual(nulls, 18)
+
+        # 同じコードは同じ Run、別のコードは別の Run
+        again = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                     code_files=dict(mutant), store=self.store)
+        self.assertEqual(again.run_id, rec.run_id)
+        orig = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner=runner,
+                                    code_files=submission("c2"), store=self.store)
+        self.assertNotEqual(orig.run_id, rec.run_id)
+        self.assertEqual(orig.code_sha, snap_sha)
+        self.assertEqual(len(runner.calls), 2)
+        self.assertEqual(service.latest_run(self.conn, s, "mutation", code_sha=rec.code_sha).run_id, rec.run_id)
+        self.assertEqual(service.latest_run(self.conn, s, "mutation", code_sha=orig.code_sha).run_id, orig.run_id)
+        # mutation の Run は契約の冪等に混ざらない
+        p2c = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p2_contract", runner=runner,
+                                   store=self.store)
+        self.assertNotIn(p2c.run_id, (rec.run_id, orig.run_id))
+
+    def test_mutation_infra_error_is_redone_per_code(self):
+        a, s = self.setup_p2()
+        bad = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation",
+                                   runner=FakeRunner(status="infra_error"), code_files=submission("c2"),
+                                   store=self.store)
+        other = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                     code_files={"library_submission.py": b"x = 1\n"}, store=self.store)
+        self.assertIsNone(other.result["retry_of"])
+        good = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="mutation", runner="fake",
+                                    code_files=submission("c2"), store=self.store)
+        self.assertEqual(good.result["retry_of"], bad.run_id)
+
+    def test_mutation_runner_matches_run_cases_shape(self):
+        from n1.runner import RunMeta
+        a, s = self.setup_p2()
+        t = mutation_template("MUT-C2-A2-01")
+        scripts = template_scripts(t)
+        runner = FakeRunner()
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner=runner, store=self.store)
+        res = run(code_files=submission("c2"), case_scripts=scripts, limits_id=LID, run_meta=RunMeta("ignored"))
+        self.assertEqual(res.status, "ok")
+        self.assertEqual([c.case_id for c in res.cases], [sc["case_id"] for sc in scripts])
+        self.assertNotEqual(res.run_id, "ignored")
+        rec = service.get_run(self.conn, res.run_id)
+        self.assertEqual((rec.purpose, rec.result["base_snapshot_id"]), ("mutation", s))
+        self.assertEqual(len(rec.cases), 18)
+        # 別のテンプレートでも同じコードなら同じ Run（コンテナは 1 回）
+        t2 = mutation_template("MUT-SH-A1-01")
+        res2 = run(code_files=submission("c2"), case_scripts=template_scripts(t2), limits_id=LID)
+        self.assertEqual(res2.run_id, res.run_id)
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_mutation_runner_parallel_from_threads(self):
+        import threading
+        from n1.mutation import build_quiz_pair
+        a, s = self.setup_p2()
+        t = mutation_template("MUT-C2-A2-01")
+        scripts = template_scripts(t)
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="fake", store=self.store)
+        box = {}
+
+        def one(name, files):
+            try:
+                box[name] = run(code_files=files, case_scripts=scripts, limits_id=LID)
+            except BaseException as exc:  # noqa: BLE001
+                box[name] = exc
+
+        jobs = [("orig", submission("c2")), ("mut", {"library_submission.py": b"x = 1\n"}),
+                ("orig2", submission("c2"))]
+        threads = [threading.Thread(target=one, args=j) for j in jobs]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        for name, _ in jobs:
+            self.assertNotIsInstance(box[name], BaseException, box[name])
+        self.assertEqual(box["orig"].run_id, box["orig2"].run_id)
+        self.assertNotEqual(box["orig"].run_id, box["mut"].run_id)
+        self.assertEqual(len(self.run_rows(s)), 2)
+        # L4 の build_quiz_pair にそのまま渡せる（fake は観測が空なので切替か保留になる）
+        try:
+            out = build_quiz_pair(submission("c2"), t, runner=run, limits_id=LID)
+        except Exception as exc:  # noqa: BLE001
+            out = exc
+        self.assertNotIsInstance(out, (TypeError, InvalidRequest))
+
+    def test_mutation_runner_rejects_mismatch(self):
+        a, s = self.setup_p2()
+        scripts = template_scripts(mutation_template("MUT-C2-A2-01"))
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="fake", store=self.store)
+        with self.assertRaises(InvalidRequest):
+            run(code_files=submission("c2"), case_scripts=scripts, limits_id="L-other")
+        forged = [dict(scripts[0], steps=[])] + scripts[1:]
+        with self.assertRaises(InvalidRequest):
+            run(code_files=submission("c2"), case_scripts=forged, limits_id=LID)
+        with self.assertRaises(InvalidRequest):
+            run(code_files=submission("c2"), case_scripts=[{"case_id": "P1-BRW-01"}], limits_id=LID)
+
+
 @unittest.skipUnless(IMAGE_ID, "worker image not built")
 class PodmanServiceTest(ServiceTestBase):
     def tearDown(self):
-        out = subprocess.run(["podman", "ps", "-a", "--filter", "name=n1-run-", "--format", "{{.Names}}"],
-                             capture_output=True, text=True).stdout.strip()
-        self.assertEqual(out, "", "container left behind")
+        # このテストが記録した Run のコンテナだけを見る（同じ機械で他のテストが動いていても誤検知しない）
+        mine = [r[0] for r in self.conn.execute("SELECT run_id FROM runs")]
+        out = subprocess.run(["podman", "ps", "-a", "--format", "{{.Names}}"],
+                             capture_output=True, text=True).stdout.split()
+        left = [n for n in out if any(n.startswith("n1-run-%s-" % rid) for rid in mine)]
+        self.assertEqual(left, [], "container left behind")
 
     def test_p1_contract_on_p1_reference(self):
         a, s = self.setup_p1()
@@ -267,13 +494,15 @@ class PodmanServiceTest(ServiceTestBase):
         self.assertEqual(rec.runner, "podman")
         self.assertEqual(rec.image_digest, IMAGE_ID)
         self.assertEqual(rec.result["manifest_image_digest"], IMAGE_ID)
-        summary = rec.result["summary"]["p1_contract"]
+        sc = service.run_score(rec)
         bad = {c.case_id: (c.verdict, c.observation.get("diff")) for c in rec.cases if c.verdict != "pass"}
         print("\nSERVICE p1_contract on p1 (podman): scored %d/%d, precondition %d/%d, run_id=%s, mismatches=%s" % (
-            summary["scored_pass"], summary["scored_total"], summary["precondition_pass"],
-            summary["precondition_total"], rec.run_id, json.dumps(bad, ensure_ascii=False)))
-        self.assertEqual(summary, {"scored_pass": 22, "scored_total": 22,
-                                   "precondition_pass": 8, "precondition_total": 8})
+            sc.scored_pass, sc.scored_total, sc.precondition_pass, sc.precondition_total, rec.run_id,
+            json.dumps(bad, ensure_ascii=False)))
+        self.assertEqual((sc.scored_pass, sc.scored_total, sc.precondition_pass, sc.precondition_total),
+                         (22, 22, 8, 8))
+        self.assertEqual(service.contract_scores(self.conn, a),
+                         {"p1_contract": {"passed": 22, "denominator": 22}, "p1_run_id": rec.run_id})
         self.assertEqual(len(rec.cases), 30)
         for c in rec.cases:
             with self.subTest(case=c.case_id):
@@ -282,6 +511,39 @@ class PodmanServiceTest(ServiceTestBase):
         again = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
                                      store=self.store)
         self.assertEqual(again.run_id, rec.run_id)
+
+    def test_mutation_runner_with_build_quiz_pair(self):
+        """参照実装を学生の P2 として、L4 の build_quiz_pair を mutation_runner で動かす。"""
+        from n1.mutation import QuizPair, build_quiz_pair
+        tids = ("MUT-C2-A2-01", "MUT-SH-A1-01")
+        t0 = mutation_template(tids[0])
+        base = t0.reference_pair["base_reference"].split("/")[1]
+        ev = self.make_exam(card=base.upper() if base.startswith("c") else "C2")
+        a = self.make_attempt(ev)
+        s = self.make_snapshot(a, "P2", submission(base))
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="podman", store=self.store)
+        pairs = []
+        for tid in tids:
+            with self.subTest(template=tid):
+                t = mutation_template(tid)
+                if t.reference_pair["base_reference"].split("/")[1] != base:
+                    continue
+                pair = build_quiz_pair(submission(base), t, runner=run, limits_id=LID)
+                self.assertIsInstance(pair, QuizPair, pair)
+                self.assertEqual(pair.mutant_sha256, t.reference_pair["mutant_sha256"])
+                self.assertEqual(pair.image_digest, IMAGE_ID)
+                orig = service.get_run(self.conn, pair.original_run_id)
+                mut = service.get_run(self.conn, pair.mutant_run_id)
+                self.assertEqual((orig.purpose, mut.purpose), ("mutation", "mutation"))
+                self.assertEqual((orig.result["base_snapshot_id"], mut.result["base_snapshot_id"]), (s, s))
+                self.assertEqual(mut.result["code_sha256"]["library_submission.py"], pair.mutant_sha256)
+                pairs.append(pair)
+        rows = self.run_rows(s)
+        print("\nSERVICE mutation (podman): pairs=%s runs=%d" % (
+            [(p.template_id, p.original_run_id, p.mutant_run_id) for p in pairs], len(rows)))
+        # 原版の Run はテンプレートをまたいで 1 つ
+        self.assertEqual(len({p.original_run_id for p in pairs}), 1)
+        self.assertEqual(len(rows), 1 + len(pairs))
 
 
 if __name__ == "__main__":
