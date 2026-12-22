@@ -339,3 +339,32 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
   - L1：`quizzes.problem_json`、`quiz_scores.seq`（追記で直す）。
   - L5：P1 契約・F2P・P2P の分母は、マニフェストの該当スイートの採点対象ケース数（p1_contract は前提を除く 22）。`infra_error` の Run は準備保留。fake の Run は Grade に fake と記録する。`grades.state ∈ {scoring, ready, final}`、口頭の mode ∈ `{in_person, remote, sync_written}`。
 - 変更の公開は、FROZEN の Attempt が1件もなくても許す（設計 §3.2 は禁じておらず、DRAFT の Attempt は束縛されずカードも見えないことを検収で確かめた）。UI の公開（`routes_ui.py`）は HTTP の公開と同じく冪等と If-Match を通す（L6）。
+
+### 9.7 Day 2〜3 の実装で増えた口の追認（12/22 15:xx、`integration` `5d4264b` 時点）
+実装済みのものを追認する。名前は実装に合わせる。§7 の名前との食い違いは、L5 の洗い出しを待って直す。
+- **L1**：`quizzes.problem_json TEXT NOT NULL`、`quiz_scores.seq`（PK は `(quiz_id, answer_id, seq)`。直すときは追記する）。デモのマニフェストの `m9.later_batch_rule = "later_bernoulli_initial_rate"`（P2-7 の決定）。
+- **L2**（`n1.runner.service`）：
+  - `contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None, code_files=None, store=None, materials_repo=None, code_role=None) -> RunRecord`。
+  - `mutation_runner(conn, *, attempt_id, snapshot_id, runner=None, store=None, materials_repo=None)` は `run_cases` と同じ呼び方の実行器を返す（L4 が使う。`code_role` は run_id の末尾 `-orig`・`-mut` から決める）。
+  - `run_score(record) -> RunScore | None`、`contract_scores(conn, attempt_id) -> dict`。
+  - `runs.result_json.scoring` が採点の件数を持つ（旧 `summary.p1_contract` を置き換える）。
+  - 監督記録の置き場所は、`N1_DATA_DIR` を指定していればそれ、なければ DB のあるディレクトリの下。
+  - `N1_RUNNER_SOCKET` を指定すると、`PodmanRunner` は Unix ソケット越しに別プロセスの実行器（`python3 -m n1.runner.remote --socket …`）へ頼む。プロトコルは `n1.runner-remote/v1`。web から渡すのはコード・台本・limits_id・RunMeta・契約・Image ID（64桁の16進）だけ。
+  - fake の変異の Run は、期待値（`x_mutant_steps`）から決定的な観測値を返す。
+- **L3**（`n1.specgate`）：
+  - `freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, spec_json, code_files, test_files, store, …) -> (dict, replayed)`（クイズの準備が保留なら REVISING のまま返す。HTTP は 202）。画面からコードとテストを渡す口は、L3・L6 が作っている。
+  - `p1_trace(conn, attempt_id, *, store=None, ledger=None) -> {"confirmed","required","pending","snapshot_id","items":[{r_id,ac_id,symbol,test_id,status}]}`。DB には書かない。分母は教員台帳の R→AC の組（今は9組すべてを必須として扱う）。
+- **L4**（`n1.mutation`）：
+  - `slot_order(template)`（v3 テンプレート）。
+  - `student_quiz(conn, attempt_id) -> list[dict]`（鍵を含まない）。
+  - `submit_answers(conn, attempt_id, body, …)`（解答の受付）。
+  - `score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}`（値は 0／1 の int）。
+- **L5**（`n1.grading`）：
+  - P1-TRACE は `p1_trace` の confirmed/required×10。pending、required=0、証拠を読めないときは未判定。
+  - `grades.p2_run_id` は F2P と P2P が同じ Run のときだけ入れる。個別の ID は `components_json.run_ids`。
+  - `refresh_ready`・`refresh_ready_request`、`m9.run_batch`。
+  - HTTP（教授のみ）：
+    - `POST /attempts/{id}/grade/refresh_ready`（If-Match は Attempt の revision）
+    - `POST /exam_versions/{id}/m9/batches`（本文は `{cutoff_jst}`、If-Match はバッチの数。2回目以降の締切は 00:00 JST だけ）
+    - `GET /exam_versions/{id}/m9/batches`、`GET /m9/batches/{batch_id}`、`GET /attempts/{id}/m9`
+- **L6**：教授の画面に、M9 バッチ（`POST /ui/exam_versions/{id}/m9/batches`）、成績の取り直し（`POST /ui/attempts/{id}/refresh_ready`）、P1-TRACE の内訳、P1 契約の準備保留を出す。
