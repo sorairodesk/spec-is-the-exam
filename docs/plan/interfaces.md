@@ -368,3 +368,49 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
     - `POST /exam_versions/{id}/m9/batches`（本文は `{cutoff_jst}`、If-Match はバッチの数。2回目以降の締切は 00:00 JST だけ）
     - `GET /exam_versions/{id}/m9/batches`、`GET /m9/batches/{batch_id}`、`GET /attempts/{id}/m9`
 - **L6**：教授の画面に、M9 バッチ（`POST /ui/exam_versions/{id}/m9/batches`）、成績の取り直し（`POST /ui/attempts/{id}/refresh_ready`）、P1-TRACE の内訳、P1 契約の準備保留を出す。
+- **L5（`30320c2` で追加）**：`amend.plan`・`amend.amend`・`amend.recalc`、`m8.compute`・`m8.m8_result`、`m9.classification`、`m9.m9_draw`（保存済みの抽選の再生と照合だけ）。§7 の `m8(evidence_key)`・`m9_classify`・`amend(conn, amendment)` は、これらの名前に読み替える。
+
+### 9.8 学生のプロジェクトの提出（12/22 16:xx 決定。数十ファイルの提出と GitHub からの提出）
+学生が自分のコードとテストを、画面からプロジェクト単位で出せるようにする。提出の方法は3つで、どれも同じ検査を通して、同じ凍結（`code_files`・`test_files`）に渡す。
+1. 貼り付け（既存。1ファイルの提出を変えない）
+2. フォルダか ZIP のアップロード
+3. GitHub の公開リポジトリの URL と、ブランチ・タグ・コミットのどれか
+
+**取り込み（L3、`src/n1/specgate/intake.py`）**
+- `Submission = {"code_files": {path: str}, "test_files": {path: str}, "source": dict, "skipped": [path]}`。path は `/` 区切りの相対パスで、`interfaces` §9.7 の freeze のパスの規則に従う。
+- `from_entries(entries: list[tuple[str, bytes]], *, source=None) -> Submission`。フォルダのアップロードと ZIP の展開後の共通の入口。
+  - 全員が同じ最上位のフォルダの下にあるときは、その1段を外す（GitHub の ZIP の `repo-sha/` もこれで外れる）。
+  - `.py` だけを取る。ほかは `skipped` に入れて凍結しない。`__pycache__`、`.git`、隠しフォルダ（`.` で始まる要素）も skipped。
+  - パスの要素が `tests` のフォルダの下にあるか、ファイル名が `test_*.py`・`*_test.py` ならテスト、それ以外はコード。
+  - `library_submission.py` が最上位のコードにないときは拒否する。
+  - UTF-8 でない、NUL を含む、絶対パス、`..`、空の要素は拒否する。
+  - 上限：コード・テストそれぞれ 64 ファイル（`FILE_LIMIT`）、1ファイル 256 KiB、`.py` の合計 2 MiB。
+- `from_zip(data: bytes) -> Submission`。ZIP 自体は 8 MiB まで。シンボリックリンク（外部属性で判定）、絶対パス、`..`、暗号化、展開後の合計 16 MiB 超え、エントリ 2,000 個超えを拒否する。圧縮率の高い爆弾は、展開しながら上限で止める。`source={"kind": "zip", "sha256": ZIP の sha256}`。
+- `from_github(url: str, ref: str, *, fetch=None) -> Submission`。
+  - URL は `https://github.com/<owner>/<repo>`（末尾の `/`・`.git` は許す）だけ。owner・repo は `[A-Za-z0-9_.-]`。
+  - `ref` はブランチ・タグ・40桁の SHA。`https://api.github.com/repos/<owner>/<repo>/commits/<ref>` で SHA を決め、`https://codeload.github.com/<owner>/<repo>/zip/<SHA>` を取得して `from_zip` に通す。リダイレクトは github.com と codeload.github.com の中だけ。トークンは送らず、受け取らない。
+  - 非公開・存在しない・上限超え・時間切れ（合計 30 秒）は拒否する。
+  - hook、submodule、LFS、中のスクリプトは動かさない（ZIP を読むだけなので動かない）。
+  - `source={"kind": "github", "repo": "owner/repo", "ref": ref, "commit_sha": SHA, "zip_sha256": …}`。提出のあとに push されても、凍結した版は変わらない。
+  - `fetch(url) -> (status, headers, body)` は差し替え口。テストはネットワークを使わない。
+- 拒否は `IntakeError(reason)`。HTTP と画面では 422 にし、理由をそのまま見せる。
+- 凍結に `source=None` を足し、渡されたら凍結版の commit に `submission_source.json`（正規 JSON）として残す。P1・P2 とも同じ。
+
+**実行（L2）**
+- `read_code_tree` はサブフォルダの `.py` も相対パスのまま渡す。
+- worker 内の `_MemoryFinder` は、パッケージ（`pkg/__init__.py`）と、`__init__.py` のないフォルダ（名前空間パッケージ）を import できるようにする。`library_submission.py` からの相対でない import（`import helpers`、`from pkg import x`）が通ること。
+- 1ファイルの提出の結果は変えない。
+
+**対応表（L3、`trace_matrix`）**
+- 公開の操作は、今までどおり `library_submission.py` の名前で決める。ただし `library_submission.py` が別のモジュールから import して公開した関数・クラスは、定義のあるファイルまでたどって数える。
+- 同じ名前を複数のファイルで定義していても、`library_submission.py` の import で1つに決まれば ambiguous にしない。
+- テストはサブフォルダを含む全部の `test_files` から探す。
+
+**HTTP の本文（L1）**
+- `Config.max_body_bytes` の既定を 12 MiB にする（ZIP 8 MiB の multipart と、URL エンコードの貼り付けが入る大きさ）。JSON の API の挙動は変えない。
+- `Request.multipart() -> list[Part]`（`Part = name, filename, content_type, data: bytes`）を足す。標準ライブラリだけで書く（`cgi` は使わない）。同じ name の複数のファイル（`<input type=file multiple webkitdirectory>`）を順に返す。フォルダのアップロードのパスは filename に入る相対パスを使う。
+
+**画面（L6）**
+- P1 と P2 の提出画面に、貼り付けのほか、フォルダ（`webkitdirectory`）か ZIP のアップロードと、GitHub の URL・ref の欄を置く。同時に使えるのは1つ。
+- 取り込みの結果（コードとテストのファイルの一覧、skipped、GitHub の SHA）を凍結の結果の画面に出す。
+- 空の提出（どの方法も使わない）は、今は保存済みの生成物で凍結する逃げ道として残す（デモの手順のため）。学生に必ず出させるかどうかは、Duet と利用者の判断を待つ。
