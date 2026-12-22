@@ -7,8 +7,9 @@ from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui.booking_common import translated
 from n1.booking import service as booking
-from n1.contracts import InvalidRequest
+from n1.contracts import InvalidRequest, StateConflict
 from n1.web.pages import booking_student as pages
+from n1.web.pages.common_stages import stage_open
 from n1.web.strings import t
 
 router = Router()
@@ -22,6 +23,9 @@ def pick(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
+        if not stage_open(att.state.value, pages.PICK_STAGE):
+            return common.html_response(t("booking_pick_title"), pages.not_yet_page(), user=user,
+                                        stage=pages.PICK_STAGE)
         current = booking.current_reservation(conn, att.attempt_id)
         slots = booking.open_slots(conn, att.course_id)
         main = pages.pick_page(att.attempt_id, current, slots)
@@ -38,6 +42,8 @@ def reserve(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
+        if not stage_open(att.state.value, pages.PICK_STAGE):
+            raise StateConflict(t("booking_state_conflict", state=att.state.value))
         if not slot_id:
             raise InvalidRequest("slot")
         booking.reserve(conn, att.attempt_id, user.user_id, slot_id)

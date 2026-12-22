@@ -283,8 +283,30 @@ class PagesTest(BookingBase):
         self.assertEqual(self.client.get("/ui/schedule").status, 403)
         self.assertEqual(form_post(self.client, "/ui/schedule/slots", {"course_id": self.course_id}).status, 403)
 
+    def open_booking(self, attempt_id: str | None = None) -> None:
+        """予約は ORAL_PENDING から。テストの Attempt（DRAFT）をその状態にする。"""
+        self.conn.execute("UPDATE attempts SET state='ORAL_PENDING' WHERE attempt_id=?",
+                          (attempt_id or self.attempt_id,))
+        self.conn.commit()
+
+    def test_booking_before_oral_pending_shows_not_yet_and_refuses_post(self):
+        self.create_via_http()
+        slot_id = self.conn.execute("SELECT slot_id FROM booking_slots ORDER BY starts_at_utc").fetchone()[0]
+        self.switch("student")
+        for state in ("DRAFT", "REVISING"):
+            self.conn.execute("UPDATE attempts SET state=? WHERE attempt_id=?", (state, self.attempt_id))
+            self.conn.commit()
+            page = self.client.get(f"/ui/attempts/{self.attempt_id}/booking")
+            self.assertEqual(page.status, 200)
+            self.assertIn("Not yet", page.text)
+            self.assertNotIn('name="slot_id"', page.text)
+            r = form_post(self.client, f"/ui/attempts/{self.attempt_id}/booking", {"slot_id": slot_id})
+            self.assertEqual(r.status, 409, r.text)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM booking_reservations").fetchone()[0], 0)
+
     def test_student_picks_then_professor_sees_name_and_grading_link(self):
         self.create_via_http()
+        self.open_booking()
         self.switch("student")
         pick = self.client.get(f"/ui/attempts/{self.attempt_id}/booking")
         self.assertEqual(pick.status, 200)
@@ -305,6 +327,7 @@ class PagesTest(BookingBase):
         slot_id = self.conn.execute("SELECT slot_id FROM booking_slots ORDER BY starts_at_utc").fetchone()[0]
         uid2, aid2 = self.second_attempt()
         booking.reserve(self.conn, aid2, uid2, slot_id)
+        self.open_booking()
         self.switch("student")
         acting = self.attempt_id
         r = form_post(self.client, f"/ui/attempts/{acting}/booking", {"slot_id": slot_id})

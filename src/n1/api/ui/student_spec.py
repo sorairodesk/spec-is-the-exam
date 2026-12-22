@@ -95,6 +95,8 @@ def save_spec(req: Request) -> Response:
         spec_json = spec_from_form(form)
         save = svc.require(svc.for_ctx(req.ctx).spec.save_spec, t("nc_save_spec"))
         save(conn, att.attempt_id, spec_json, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+    if common.one(form, "next") == "again":  # 5 段階目の画面から送ったとき
+        return Response.redirect(f"/ui/attempts/{att.attempt_id}/again")
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
 
 

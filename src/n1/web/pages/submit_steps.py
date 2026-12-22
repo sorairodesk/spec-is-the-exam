@@ -9,8 +9,9 @@ import json
 from typing import Any
 
 from n1.api.render import escape as e
-from n1.web.components import (advance_button, card, card_rows, hidden, kv_table, link_button, not_connected,
-                               status_badge, text_input)
+from n1.web.components import (advance_button, button, card, card_rows, field_label, hidden, kv_table, link_button,
+                               not_connected, status_badge, text_input, textarea)
+from n1.web.pages.student_spec import SPEC_FIELDS, _spec_text, _table_text
 from n1.web.format import jst, short
 from n1.web.strings import t
 
@@ -51,8 +52,34 @@ def source_fields(*, upload_connected: bool, github_connected: bool) -> str:
     return "".join(parts)
 
 
+def prereq_card(att: Any, request_id: str, prereq: dict) -> str:
+    """提出の前に書くもの。L5 は凍結後の記述と判断を受け付けないので、提出の前の 1 段階目に置く。
+
+    prereq は {"stack_done": 選定理由を書いたか, "decisions": P1 の判断の件数}。
+    """
+    attempt = e(att.attempt_id)
+    stack_badge = (status_badge("ok", t("submit_prereq_written")) if prereq.get("stack_done")
+                   else status_badge("na", t("submit_prereq_not_written")))
+    stack = (f'<h2>{e(t("submit_prereq_stack"))}</h2><p>{stack_badge}</p>'
+             + link_button(t("submit_prereq_stack_link"), f"/ui/attempts/{attempt}/stack"))
+    count = int(prereq.get("decisions") or 0)
+    decision_badge = (status_badge("ok", t("submit_prereq_decisions_n", n=count)) if count
+                      else status_badge("na", t("submit_prereq_decisions_none")))
+    form = (f'<form method="post" action="/ui/attempts/{attempt}/decision">'
+            f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+            f'<label class="field" for="decision-reason">{e(t("submit_decision_reason"))}</label>'
+            + textarea("reason", rows=3, field_id="decision-reason", maxlength=4000)
+            + f'<label class="field" for="decision-alt">{e(t("submit_decision_alternative"))}</label>'
+            + textarea("rejected_alternative", rows=2, field_id="decision-alt", maxlength=4000)
+            + f'<label class="field" for="decision-cost">{e(t("submit_decision_cost"))}</label>'
+            + textarea("cost", rows=2, field_id="decision-cost", maxlength=4000)
+            + f'<p>{button(t("submit_decision_save"))}</p></form>')
+    decisions = f'<h2>{e(t("submit_prereq_decisions"))}</h2><p>{decision_badge}</p>{form}'
+    return card(stack) + card(decisions)
+
+
 def repo_page(att: Any, request_id: str, *, can_submit: bool, connected: bool, upload_connected: bool,
-              github_connected: bool, submitted: bool) -> str:
+              github_connected: bool, submitted: bool, prereq: dict | None = None) -> str:
     """1 段階目。提出できるときはフォーム、済んでいるときは結果への道。"""
     head = f'<h1>{e(t("submit_repo_title"))}</h1>{deadline_line(att)}'
     attempt = e(att.attempt_id)
@@ -71,7 +98,8 @@ def repo_page(att: Any, request_id: str, *, can_submit: bool, connected: bool, u
             f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("next", "runs")}'
             + source_fields(upload_connected=upload_connected, github_connected=github_connected)
             + f'<p>{advance_button(t("submit_repo_button"))}</p></form>')
-    return head + card(form)
+    out = head + (prereq_card(att, request_id, prereq) if prereq is not None else "")
+    return out + card(form)
 
 
 def run_row(label: str, status: str, detail: str = "") -> str:
@@ -161,11 +189,37 @@ def _runner_of(result_json: Any) -> str:
     return runner if isinstance(runner, str) else ""
 
 
+def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: bool) -> str:
+    """P2 の仕様の保存（REVISING）。5 欄と欄の中の表を、保存済みの値で埋めて送る（表を空で送ると消えるため）。"""
+    attempt = e(att.attempt_id)
+    if not save_connected:
+        return card(f'<h2>{e(t("submit_again_spec"))}</h2>{not_connected(t("submit_again_spec"))}')
+    parts = [f'<h2>{e(t("submit_again_spec"))}</h2>',
+             f'<form method="post" action="/ui/attempts/{attempt}/spec">',
+             hidden("request_id", request_id), hidden("revision", att.revision), hidden("next", "again")]
+    for key, label_key, tables in SPEC_FIELDS:
+        label = t(label_key)
+        parts.append(field_label(label, f"again-{key}"))
+        parts.append(textarea(key, value=_spec_text(spec, key), rows=3, field_id=f"again-{key}"))
+        for tkey, tlabel_key in tables:
+            parts.append(field_label(f"{label}: {t(tlabel_key)}", f"again-{tkey}"))
+            parts.append(textarea(tkey, value=_table_text(spec, tkey), rows=3, field_id=f"again-{tkey}", mono=True))
+    revision = (spec or {}).get("revision")
+    revision = revision if isinstance(revision, dict) else {}
+    parts.append(field_label(t("spec_revision_note"), "again-note"))
+    parts.append(textarea("revision_note", value=str(revision.get("note") or ""), rows=2, field_id="again-note"))
+    parts.append(hidden("parent_spec_sha", revision.get("parent_spec_sha") or ""))
+    parts.append(f'<p>{button(t("submit_again_spec_button"))}</p></form>')
+    return card("".join(parts))
+
+
 def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bool, slides_open: bool,
-               slides_connected: bool, slides: dict | None, upload_connected: bool, github_connected: bool) -> str:
-    """5 段階目。main の再提出（P2）と、発表用スライドの PDF。"""
+               slides_connected: bool, slides: dict | None, upload_connected: bool, github_connected: bool,
+               spec: dict | None = None, spec_open: bool = False, spec_connected: bool = True) -> str:
+    """5 段階目。P2 の仕様、main の再提出（P2）、発表用スライドの PDF。"""
     attempt = e(att.attempt_id)
     head = f'<h1>{e(t("submit_again_title"))}</h1>{deadline_line(att)}'
+    spec_block = spec_card(att, request_id, spec, save_connected=spec_connected) if spec_open else ""
 
     # コード
     if not code_open:
@@ -199,5 +253,5 @@ def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bo
                         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
                         + _file_input("slides", t("submit_again_slides_file"), ' accept=".pdf,application/pdf"')
                         + f'<p>{advance_button(t("submit_again_slides_button"))}</p></form>')
-    return head + card(code) + card(slides_body)
+    return head + spec_block + card(code) + card(slides_body)
 
