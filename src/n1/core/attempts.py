@@ -8,7 +8,7 @@ Git だけ成功した孤立物は、この取引が成功するまで証拠に�
 | 遷移 | 要る記録 | 設計 §3.2 の該当行 |
 |---|---|---|
 | DRAFT → AUTHORING | DRAFT0 の snapshot（spec_sha あり） | 「本人の空でない初稿を受領して固定」 |
-| AUTHORING → FROZEN | P1 の snapshot（spec・code・student_test の SHA）、P1 の decision、P1 snapshot の gate_run | 「判断ログ・仕様・コード・テスト・形式Runの版を確定」 |
+| AUTHORING → FROZEN | P1 の snapshot（spec・code・student_test の SHA）、P1 の decision、P1 snapshot の gate_run、P1 snapshot の runs（purpose='p1_contract'、status は問わない。interfaces §9.6） | 「判断ログ・仕様・コード・テスト・形式Runの版を確定」 |
 | FROZEN → CHANGE_OPEN | この ExamVersion の change_release | 「封印済みカードを各AttemptのP1と束縛。初回公開時刻を記録」 |
 | CHANGE_OPEN → REVISING | この Attempt の prediction | 「変更・維持の集合指定と理由を先に固定」 |
 | REVISING → PREDICTING | P2 の snapshot（親＝P1）、P2 に結び付く有効な Quiz の slot 1・2 と各 quiz_keys | 「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」 |
@@ -68,6 +68,10 @@ EVIDENCE_REQUIREMENTS: dict[AttemptState, list[tuple[str, str]]] = {
         ("P1 の形式ゲートの記録",
          "SELECT 1 FROM gate_runs g JOIN snapshots s ON s.snapshot_id=g.snapshot_id"
          " WHERE g.attempt_id=? AND s.phase='P1' AND s.attempt_id=g.attempt_id"),
+        # status は問わない。infra_error でも凍結は進め、点は準備保留にする（interfaces §9.6）
+        ("P1 の契約 Run の記録",
+         "SELECT 1 FROM runs r JOIN snapshots s ON s.snapshot_id=r.snapshot_id"
+         " WHERE r.attempt_id=? AND r.purpose='p1_contract' AND s.phase='P1' AND s.attempt_id=r.attempt_id"),
     ],
     AttemptState.CHANGE_OPEN: [
         ("変更カードの公開記録",

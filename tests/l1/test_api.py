@@ -482,6 +482,29 @@ class DemoMaterialsTest(TempDirTest):
                 self.make(**kw)
 
 
+class RunnerModeTest(TempDirTest):
+    """契約 Run の実行方式：Config の既定は fake、serve.py の既定は podman（interfaces §9.6）。"""
+
+    def test_config_default_is_fake_and_rejects_unknown(self):
+        self.assertEqual(Config(data_dir=self.tmp).runner_mode, "fake")
+        self.assertEqual(Config(data_dir=self.tmp, runner_mode="podman").runner_mode, "podman")
+        with self.assertRaises(ValueError):
+            Config(data_dir=self.tmp, runner_mode="docker")
+
+    def test_serve_default_is_podman_and_runner_flag_switches(self):
+        import contextlib
+        import io
+
+        from n1.api import serve
+
+        _, config = serve.parse_args(["--data", str(self.tmp)])
+        self.assertEqual(config.runner_mode, "podman")
+        _, config = serve.parse_args(["--data", str(self.tmp), "--runner", "fake"])
+        self.assertEqual(config.runner_mode, "fake")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            serve.parse_args(["--data", str(self.tmp), "--runner", "docker"])
+
+
 class SecretKeyTest(TempDirTest):
     """署名鍵は 32 バイト以上・権限 0600・本人所有の通常ファイルでなければ起動しない（P1-9）。"""
 

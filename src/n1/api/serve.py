@@ -11,6 +11,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from n1.api.app import Config, make_app
 from n1.api.demo import DEFAULT_MATERIALS_COMMIT
+from n1.contracts import RUNNER_MODES
 
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
@@ -24,7 +25,7 @@ class QuietHandler(WSGIRequestHandler):
         sys.stderr.write("%s - %s\n" % (self.address_string(), format % args))
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, Config]:
     parser = argparse.ArgumentParser(description="The Spec Is the Exam server")
     parser.add_argument("--data", required=True, help="データディレクトリ（例: ~/n1-data）")
     parser.add_argument("--port", type=int, default=8765)
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--materials-repo", default=None, help="デモの教材を読む git リポジトリ（既定: n1 パッケージのあるリポジトリ）")
     parser.add_argument("--materials-commit", default=DEFAULT_MATERIALS_COMMIT, help="教材の固定 commit")
     parser.add_argument("--no-demo", action="store_true", help="合成デモ（/demo/login・/demo/switch）を無効にする")
+    # 本番の既定は podman。Config の既定（fake）とは逆なので、ここで明示する（interfaces §9.6）
+    parser.add_argument("--runner", choices=RUNNER_MODES, default="podman", help="契約 Run の実行方式（既定: podman）")
     args = parser.parse_args(argv)
     config = Config(
         data_dir=args.data,
@@ -40,7 +43,13 @@ def main(argv: list[str] | None = None) -> None:
         demo_enabled=not args.no_demo,
         demo_materials_repo=args.materials_repo,
         demo_materials_commit=args.materials_commit,
+        runner_mode=args.runner,
     )
+    return args, config
+
+
+def main(argv: list[str] | None = None) -> None:
+    args, config = parse_args(argv)
     app = make_app(config)  # 教材を読めなければ DemoMaterialsError で止まる
     with make_server(args.host, args.port, app, server_class=ThreadingWSGIServer, handler_class=QuietHandler) as server:
         print(f"listening on http://{args.host}:{args.port}")
