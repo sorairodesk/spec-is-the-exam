@@ -49,6 +49,9 @@ rm -f "$REVIEW_SNAP"
 # API キーを渡さない（サブスクリプションのログインで動かす。API クレジットは枯渇）
 unset ANTHROPIC_API_KEY
 
+# 本体の応答が終わっても、裏で動く担当が終わるまで待つ（既定は10分で打ち切り。上限は systemd の12時間）
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
+
 claude -p "$(cat kickoff/opus-assembler-prompt.md)
 
 現在時刻（JST）：$(TZ=Asia/Tokyo date '+%F %H:%M')。前回の続きから進めること。" \
