@@ -1,262 +1,81 @@
-# G1 holdout 封印台帳
+# G1 holdout 封印台帳（v2）
 
-設計 §8 G1 の記録。本体（仕様・注釈・注釈の作り方）は書いていない。ここにあるのは名前、ハッシュ、件数、手順だけである。
+設計 §8 G1 の記録。本体（仕様・注釈・非重複確認用の一覧）の中身は書かない。ここにあるのは、ファイル名、ハッシュ、件数、手順だけである。
+
+## v1 の扱い
+
+v1（commit c6af3b4、2026-12-22 09:07:47 JST 封印）は、公開台帳に欠陥構成と正規化文ハッシュを載せたため不採用。Day 5 の G1 は v2 だけで判定する。
+
+v1 の本体は開かずに残し、v2 の作成にも使っていない。v2 は v1 の文面を流用せずに新しく書いた。
 
 ## 封印
 
-- 作成・封印の時刻（JST）: 2026-12-22T09:07:47+09:00
-- 担当: holdout-sealer（Claude Sonnet、独立文脈）。実装担当・辞書調整担当とは別の文脈で作った。
-- 保管場所: リポジトリ外 `/home/ubuntu/sealed/n1-g1/`（`chmod -R go-rwx /home/ubuntu/sealed` 済み。所有者のみ読める）。
-- 作成時に読んだ資料: 設計 §2.1・§2.2（C6）・§4・§8 の G1、`docs/plan/interfaces.md` §2。`src/`、`materials/`（F06 辞書、開発 fixture）、`acceptance/`、他ブランチは読んでいない。
-- ファイル数: 14（仕様6、注釈6、注釈の作り方1、文ハッシュ1）。ほかに一覧 `SHA256SUMS`（下の表と同じ内容）を同じ場所に置く。
-- まとめのハッシュ: `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`
-  - 定義: 下の表の行（`<SHA-256>  <ファイル名>` を LF で区切り、ファイル名の昇順、末尾も LF）全体の UTF-8 の SHA-256。
+- 封印の時刻（JST）: 2026-12-22T11:44:23+09:00
+- 担当: holdout-sealer（Claude Opus、独立文脈）。実装担当・辞書調整担当とは別の文脈で作った。
+- 作成時に読んだ資料: 設計 v1.2.1 の §2.2（C6）・§4（F01–F14）・§8 の G1、`docs/plan/interfaces.md` §2、v1 の公開台帳。`src/`、`materials/`（この台帳を除く）、`tests/`、F06 の辞書、開発用 fixture、実装の層のブランチ、v1 の本体は読んでいない。
+- 保管場所: リポジトリ外。所有者のみ読み書き可。作業用のスクリプトも同じ扱いで、リポジトリ外の所有者のみの場所に置いた。一時ディレクトリには何も残していない。
+- ファイル数: 14（仕様6、注釈6、注釈の作り方1、非重複確認用の一覧1）。ほかに一覧 `SHA256SUMS`（下の表と同じ内容）を同じ場所に置く。
+- まとめのハッシュ: `53fb1d59f57e4959768f1ceef63bdc798d388e6f849d259babc0bf9d65a8e467`
+  - 定義: `SHA256SUMS` の SHA-256。`SHA256SUMS` は下の表の行（`<SHA-256>␣␣<ファイル名>`）をファイル名の昇順に LF で区切り、末尾も LF にした UTF-8 のファイルである。
+- 生成スクリプト（封印側の作業場所に保管）の SHA-256: `05b9a72fb6f590812131b5a410343ecdb6f8717ed2cd940fff213aeaa5b47775`
 
 | SHA-256 | ファイル |
 |---|---|
-| `1893ff1109bb671d72634064a7ae9f36a44e2a2f2e4201abe54b78ebdda6feeb` | `annotation-S1.json` |
-| `41be62f1e3c6e0391c16a295e5c2f7f6de05d9bd8a615be4c538a245361e0418` | `annotation-S2.json` |
-| `cb229c863ebe252c98de0f833d115ecc10521c47fe898a00267dd032ff8cfed1` | `annotation-S3.json` |
-| `71d0d4a03e52e09d47c79ed3dc277ea628ab5efbaa38904dd140a7b251e04dc9` | `annotation-S4.json` |
-| `8b1f1d3e31c68035907788859f337a2495ff36da58f68aa11c4dd743a15c39fe` | `annotation-S5.json` |
-| `0b700cc8a2c6839292f13120c345f9c74d383c45319113f7f357d99aefb77bb1` | `annotation-S6.json` |
-| `f99241ee293089276e468c194f0fdae2bf04f191d7d56e4f27ed78e2b6fcc933` | `annotation-method.md` |
-| `313e185ad67e33ed4cff2cc6dfa8a64b4ffc8a92498e31f94c1928cc3822c880` | `sentence-hashes.json` |
-| `10dffbd5e3dbb128a75e7569fc16a8081242e6bd69f2c3bf035bc7849a0235e5` | `spec-S1.json` |
-| `38294ac7aa8f654e9a92a5d613384ef4ce7ca3155d613d3ba68fac9e57060325` | `spec-S2.json` |
-| `ede0a7326459a833f40601c2d133c020992371b7f770b2a656703dadfabdc4cc` | `spec-S3.json` |
-| `d84c7ba8ce339d29c59a35b8b6f79aa2880e1953d9d5f8971fa7ab7134d0903d` | `spec-S4.json` |
-| `efcf3f4ec4596e59033cc1c46c882eacf58b8c5b802dbef1191349acbb0ba031` | `spec-S5.json` |
-| `ef91b87c7970d9a0dabf26b4d1a355efef6aa73a8265a9079e9a451acac34b5b` | `spec-S6.json` |
+| `57808e5d65259612984366b6ad5bd7cf3b53c02c85750bb64efee651d9e735d8` | `annotation-01.json` |
+| `2a701eaed45bead04d473ab4d226f1c41ef1d68070f06ac12ff38f2c761111cc` | `annotation-02.json` |
+| `3a5d68e6c8f0fc3ab1b193fb72b330f18e34b90f38914342ae1bc4e1f5e149d5` | `annotation-03.json` |
+| `23d913f6879cdf8fa31b09af79902935dfa7878fa5c4e3fc1d419425e17e73cc` | `annotation-04.json` |
+| `f1ad8968087f2e7e816ec37b304a4e469dedb245f719e07b741da17bdf6fef87` | `annotation-05.json` |
+| `3cee42dc71904f6cbaa01255f20d0c678abd6ed008704ff8a2001c905150ebdf` | `annotation-06.json` |
+| `4976ed09b3a8cc1abc7fbb326d0dbfcf8e8f5b20cd9c8b7abd50a1436e33c349` | `annotation-method.md` |
+| `bd3452fd29a332622da1b8dcc405483a554606ba857219c78c3d3e277cc11abc` | `nonoverlap.json` |
+| `da0e3d305824196bad39013a7e0b8e6f9458d2960d4f5cb77936a8663b98ab02` | `spec-01.json` |
+| `4e8f06764a3149f3bef45c0f32481d36267a1c1ad3addca6ca72fcdd5ab1e63e` | `spec-02.json` |
+| `1ef844259f46a704b75ef4bc1823bf0cc674e5d82ffd764107fff87db8a29a47` | `spec-03.json` |
+| `f6cef8c8863ede528d8f5b1f5f1ef8581b765d383f5cc354cfa8e46dd1aee023` | `spec-04.json` |
+| `221edb99f516925095eca8a14cdc496e4bee6356fff5531883c448bbba792ff8` | `spec-05.json` |
+| `3b903009971d528e264f22e8b489d02502b7775c4121d9dd61d9424f243624d0` | `spec-06.json` |
 
 ## 分割
 
-- 仕様6件（S1〜S6）はすべて holdout として封印する。チューニング・辞書調整・開発 fixture には使わない（調整用の分割は作らない）。
-- 仕様の題材は C6（期間0の本は拒否、1日は可、負数は別の入力エラー）。形式は `n1.spec/v1`。
-- 仕様の性質は、規則どおりの良い仕様、曖昧語の多い仕様、受け入れ条件の矛盾と義務・任意の混在を含む仕様、欄の欠けた仕様、改訂の記録が欠けた英語中心の仕様、ID の重複と自由文だけの条件を持つ仕様に分けた。日本語中心で、英語混じりと英語中心を含む。
+- 仕様6件（`spec-01`〜`spec-06`）はすべて holdout として封印する。調整用の分割は作らず、チューニング・辞書調整・開発用 fixture には使わない。
+- 形式は `n1.spec/v1`、題材は C6。
 - 再調整後はこの集合を回帰扱いとし、独立評価を名乗らない（設計 §8）。
 
-## F01–F14 の件数（件数だけ）
+## F01–F14 の件数
 
 陽性は flag または missing、陰性は pass。na は別に数える。各規則は6仕様に1判定ずつ付けた（6×14＝84判定）。
 
 | 規則 | 陽性 | 陰性 | na |
 |---|---|---|---|
-| F01 | 1 | 5 | 0 |
+| F01 | 2 | 4 | 0 |
 | F02 | 3 | 3 | 0 |
-| F03 | 3 | 3 | 0 |
+| F03 | 2 | 4 | 0 |
 | F04 | 2 | 4 | 0 |
-| F05 | 2 | 4 | 0 |
-| F06 | 2 | 4 | 0 |
-| F07 | 3 | 3 | 0 |
-| F08 | 1 | 5 | 0 |
+| F05 | 3 | 3 | 0 |
+| F06 | 3 | 3 | 0 |
+| F07 | 2 | 4 | 0 |
+| F08 | 2 | 4 | 0 |
 | F09 | 2 | 4 | 0 |
-| F10 | 2 | 2 | 2 |
+| F10 | 2 | 4 | 0 |
 | F11 | 2 | 4 | 0 |
-| F12 | 3 | 3 | 0 |
+| F12 | 2 | 4 | 0 |
 | F13 | 2 | 4 | 0 |
-| F14 | 1 | 5 | 0 |
-| 計 | 29 | 53 | 2 |
+| F14 | 2 | 4 | 0 |
+| 計 | 31 | 53 | 0 |
 
-F01〜F14 のすべてに陽性と陰性が1件以上ある。
+F01〜F14 のすべてに、陽性と陰性が2件以上ずつある。
 
 ## 非重複確認の方法
 
-開発 fixture を読まずに確認できるよう、各仕様の文を正規化してハッシュだけを残した。
-
-1. 仕様 JSON の文字列（5欄、`out_of_scope`、要件の `text`、AC の `text`、`io_defs` の型・値域・境界例、`tradeoff_items`、`classes_def` の責務、`revision.note`）を集める。
-2. 各文字列を `。` `！` `？` 改行、または英文の `. ` `! ` `? ` `; ` で文に分ける。AC の `text` は全体も1文として加える。
-3. 各文を NFKC に正規化し、空白（`\s`）をすべて除く。空になったものは捨てる。
-4. UTF-8 の SHA-256（16進小文字）を取り、仕様ごとに重複を除いて昇順に並べる。
-5. Day 5 に検収担当が、開発 fixture の仕様に同じ手順を適用して得たハッシュと、下の一覧を照合する。一致が1件でもあれば、その仕様と文を重複として報告する。
-
-この手順の正本は封印した `sentence-hashes.json`（下の一覧と同じ内容。開封前は台帳の一覧を使う）。
-
-| 仕様 | 文ハッシュの数 |
-|---|---|
-| S1 | 36 |
-| S2 | 15 |
-| S3 | 32 |
-| S4 | 8 |
-| S5 | 26 |
-| S6 | 27 |
-
-### S1 の正規化文の SHA-256
-
-```
-036c56090b6268c8b8ca2cb121abf3fe40dac173f6ffa4a04b56162118d209c9
-0740789803c8633eda189df4e204241396eb4c0e9ead81961fe5bef3230ff74c
-133ac85aa1923e296a9b7fbe900613df57b26359833b48e24e3e52cce7b576c1
-1a7930272017090be26c826d4b8658d72620e01947a82182ada4e7a94eb4d199
-21664e56c28eaa40552d4023e7060f5edbfe50c5a22657bcadf2f829f4d99f27
-3d9757625a2881dfd19e4836ec0244664efcb976c2a0a362f957866daec11dd7
-43f24b0e26376b5a809339053590c69c4460e3320b74439cea25162a0772c1cf
-47707cae4e149bbe39ab6a82f328f8e12a2b46bb51bd6403402f19263103c3d5
-51117cbfa53e4192bbf48ddcfaaac9b63ad2fd3d394e09e8f32d6d8cf6ea6404
-5455922cf8253bab309018a8880eb6a8ab671464735aae307d17f198f003d883
-5a975688dbab694d739deff4a8fff130934fd40fce8ef5551bb0ce18eaefed4e
-5d588ab40f7a15c1dcffd01cd7ff3ac845d4647f33553390e40a5c5a1438e9ad
-656f283717c594c87eeb3c9f6885cc7265a2e2bc1764ea933f89b4ceda2c2cab
-6a2a8dece9097e6aab46355c95fa4d53ba79cdb73ba5023fb12fcdb04218b56b
-805a77f548e1506fcf84561c3ed9d2c78d0c08cfb90f77d7289832fbff7dc440
-81ab7ee4419cea09d6e6fced344040221d6c1a5fe1aa574cbb93f5aa6d3b2996
-8888d5a2e4ab21e15c995e02375a633df2fc6f55a0797edc4775b0b17156c692
-8af74382cd264f2919770a9809d223992faf39a9ce7bf5e83ce732102d1fd4bd
-91c3192aea2b8dc7df668f1a40a3e9cffbcebd696333db804bf03e6319558979
-93ec6ef6d5b3559ffd803412e6dbd4e3f915aecb0216f9ad4ab7eb80ae9d25da
-9aa937d854f08089b03617d62b184570db303f39d335190f8fe60e23aa6719a2
-9cd976492560341222abb6b1a645a98bab7bdb69c025ceb480d1092875631257
-9db63237b478f1922f2eb20d60ebf9d936b816a32a149c0c1bc3a1b838a9a9a0
-a0645c3ed8592a63561281daf2f4dd68a70f78a8814e9d8351d9450b80bf76bb
-a226a4ad3c5925e59afb82e91b7da63b7f83ff85f39ccfa03a041257ea2c8558
-bbfdd6d6a678fa569c445cbed68dd2423a33ac9aa6e41d53f8fdcd039e4fe2dc
-c20e7a1f7f0d7af3f236ffcfee9b15b1b3e24bfa180cb735656f122fd6550c6c
-c4e76d461d4bbbb2f597364d8a583a2facd88fe8c422de09b269b2b82edd0a3d
-c76ed74bbf9c1ead5ecb47207c8b938209ef98e1608f8f1a13d927d3e6efb02c
-c91a3f3962ed2580032717aa13c5a40cba5a1937155e968249a6fcfb9af5cd36
-d2648de6d94bae0c7839f0f6ede397b5db2aba4e3f0d5d5fa31cefcbac4a747c
-d3b0335d31c86cc389d0c9233334a2282450cc1e86735ac9d85722e7d107c923
-dd90d675b0aba553fec8d79244c5b430509dec1152bb1f8a6b5abd467e75bb6b
-ee9b23bf075f01e1f5525283617c81a5a5106e5ce6a1c6da5a65166a707fc92e
-f6c1c6fddec35a648000cce5fc04a5505486983e8674c6b4490dec770d09e30b
-fe444e9f33c250f3180b6a7507933ed6bd07f7e01032f487f505f5ff7af1fdd5
-```
-
-### S2 の正規化文の SHA-256
-
-```
-16a2bea2434c8b86c1e944898e173518b391da5b27b7c21d53e55ffd876e7177
-1fb5d3b4662852538d0614efa5cc9ea8814584e6bde9effb972301cc88d9f751
-2e3292b8644f043a815340bb31cc0287d459fa78879a6d46fdb3723284bd4ca6
-3e74dbde7b720d2d7f8cdaa7f0b053b533959dc900cca2a24bd9f204a3b779ed
-4006da13e31b1fe5bd1129659d3129f0857cd4ddbf530c96be9890b517a6bf87
-44e28bad94dfc985915e67e182ce587a97f8061f49a3cf9611bdb4e16c48bfc8
-7406da7eca038c8a2643219f56fbfff057d787fdacd3c1a5808e7277169a9d81
-87fcbb2f4e18b9e2ba1538466c4e8aa4b175fab55aeab78d0855304a709d855c
-a9226e5da8151f83b91264c37c825d66ab5a0df3d76f3276d726652df452ba6f
-aa4e97c55f5f796d1e76a598f57add45544e2bbf9f7dd660cc6c0d27f70d4c6d
-b9054271eda3b04d4a551591d9519165a803d57e1f8a9c9847dfa95f9608e327
-be0db120c22bc3f4f8965538f37d10b078892f1877e3fb7ca5c8f680828f32f6
-be104afe7316ff60a67d7d7ca1db2f0f3ffa4d7ec658ad90f6211805087d5697
-c9794de4f288edbee599ac33a21d4519b122312826908161019f62463b2db51c
-d4a96e8e166fa1bb17b182acf7edb5777196e7871e90cdf9e2123ea7958383ce
-```
-
-### S3 の正規化文の SHA-256
-
-```
-01dcceaf3da943209c8d79a605efddac27842e849b4ee7d76dd829bc4999a9b2
-03848b2971ae025c75e4c219fec87e1cdf3b538647190bae717a1f289e77d22d
-05db1673a2404d573d68183c2c14714cbbe08e021eb274d4768f904b08b00d6a
-21de9d39b6a6e29abc313cb6d1c4344cce1ccd4b8f3affc9700aeed211aba4ac
-291e6034b0bbff29de6db56de45666db5cf5db18903b8c76f0ff3214ef3fcf16
-425a314404c4dfa461c9ea9060b736e3927b83cbc0e1288215f0e60e3838cb5b
-428e9ec1405dc8700ace900f10e3cd194ab32cb73a40e221700ef7d7e546962d
-559cfaf0d61843749d70607b9aadb5ca1e716fd0875b61448fd4b424ad120d89
-5b3b6fd22eab68c7e50c3be5ae93b5d31599dbf107a2b397ba0d479b74f21bb3
-60e37f0f2b5a7af0e5de4737c4bb0582f1870a6ff57a1c86bf47af82db90062f
-619ebff4aded0d666b1cbe78c587744d02ebac539fee595b1a2069e07334e699
-6ea1b1a5da35311cb14b778600a85d251e9b5c7aef4034032dad37b4ffbdc186
-7a5d4b550e2b4fae204746ebb1662551bd932e0a6fbe1dc5aa3dc481e38842b8
-80b521d9b4b18d75bc0652429eacc8ec7b2c66fee11ddce0b7134b3a7dd1fbe3
-81556ac365153150c6083feb89b8246f40d558b8e24d203a19285abdfa406476
-8323b3b35bf46c15d1a809d8b66e31534f36cd2abe85d51cdc2f49d1ecc6b330
-937ededb0ef8db505496e461b5ec020cca55b69330c0fb083e55919546a4e6cd
-95aa20c6433bf04bc235110aa06287e5680ce7d420ff8de5a33f0bb0c89870f4
-a2f60bed5179f953ca501655c32a75f5e418cfa37cb777459f9781595ee1430e
-a42801d0385203922e67139f1f150da89fa0443536883ee719a5525682c1ed1e
-a5f8284477cc1c4842770c5ba78670850e274a91fe14d6979e4bcd50b2cdc2a0
-af4a5f5de5ebe57c364cf98a70453ae879c64d97d0f0c4364766f1e55875ec8d
-bd67a3a5f9e1b9812443e370776862acd5ca1f2f3ea5ac958c0cbc2ab74f1bc3
-c1e5d276c16c1b923f3d0ddd88a3311bfd032284c6e51abb4754c3a328473d06
-c768ebd0455c28370bdefafa8722205db8f3f2ee1ac804c0689aabdcb5f42d7d
-cfe003bce6f6a84d8aa7bc04ff085ea6a219c8eb3a23c8e9b02a9a8a72dab609
-d2c179e9d5df5d15504b4a53c0c53370095264980e613cd5268a5d2d9b49cbce
-dc642d5309825ba01912f7d1082071ea7d87a74110c0bfb850a28973930ca311
-ef008f577aff1c56d6ded541a54fccf889ff0bf107abd49f0529fed86c884204
-f49520d4875ac594f13129d2ea6a0c40e506be44b86b9edde6d9d59a75b3980d
-f674120bf16140bc277c5ea47612fbaea99ab674a91575b0cfcd8f4ab03130b2
-fc6eddd966e9cd57c114f6cfd25d0a83d0b26e72efa820eb67acbfdfe0b55b5c
-```
-
-### S4 の正規化文の SHA-256
-
-```
-1ca9903e94890c26a87cdd8bd5ce35419c579af6633ccfe8685acd7f2f98af77
-378b662039e662e62379e47a59599af2d8c5dcb807a4146ff7a427370a472dd1
-9ba6558583df1c1c04498993cf4b3d658e521cc628d83647d3c59b7e214a504e
-9e5076df58f7861a0d6c226a0c392e11df498953b228252061f2fcb6575ea892
-a1ff56a823b4f5d234eb4632bc77b29db5696f9cd4cbf061ece63b81cc617c73
-ad5145dda2c50d3dc8c0846277ceb130160d2da0e2291b20838ce606e67dfc24
-c053fcb1213bc5c5bb53f77a87b89b45430429f7e4282f4202bb09be266c1ed9
-fad848537877444c0278bb512130c43736f9c3f87b1134cf390cfa6fa05f4548
-```
-
-### S5 の正規化文の SHA-256
-
-```
-1328227e0a9b2e267642930338bae9246858b0e1d52a5c563d153d648c00a67a
-133571042181835abab8907d455f588162601bf1597b09bf1d8564c313d581da
-1aa2c475a10d69742782d19041c3e4562d3db0bc6bdfcebb2606b64c227c47d6
-1c8e0355e0ed74dd5652f2e8d82fc4686dba07288799bb445ddb41af019261d3
-1f092be3df1fd8c8d78660d64e585dc4bd89543b4b7d948813d280dde5bc175b
-3cf56f9dba316857ef4aac9e9cf2b891b66b3a4b25945b191d0bc2286c99cda0
-3f200ac33f38bcddb61e430ae6e8e8569d04034fb4b2312480c4b72d9fa6920d
-3fc91fd52492a2fe8485454d1e273df3ad90efa85cf5ee15401b7e2d1c0aa46d
-52b5175e557a539c16644bd3c19d1efba9b42b46dc08018a31a5116492cccd16
-6188a7adabf00d1eeaeae5a08470b01002dd1425f25576a830e7d567ab7b6d04
-68982b0a3b2fe4fd7cb7974864a62f26e55e97704ea8ff31576fc0367eed4a5f
-735766701e4e86de575701bdc6cacd616984a674278c9d59800ac9dbe6ac5bbf
-84e1187564bb472e140ebb0f179075b66f5e20a2ee26e538ce57c3e2b3b14bdd
-8b30e6c30f8a24fef7f7c6dd667f02a2dbdede3f2017267aac987cbe91ad9afa
-8cc6600ba12b3fc0d193f52c91213fae005f4a14f03377f6b9909133b364cb49
-942557e00d0ff9feb13ef3f0bcafa9627d5abb61827458f6003fc504a3c6cb1b
-a2e77cff24b26851091754bf636a81240d0941a8a5ef3a45e1c76e86164d66c7
-b199e32ae1beed91cde96d8818dcedcf1d8c7ec88065a02e92d8c5690938a109
-b7ec630994c908e822019d62abf59afc80365e5b7a36f8a5d7ffe970d551df84
-d61c2cdce1e26a9e9df9636a46b1899d6d2adbf0bc382f57416a0a0360a5d56a
-dc5165f23bc27e21df300461e121d04181523c5ae7a44893baf6b6555d0dd809
-dd90d675b0aba553fec8d79244c5b430509dec1152bb1f8a6b5abd467e75bb6b
-e40a9add0f168db60dee462a47faf4612dfcc0e1eb511f08e328116349ff3ff1
-e6276c47980e9764519037f644ce439d1fc203bf94e466e5de622c617b0642cc
-f5e5d4c1d85ce421d232eb84947eb10ab6b8750d9c5a8bd1a5872baa4cbf36a6
-f9e4c8d81e86699f0b5f722f6a17efb6d31a0fe0b3edeb6d7126876a0a3ee649
-```
-
-### S6 の正規化文の SHA-256
-
-```
-01530cd1729a998b6300770bcde1b80f81572e8789706b2bb9b37169ff873e8f
-01dcceaf3da943209c8d79a605efddac27842e849b4ee7d76dd829bc4999a9b2
-090991d193ec4afae522fd671efcca81ac74ec043660c01ab5779f1aa7b0c9e9
-096ca56465d646fd5c22a68b95a06df11e38760865af89798568575ac1b643c9
-0b4d6007fe022db3c5da297bb4f582bb92242fe3bff0d0e2c570b6b46ea94e63
-1b2b6920e0287ec969f349cf4282959b886deaf506abfd879bf5c9845a2b9a74
-21664e56c28eaa40552d4023e7060f5edbfe50c5a22657bcadf2f829f4d99f27
-239eae5d37d398697cb620ca08492680124324aaeed93965d70c3e828c927ab1
-2e308aba07d59212768173667462b495f5692f445ad276453aef2e0ca0db732e
-2f3241f30d6a4ba7894d5da076a74861d7a30eb7260c604a3132b48019aaab5e
-30a46c48a2eadac462139c9ffa4eb8865e43201b5ffb9e503368f3b74d49cd60
-35c83db7a6f6becc3fabede55a3d4f8fcdd1a38537d27641daa9b4cd4ebb8cbc
-3ac11b518342bc0a0acc86b469637c2b855e8ec0a0b7761a3cd3c18709ffd955
-3f98e474521dd948e907028fe36ed15d6458b01c229204b7b8511a6a5e064976
-48e26bacee44a75a6610938fe53a4b977ba1414bb45bbc1a43211d425e5cf572
-6d953a14babea10698a7eebb7e51457bc86a8c78db12db9e5d11599e0686e92e
-6eb5fe64fced7686e1b1bc6bee9cba787f9ff33d6a4c3646270acc8cab8cb696
-932ed397f641dc3ac708eac1ff28fb331e1716ef7b97796ab37dfe43007b8740
-9629a44833e5a6abcb84ea59cdd99119cd6c1361787b4dfe8ae6a1e721c9c017
-af4a5f5de5ebe57c364cf98a70453ae879c64d97d0f0c4364766f1e55875ec8d
-afa033fc0b7b3c1df19248b8a09f9dcc25450964371aaf3d543264a774a166ea
-c12023320bca8f807efdbd5519c748aec8234fcadf90482ced1314616736037d
-c2bd0d7ddc0ae184bd887e819125a06f4e2aa282fb562ea698504912c8a6bd79
-cd73a740fbd48b17989ef4f1dabe9416d0f73567510bd38b60f65ae778683a23
-e0b98e31ed27e6f5d12739531dc863d76bfb655d7c0c5e2a3e4fd680e7af829e
-e9bc3e70c0f37fb2c929cd25b597af8884c2a5f81cd882282de36813c975d138
-f3520a0be36baf1a698133b0cd9ff4538184f2d39848c7c7fc78328e286deaad
-```
+- 照合するもの: 封印した `nonoverlap.json`（正規化した文 146件、構造化入力 46件）と、開発用 fixture の仕様に同じ処理をかけた結果。
+- 文の正規化: 仕様 JSON の文字列（5欄、`out_of_scope`、要件の `text`、AC の `text`、`io_defs` の型・値域・境界例、`tradeoff_items`、`classes_def` の責務、`revision.note`）を集め、`。` `！` `？` 改行、または英文の `. ` `! ` `? ` `; ` で文に分ける。AC の `text` は全体も1文として加える。各文を NFKC に正規化し、空白（`\s`）をすべて除き、空になったものは捨てる。
+- 構造化入力の正規化: 各 AC の `given`・`input`・`expected` のうち空でないものを、`{"<キー名>": <値>}` の形でキー順・区切り最小・非 ASCII そのままの JSON 文字列にする。
+- 照合: Day 5 に、候補 SHA と規則・辞書を固定した後で、実装担当と別の検収担当が封印を開き、両者を完全一致で突き合わせる。一致が1件でもあれば、その仕様と項目を重複として報告する。
+- 封印前に行った確認: v1 の公開台帳にある正規化文ハッシュと、v2 の正規化文の SHA-256 を突き合わせ、一致は0件だった。開発用 fixture との照合は、上のとおり Day 5 に行う。
 
 ## 開封の条件
 
 - Day 5 に候補 SHA と規則・辞書を固定した後、検収担当が初めて開封する。それまで開発側は開かない。
-- 開封時に、上の表のハッシュと `sha256sum` の結果が一致することを確かめる。不一致は設計 §8 により FAIL。
+- 開封時に、上の表のハッシュと `sha256sum` の結果、まとめのハッシュが一致することを確かめる。不一致は設計 §8 により FAIL。
 - 開封後の評価は、手作業の注釈との照合で TP/FP/FN/TN、na、分母、規則ごとと総計の適合率・再現率、代表誤判定を全て報告する。性能保証は出さない。
