@@ -1,7 +1,8 @@
 """P2 の凍結（REVISING -> PREDICTING）と出題の準備（設計 §3.2、interfaces §9.6）。
 
 本物の流れで REVISING まで進める（P1 凍結 → 教授の公開 → 影響予測の確定）。
-契約実行は runs に書く差し替え、変異の Run は run_cases の形の偽物で動かす。偽物は学生コードを実行せず、
+契約実行は runs に書く差し替え、変異の Run は L2 の mutation_runner に偽の実行器を渡して動かす（runs に
+記録される）。偽物は学生コードを実行せず、
 コードの sha256 で元版と変異版を見分けてテンプレートの期待値どおりの観測を返す。
 P2 のコードには参照実装 c2 をバイト列のまま使う（ホストで import・実行しない）。
 """
@@ -28,7 +29,7 @@ PREDICTION = dict(change_set=["A2"], keep_set=["A8", "A9"], reasons={"A2": "R3 �
 
 
 def _template():
-    doc = json.loads((MATERIALS / "mutation" / "templates" / f"{TEMPLATE_ID}.v2.json").read_text(encoding="utf-8"))
+    doc = json.loads((MATERIALS / "mutation" / "templates" / f"{TEMPLATE_ID}.v3.json").read_text(encoding="utf-8"))
     return load_template(doc, directory_reader(MATERIALS))
 
 
@@ -80,7 +81,13 @@ def _observe(steps):
 
 
 class FakeQuizRunner:
-    """run_cases の形（code_files・case_scripts・limits_id・run_meta）。original_sha と同じコードを元版とみなす。"""
+    """L2 の実行器の形（name と run(...) -> (RunResult, verdicts)）。mutation_runner に runner として渡す。
+
+    original_sha と同じコードを元版とみなし、テンプレートの期待値どおりの観測を返す。テンプレートに
+    ないケース（mutation スイートのほかのテンプレートの分）は観測なしの completed にする。
+    """
+
+    name = "fake-quiz"
 
     def __init__(self, original_sha: str, status="ok"):
         self.tmpl = _template()
@@ -88,18 +95,23 @@ class FakeQuizRunner:
         self.status = status
         self.calls = []
 
-    def __call__(self, *, code_files, case_scripts, limits_id, run_meta):
+    def run(self, *, code_files, cases, limits_id, run_meta, contract, image_digest):  # noqa: ARG002
         sha = hashlib.sha256(code_files["library_submission.py"]).hexdigest()
         version = "original" if sha == self.original_sha else "mutant"
         self.calls.append({"run_id": run_meta.run_id, "version": version})
         by_id = {c.case_id: c for c in self.tmpl.cases.values()}
-        cases = []
-        for script in case_scripts:
-            asset = by_id[script["case_id"]]
+        results = []
+        for case in cases:
+            asset = by_id.get(case.case_id)
+            if asset is None:
+                results.append(CaseResult(case.case_id, "n", "completed", (), None, None, 1))
+                continue
             steps = asset.mutant_steps if version == "mutant" else asset.original_steps
-            cases.append(CaseResult(asset.case_id, "n", "completed", _observe(steps), None, None, 1))
-        return RunResult(run_meta.run_id, "n1.run/v1", self.status, None if self.status == "ok" else "boom",
-                         "sha256:test", limits_id, tuple(cases), "t0", "t1", "log")
+            results.append(CaseResult(asset.case_id, "n", "completed", _observe(steps), None, None, 1))
+        if self.status != "ok":
+            results = []
+        return (RunResult(run_meta.run_id, "n1.run/v1", self.status, None if self.status == "ok" else "boom",
+                          "sha256:test", limits_id, tuple(results), "t0", "t1", "log"), {})
 
 
 class P2Flow(ServiceTestBase):
@@ -185,6 +197,19 @@ class FreezeP2Test(P2Flow):
 
         # 変異の Run は元版と変異版の2本
         self.assertEqual(sorted(c["version"] for c in runner.calls), ["mutant", "original"])
+        # quizzes の run_id は runs の run_id（L2 の mutation_runner が記録した変異の Run。§9.6）
+        mut_runs = self.rows("SELECT run_id, snapshot_id, status, result_json FROM runs"
+                             " WHERE attempt_id=? AND purpose='mutation'", self.aid)
+        self.assertEqual(len(mut_runs), 2)
+        by_run = {r["run_id"]: r for r in mut_runs}
+        for q in quizzes:
+            for rid in (q["original_run_id"], q["mutant_run_id"]):
+                self.assertIn(rid, by_run)
+                self.assertEqual(by_run[rid]["snapshot_id"], final["snapshot_id"])
+                self.assertEqual(by_run[rid]["status"], "ok")
+                self.assertEqual(json.loads(by_run[rid]["result_json"])["runner"], "fake-quiz")
+            self.assertNotEqual(q["original_run_id"], q["mutant_run_id"])
+        self.assertEqual(sorted(c["run_id"] for c in runner.calls), sorted(by_run))
         # P2 の ref を張る
         self.assertEqual(self.app.ctx.evidence.resolve(f"refs/attempts/{self.aid}/P2"), final["git_commit"])
 
@@ -200,6 +225,91 @@ class FreezeP2Test(P2Flow):
         self.assertEqual(again_runner.calls, [])
         self.assertEqual(len(self.contract.calls), n_calls)
         self.assertEqual(len(self.rows("SELECT * FROM quizzes")), 2)
+
+    def test_http_resend_after_predicting_is_replay_not_409(self):
+        """PREDICTING のあと同じ X-Request-Id・同じ本文の再送は、P1 の凍結へ回さず冪等の再送にする。"""
+        self.revising()
+        self.predict()
+        first, _ = self.freeze2(quiz_runner=FakeQuizRunner(self.original_sha()))
+        body = {"spec": dev_spec(2), "code_files": {"library_submission.py": P2_CODE}, "test_files": P2_TESTS}
+        r = self.student.post(f"/attempts/{self.aid}/freeze", json_body=body, headers=self.h("f2", 4))
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(r.header("Idempotent-Replay"), "true")
+        self.assertEqual(r.json(), first)
+        self.assertNotIn(service.ISSUE_KEY, r.json())
+        # 本文が違えば 409（冪等の衝突）、新しい要求 ID は P1 の凍結として 409
+        body2 = dict(body, spec=dev_spec(1))
+        self.assertEqual(self.student.post(f"/attempts/{self.aid}/freeze", json_body=body2,
+                                           headers=self.h("f2", 4)).status, 409)
+        self.assertEqual(self.student.post(f"/attempts/{self.aid}/freeze", json_body=body,
+                                           headers=self.h("f9", 5)).status, 409)
+        self.assertEqual(self.state(), ("PREDICTING", 5))
+
+    def test_ui_freeze_resend_after_predicting_is_replay(self):
+        self.revising()
+        self.predict()
+        kw = dict(spec_json=dev_spec(2), code_files={"library_submission.py": P2_CODE}, test_files=P2_TESTS,
+                  contract_run=self.contract)
+        runner = FakeQuizRunner(self.original_sha())
+        att = specgate.freeze(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+                              quiz_runner=runner, **kw)
+        self.assertEqual((att.state, att.revision), (AttemptState.PREDICTING, 5))
+        n_calls = len(runner.calls)
+        for fn in (specgate.freeze, specgate.freeze_p2):
+            again = fn(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+                       quiz_runner=runner, **kw)
+            self.assertEqual((again.state, again.revision), (AttemptState.PREDICTING, 5))
+        self.assertEqual(len(runner.calls), n_calls)
+        self.assertEqual(len(self.rows("SELECT * FROM quizzes")), 2)
+
+    def test_concurrent_same_request_marks_later_one_as_replay(self):
+        """同じ要求 ID の2本が並行し、後の1本が遷移の取引で再送と判定されても Idempotent-Replay の印を返す。"""
+        from n1.mutation import prepare_quiz
+
+        self.revising()
+        self.predict()
+        inner = {}
+
+        def racing_prepare(*args, **kwargs):
+            if not inner:  # 1本目が出題の準備をしている間に、2本目が最後まで進む
+                inner["result"] = self.freeze2(quiz_runner=FakeQuizRunner(self.original_sha()))
+            return prepare_quiz(*args, **kwargs)
+
+        outer, outer_replayed = service.freeze_p2(
+            self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+            spec_json=dev_spec(2), code_files={"library_submission.py": P2_CODE}, test_files=P2_TESTS,
+            store=self.app.ctx.evidence, contract_run=self.contract,
+            quiz_runner=FakeQuizRunner(self.original_sha()), prepare=racing_prepare,
+        )
+        first, first_replayed = inner["result"]
+        self.assertFalse(first_replayed)
+        self.assertTrue(outer_replayed)
+        self.assertEqual(outer, first)
+        self.assertNotIn(service.ISSUE_KEY, outer)
+        self.assertEqual(len(self.rows("SELECT * FROM quizzes")), 2)
+
+    def test_unrecorded_run_ids_are_not_written_to_quizzes(self):
+        """quizzes の run_id が runs にない（実行器を迂回した）ペアは出題に使わず準備保留にする。"""
+        import dataclasses
+
+        from n1.mutation import prepare_quiz
+
+        self.revising()
+        self.predict()
+
+        def detached(*args, **kwargs):
+            pair = prepare_quiz(*args, **kwargs)
+            return dataclasses.replace(pair, original_run_id="mut-x-orig", mutant_run_id="mut-x-mut")
+
+        pending, _ = service.freeze_p2(
+            self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+            spec_json=dev_spec(2), code_files={"library_submission.py": P2_CODE}, test_files=P2_TESTS,
+            store=self.app.ctx.evidence, contract_run=self.contract,
+            quiz_runner=FakeQuizRunner(self.original_sha()), prepare=detached,
+        )
+        self.assertEqual(pending["quiz"], {"pending": True, "reason": "mutation_run_unrecorded"})
+        self.assertEqual(self.state(), ("REVISING", 4))
+        self.assertEqual(self.rows("SELECT * FROM quizzes"), [])
 
     def test_public_freeze_dispatches_to_p2(self):
         self.revising()
@@ -219,7 +329,7 @@ class FreezeP2Test(P2Flow):
                                         request_id="f2", expected_revision=3, **kw), 409)  # CHANGE_OPEN
         self.predict()
         held = specgate.freeze_p2(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
-                                  runner="fake", **kw)
+                                  quiz_runner=FakeQuizRunner(self.original_sha(), status="infra_error"), **kw)
         self.assertEqual((held.state, held.revision), (AttemptState.REVISING, 4))  # 準備保留
         att = specgate.freeze_p2(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
                                  quiz_runner=FakeQuizRunner(self.original_sha()), **kw)
@@ -255,12 +365,23 @@ class FreezeP2Test(P2Flow):
         self.assertEqual(len(self.rows("SELECT * FROM snapshots WHERE phase='P2'")), 1)
         self.assertEqual(len(self.rows("SELECT * FROM quizzes")), 2)
 
-    def test_fake_mode_without_quiz_runner_holds(self):
+    def test_fake_mode_records_mutation_runs_and_holds(self):
+        """fake でも変異の Run は L2 の mutation_runner を通って runs に記録される。
+
+        L2 の FakeRunner は観測（steps）を返さないので、L4 は原版の一致を確かめられず準備保留にする。
+        """
         self.revising()
         self.predict()
         pending, _ = self.freeze2(runner="fake")
         self.assertEqual(self.state(), ("REVISING", 4))
-        self.assertEqual(pending["quiz"], {"pending": True, "reason": "mutation_runner_unavailable"})
+        self.assertTrue(pending["quiz"]["pending"])
+        self.assertEqual(pending["quiz"]["reason"], "original_not_completed")
+        runs = self.rows("SELECT snapshot_id, result_json FROM runs WHERE attempt_id=? AND purpose='mutation'",
+                         self.aid)
+        self.assertGreaterEqual(len(runs), 1)
+        self.assertTrue(all(r["snapshot_id"] == pending["snapshot_id"] for r in runs))
+        self.assertTrue(all(json.loads(r["result_json"])["runner"] == "fake" for r in runs))
+        self.assertEqual(self.rows("SELECT * FROM quizzes"), [])
 
     def test_contract_infra_error_does_not_block_quiz(self):
         self.revising()
@@ -301,7 +422,7 @@ except ImportError:  # pragma: no cover
 
 @unittest.skipUnless(PODMAN_IMAGE_ID, "podman か worker イメージがない")
 class PodmanFreezeP2Test(P2Flow):
-    """出題の準備を実 podman（L4 の既定 n1.runner.run_cases）で1件だけ通す。契約実行は差し替える。"""
+    """出題の準備を実 podman（L2 の mutation_runner 経由）で1件だけ通す。契約実行は差し替える。"""
 
     def test_freeze_p2_with_podman_mutation_runs(self):
         self.revising()
@@ -311,6 +432,10 @@ class PodmanFreezeP2Test(P2Flow):
         quizzes = self.rows("SELECT template_id, source, original_run_id, mutant_run_id FROM quizzes ORDER BY slot")
         self.assertEqual([q["template_id"] for q in quizzes], [TEMPLATE_ID, TEMPLATE_ID])
         self.assertEqual(quizzes[0]["source"], "student_revision")
+        for rid in (quizzes[0]["original_run_id"], quizzes[0]["mutant_run_id"]):
+            run = self.rows("SELECT purpose, status, snapshot_id FROM runs WHERE run_id=?", rid)
+            self.assertEqual([(r["purpose"], r["status"], r["snapshot_id"]) for r in run],
+                             [("mutation", "ok", final["snapshot_id"])])
         print(f"\nL3 podman P2 freeze: quiz={final['quiz']['quiz_ids']} runs={quizzes[0]['original_run_id']}")
 
 
