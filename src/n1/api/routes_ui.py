@@ -53,6 +53,8 @@ GRADING_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_OR
 ORAL_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("ORAL_PENDING"):])
 P2_INPUT_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("REVISING"):])
 MAX_FORM_FIELDS = 400
+QUIZ_PENDING_NOTICE = ("出題準備保留：Part 2 は凍結しましたが、変異の問題をまだ用意できていません。"
+                       "状態は REVISING のままです。")
 
 
 # ---------------------------------------------------------------- 共通
@@ -297,6 +299,9 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
         )))
         if state == AttemptState.AUTHORING and is_owner:
             parts.append(views.panel("Part 1 提出（凍結）", views.freeze_form(att, request_id, connected=services.spec.freeze is not None)))
+        if state == AttemptState.REVISING and any(s["phase"] == "P2" for s in snaps):
+            # P2 は凍結済みだが REVISING のまま＝L3 が出題の準備を保留にした（audit に quiz.pending）
+            parts.append(views.panel("出題準備保留", Raw(f"<p>{e(QUIZ_PENDING_NOTICE)}</p>")))
         if state == AttemptState.REVISING and is_owner:
             parts.append(views.panel("Part 2 提出（凍結）", views.freeze_p2_form(att, request_id, connected=services.spec.freeze_p2 is not None)))
 
@@ -775,7 +780,12 @@ def freeze_p2(req: Request) -> Response:
         if att.state != AttemptState.REVISING:
             raise StateConflict(f"Part 2 を凍結できるのは REVISING だけ（今は {att.state.value}）")
         do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze_p2, "Part 2 提出（L3 freeze_p2）")
-        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        # L3 は出題の準備が保留になると、P2 を凍結したまま REVISING の Attempt を返す
+        state_after = svc.get(after, "state")
+        if state_after is not None and AttemptState(state_after) == AttemptState.REVISING:
+            current = attempts.get_attempt(conn, att.attempt_id)
+            return _detail(req, conn, user, current, is_owner=True, is_prof=False, notice=QUIZ_PENDING_NOTICE)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
 
 

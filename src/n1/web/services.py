@@ -15,7 +15,7 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
 | spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
-| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | 提案（REVISING -> PREDICTING。L3 が実装中） |
+| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | L3（REVISING -> PREDICTING。出題の準備が保留なら REVISING のまま返す。HTTP 向けの service.freeze_p2 は使わない） |
 | change.release | release(conn, exam_version_id, actor, *, resolver=None, expected_release_count=None, idempotency=None) -> ChangeRelease | §7・§9.4 L4 |
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
 | change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
