@@ -44,7 +44,7 @@ from n1.core import canonical, db, evidence, manifest as manifest_mod
 from n1.core.db import new_id
 from n1.core.evidence import EvidenceError, EvidenceStore
 
-from . import supervisor
+from . import remote, supervisor
 from .compare import CaseVerdict
 from .suite import SuiteCase, score
 
@@ -70,7 +70,11 @@ class Runner(Protocol):
 
 
 class PodmanRunner:
-    """隔離 worker（podman）で動かす。イメージはマニフェストの image_digest（Image ID）で指す。"""
+    """隔離 worker（podman）で動かす。イメージはマニフェストの image_digest（Image ID）で指す。
+
+    環境変数 N1_RUNNER_SOCKET があれば、podman をこのプロセスでは呼ばず、そのソケットで待つ
+    別プロセスの実行器（n1.runner.remote）に Run を頼む。
+    """
 
     name = "podman"
 
@@ -78,8 +82,10 @@ class PodmanRunner:
         m = _HEX64.match(image_digest or "")
         if m is None:
             raise InvalidRequest("マニフェストの runner.image_digest が sha256 の Image ID ではない")
-        res = supervisor.run_cases(code_files=code_files, case_scripts=[c.script for c in cases],
-                                   limits_id=limits_id, run_meta=run_meta, contract=contract, image=m.group(2))
+        kwargs = dict(code_files=code_files, case_scripts=[c.script for c in cases], limits_id=limits_id,
+                      run_meta=run_meta, contract=contract, image=m.group(2))
+        sock = remote.socket_path()
+        res = remote.run_cases(sock, **kwargs) if sock else supervisor.run_cases(**kwargs)
         return res, score(res, cases)
 
 
