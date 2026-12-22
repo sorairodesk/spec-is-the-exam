@@ -1,0 +1,27 @@
+# ユーザー systemd の unit 雛形（thinkpad-server）。
+# 配置: ~/.config/systemd/user/n1-web.service
+# 有効化の手順は deploy/README.md。Day 1 は起動しなくてよい。
+[Unit]
+Description=The Spec Is the Exam (N1) web
+After=network.target
+
+[Service]
+Type=simple
+# リポジトリの checkout 先（main か integration を載せた場所）に合わせる
+WorkingDirectory=%h/work/spec-is-the-exam
+Environment=PYTHONPATH=%h/work/spec-is-the-exam/src
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/usr/bin/mkdir -p %h/n1-data
+ExecStart=/usr/bin/python3 -m n1.api.serve --data %h/n1-data --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=3
+
+# 最低限の防御（ユーザー unit で使える範囲）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/n1-data
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target
