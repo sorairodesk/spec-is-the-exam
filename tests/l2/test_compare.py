@@ -4,8 +4,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from n1.runner._types import CaseResult, CaseVerdict, StepObservation  # noqa: E402
-from n1.runner.compare import classify, compare  # noqa: E402
+from n1.contracts import CaseResult, StepObservation  # noqa: E402
+from n1.runner.compare import CaseVerdict, classify, compare  # noqa: E402
 
 
 def cr(outcome, steps=()):

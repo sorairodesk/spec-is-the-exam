@@ -1,7 +1,18 @@
 """期待値との照合と F2P/P2P の分類。監督側だけで行う（期待値は worker に渡さない）。"""
 from __future__ import annotations
 
-from ._types import CaseResult, CaseVerdict
+from dataclasses import dataclass, field
+from typing import Literal
+
+from n1.contracts import CaseResult
+
+
+@dataclass(frozen=True)
+class CaseVerdict:
+    """interfaces §4 の CaseVerdict（{"case_id", "verdict", "diff"}）。n1.contracts に無いのでここに置く。"""
+    case_id: str
+    verdict: Literal["pass", "fail", "invalid"]
+    diff: list = field(default_factory=list)
 
 
 class _Ctx:
