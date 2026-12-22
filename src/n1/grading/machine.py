@@ -25,7 +25,7 @@ import sqlite3
 from typing import Any, Mapping
 
 from n1.change.materials import Resolver, default_resolver, load_json
-from n1.contracts import StateConflict
+from n1.contracts import NotFound, StateConflict
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
 from n1.grading import evidence
@@ -148,7 +148,8 @@ def p1_trace_input(conn: sqlite3.Connection, attempt_id: str, p1_snapshot_id: st
         return None
     try:
         res = fn(conn, attempt_id)
-    except StateConflict as exc:
+    except (StateConflict, NotFound, RuntimeError) as exc:
+        # 凍結した版や証拠の Git を読めないときも、成績の計算全体は落とさず P1-TRACE だけ未判定にする
         return {"pending": f"P1 追跡を判定できない（{exc}）"}
     if not isinstance(res, Mapping):
         return {"pending": "P1 追跡の戻り値が不正"}

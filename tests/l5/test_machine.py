@@ -1,10 +1,11 @@
 """機械の枠を runs・run_cases から読む（interfaces §9.6、設計 §6）。"""
 
 import json
+import unittest
 from fractions import Fraction as F
 from unittest import mock
 
-from n1.contracts import StateConflict
+from n1.contracts import NotFound, StateConflict
 from n1.grading import grade, machine
 from n1.grading.score import Pending, grade_json
 
@@ -283,6 +284,21 @@ class P1TraceTest(MachineBase):
         self.use(raises=StateConflict("凍結前"))
         self.assertIn("凍結前", self.inputs()["p1_trace"]["pending"])
 
+    def test_store_errors_are_pending_not_crash(self):
+        # 証拠の Git が無い・凍結した版を読めないときも、成績の計算は落とさず P1-TRACE だけ未判定にする
+        for exc in (RuntimeError("証拠の Git が見つからない"), NotFound("版を読めない")):
+            with self.subTest(exc=type(exc).__name__):
+                self.use(raises=exc)
+                self.assertIn(str(exc), self.inputs()["p1_trace"]["pending"])
+                self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
+    def test_real_l3_without_evidence_git_is_pending(self):
+        # 本物の L3 の p1_trace でも、証拠の Git が無い fixture では未判定になり、成績の計算は落ちない
+        from n1.specgate import p1_trace
+        self.trace_fn = p1_trace
+        self.assertIn("pending", self.inputs()["p1_trace"])
+        self.assertIsInstance(machine_score(self, "p1_trace"), Pending)
+
     def test_missing_function_is_unconnected(self):
         self.trace_fn = None
         self.assertNotIn("p1_trace", self.inputs())
@@ -314,8 +330,8 @@ class P1TraceTest(MachineBase):
         self.assertEqual(resp["grade"], total)
 
 
-class ProviderTest(FlowBase):
-    """p1_trace_provider 自体（patch しない）。"""
+class ProviderTest(unittest.TestCase):
+    """p1_trace_provider 自体（patch しない。DB を使わないので TempDirTest を継がない）。"""
 
     def test_absent_module_attribute(self):
         import types
