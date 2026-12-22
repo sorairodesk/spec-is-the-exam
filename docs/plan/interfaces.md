@@ -311,3 +311,12 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - 型 `ChangeRelease`・`QuizPair`・`FallbackDecision` は当面 L4 が定義する。Day 3 に `n1.contracts` へ移す（L1）。
 - 束縛（カードと各 Attempt の P1）は専用の表を作らず、audit の `change.bind` に記録する。
 - 公開の If-Match は公開の件数（0 か 1）。HTTP は `POST|GET /exam_versions/{id}/change_release`、`GET /attempts/{id}/change`、`POST|GET /attempts/{id}/prediction`。
+
+### 9.5 L3（PR #7、head `d0e7cf9`）と L2 Day 2（PR #2、head `dd039f2`）。12/22 13:xx 追認
+- L3 `n1.specgate`：`parse`、`run_gate`（phase は大小文字を区別しない。ExamVersion と L0 資産の版が違えば 422）、`save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision)`（状態と revision を変えない）、`latest_spec(conn, attempt_id) -> dict | None`、`freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, ...) -> Attempt`（仕様・コード・テスト・証拠 Git は省略でき、省略時は保存済み仕様と再生した生成物から作る）。P1 snapshot の `git_ref` は実在する commit で、DB の確定後に `refs/attempts/<id>/P1` を張る。
+- L3 `n1.generation`：`default_provider()`、`GenerationArtifact.is_replay`。再生データの形は `n1.replay/v1`（仕様の SHA が一致する件を先に、なければ `default`）。`code_sha`・`student_test_sha` は Git の tree SHA。型 `SpecDoc`・`GenerationArtifact` は当面 L3 が定義する（Day 3 に `n1.contracts` へ）。
+- 生成・判断ログ・仕様の保存は、REVISING のとき §9.4 の `require_prediction_fixed` を通す。ゲートのプレビューは記録しない（`gate_runs` は凍結のときだけ）。
+- UI からの生成も、L3 の公開関数（追加を依頼中）を通して `generation_artifacts` に記録し、ガードを通す。provider を直接呼ばない。
+- 本番の再生データの置き場所は未決。案は `materials/generation/replay/`（L0）。無い間、生成と省略形の `freeze` は 503。
+- 仕様の一時保存は当面 audit の `spec.save` の payload に置く。表を足すかは Day 3 に L1 と決める。
+- L2：`CaseVerdict`・`RunMeta` は当面 `n1.runner` に置く。`run_cases` は提出物の `library_contract.py` を公式の `materials/public/library_contract.py` で必ず上書きし、その sha256 を監督記録に残す。台本の配列は学生コードへ tuple で渡す（`$raw` は list のまま）。norm は dict を `{"type":"dict","items":[[k,v],...]}`、set・frozenset を `{"type":"set"|"frozenset","items":[...]}`、契約外の dataclass を `OtherType:<名前>` にする。学生プロセスの規約違反と上限外の終了は completed のまま全手順を `OtherException:ProtocolViolation`／`OtherException:ProcessExit`（fail）にし、`malformed`・`missing` は構造化チャネルの破損と監督の異常に限る。worker イメージは `localhost/n1-worker:d2b`（digest `sha256:395c3d55…f4c5`）。
