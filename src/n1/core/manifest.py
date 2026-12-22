@@ -50,26 +50,28 @@ HASH_BASES = ("canonical_json", "file_bytes")
 _PATH_REF = re.compile(r"^path:(materials/[^\0]+)$")
 _GIT_REF = re.compile(r"^git:([0-9a-f]{40}):(materials/[^\0]+)$")
 
-# 承認に必須の資産（設計 §3.1 の凍結表）。item_id は L0 の MANIFEST-ASSETS.json（PR #4）に合わせる。
+# 承認に必須の資産（設計 §3.1 の凍結表）。item_id は materials/ からの相対パスで、
+# L0 の訂正版 MANIFEST-ASSETS.json（固定 commit 97bfbab）に合わせる（interfaces §9.1・§9.2）。
 REQUIRED_ITEMS = (
-    "library_contract.py",
+    "public/library_contract.py",
+    "public/rubric.json",
+    "staff/rubric-internal.json",
     "cards/C1.json",
     "cards/C2.json",
     "cards/C6.json",
     "rules/ruleset.json",
     "rules/ambiguity-dict.json",
     "rules/m8-rules.json",
-    "grading/rubric.json",
     "oral/oral-bank.json",
     "ledger/teacher-ledger.json",
 )
 # 少なくとも 1 件は要る資産の群（ケース台本、期待値、変異テンプレート、参照実装）。
 REQUIRED_PREFIXES = ("cases/", "expected/", "mutation/templates/", "reference/")
-# 学生に出さない資産の群。ここが public なら承認しない（設計 §3.1、interfaces §5）。
-STAFF_ONLY_PREFIXES = ("expected/", "cards/", "reference/", "mutation/", "ledger/", "oral/")
+# 学生に出さない資産の群。ここが public なら承認しない（設計 §3.1、interfaces §5・§9.2）。
+STAFF_ONLY_PREFIXES = ("expected/", "cards/", "reference/", "mutation/", "ledger/", "oral/", "staff/")
 
 
-def _ref_path(ref: Any) -> tuple[str | None, str] | None:
+def ref_path(ref: Any) -> tuple[str | None, str] | None:
     """immutable_ref を (commit か None, materials/... のパス) に分ける。形が違えば None。"""
     if not isinstance(ref, str):
         return None
@@ -85,6 +87,10 @@ def _ref_path(ref: Any) -> tuple[str | None, str] | None:
     if any(p in ("", ".", "..") for p in parts) or path.startswith("-"):
         return None
     return commit, path
+
+
+# 旧名。L4（PR #6）が使っているため残す。新しいコードは ref_path を使う。
+_ref_path = ref_path
 
 
 def asset_sha256(data: bytes, basis: str) -> str:
@@ -110,6 +116,7 @@ class GitResolver:
 
     `path:materials/X` はコンストラクタの commit で読み、`pin` で `git:<commit>:materials/X` に固定する。
     `git:<commit>:materials/X` はその commit で読む。作業ツリーは読まない。
+    commit の中身は変わらないので、読んだ結果（欠落も含む）をメモリに保持する。
     """
 
     def __init__(self, repo_dir: str | Path, commit: str):
@@ -119,23 +126,60 @@ class GitResolver:
         if self._git("cat-file", "-e", f"{commit}^{{commit}}") is None:
             raise ValueError(f"commit が見つからない: {commit}")
         self.commit = commit
+        self._cache: dict[tuple[str, str], bytes | None] = {}
 
-    def _git(self, *args: str) -> bytes | None:
+    def _git(self, *args: str, input: bytes | None = None) -> bytes | None:  # noqa: A002
         env = os.environ.copy()
         for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
             env.pop(key, None)
-        proc = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, env=env, check=False)
+        try:
+            proc = subprocess.run(["git", "-C", str(self.repo), *args], input=input, capture_output=True, env=env, check=False)
+        except OSError:
+            return None
         return proc.stdout if proc.returncode == 0 else None
 
+    def preload(self, prefix: str = "materials") -> int:
+        """commit の prefix 以下の blob を 2 回の git 呼び出しでまとめて読み、保持する。読んだ件数を返す。"""
+        listing = self._git("ls-tree", "-r", "-z", "--full-tree", self.commit, "--", prefix)
+        if listing is None:
+            raise ValueError(f"{self.commit}:{prefix} の一覧を読めない")
+        items: list[tuple[str, str]] = []
+        for record in listing.split(b"\0"):
+            if not record:
+                continue
+            meta, raw_path = record.split(b"\t", 1)
+            _mode, kind, oid = meta.split()
+            if kind == b"blob":
+                items.append((raw_path.decode("utf-8", "surrogateescape"), oid.decode("ascii")))
+        if not items:
+            return 0
+        out = self._git("cat-file", "--batch", input="".join(f"{oid}\n" for _, oid in items).encode("ascii"))
+        if out is None:
+            raise ValueError("git cat-file --batch に失敗")
+        pos = 0
+        for path, oid in items:
+            end = out.index(b"\n", pos)
+            header = out[pos:end].split()
+            if len(header) != 3 or header[0].decode("ascii") != oid or header[1] != b"blob":
+                raise ValueError(f"git cat-file --batch の出力が想定と違う: {path}")
+            size = int(header[2])
+            start = end + 1
+            self._cache[(self.commit, path)] = out[start:start + size]
+            pos = start + size + 1  # 内容の後の改行
+        return len(items)
+
     def __call__(self, ref: str) -> bytes | None:
-        parsed = _ref_path(ref)
+        parsed = ref_path(ref)
         if parsed is None:
             return None
         commit, path = parsed
-        return self._git("cat-file", "blob", f"{commit or self.commit}:{path}")
+        key = (commit or self.commit, path)
+        if key not in self._cache:
+            self._cache[key] = self._git("cat-file", "blob", f"{key[0]}:{path}")
+        return self._cache[key]
 
     def pin(self, ref: str) -> str:
-        parsed = _ref_path(ref)
+        parsed = ref_path(ref)
         if parsed is None:
             raise ValueError(f"immutable_ref の形が不正: {ref!r}")
         commit, path = parsed
@@ -163,6 +207,26 @@ def build(entries: list[Mapping], rules: Mapping, m9: Mapping, grading: Mapping,
     }
     canonical.dumps(body)  # float などの混入をここで検出（ValueError）
     return body
+
+
+# L0 の資産一覧（リポジトリ内の位置）。
+ASSET_LIST_REF = "path:materials/MANIFEST-ASSETS.json"
+
+
+def build_from_assets(assets: Mapping, *, m9: Mapping, runner: Mapping) -> dict:
+    """L0 の資産一覧（MANIFEST-ASSETS.json）から ExamVersion のマニフェスト本体を作る。
+
+    entries・rules・grading は資産一覧のものをそのまま使い、m9 と runner は呼び出し側が渡す。
+    資産一覧の外枠（manifest_version・answer_key_version・x_superseded など）は本体に入れない。
+    資産の実体の検証は approve（verify）が行う。
+    """
+    entries = assets.get("entries")
+    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
+        raise ValueError("資産一覧の entries がオブジェクトの配列ではない")
+    for key in ("rules", "grading"):
+        if not isinstance(assets.get(key), Mapping):
+            raise ValueError(f"資産一覧の {key} がオブジェクトではない")
+    return build(entries, assets["rules"], m9, assets["grading"], runner)
 
 
 def manifest_sha(manifest: Mapping) -> str:
@@ -241,7 +305,7 @@ def verify(
             add("bad_visibility", item_id, f"visibility が不正: {entry['visibility']!r}")
         elif entry["visibility"] == Visibility.PUBLIC.value and item_id.startswith(STAFF_ONLY_PREFIXES):
             add("visibility_leak", item_id, "教員専用の資産が public になっている")
-        if _ref_path(entry["immutable_ref"]) is None:
+        if ref_path(entry["immutable_ref"]) is None:
             add("bad_ref", item_id, f"immutable_ref の形が不正: {entry['immutable_ref']!r}")
             continue
         basis = entry.get("x_hash_basis")
@@ -282,13 +346,13 @@ def pin_refs(manifest: Mapping, resolver: Resolver) -> dict:
     out = json.loads(json.dumps(manifest))
     for entry in out.get("entries", []):
         ref = entry.get("immutable_ref")
-        parsed = _ref_path(ref)
+        parsed = ref_path(ref)
         if parsed is None or parsed[0] is not None:
             continue
         if pin is None:
             raise InvalidRequest(f"{entry.get('item_id')}: path: の参照を commit に固定できる resolver が要る")
         pinned = pin(ref)
-        pinned_parsed = _ref_path(pinned)
+        pinned_parsed = ref_path(pinned)
         if pinned_parsed is None or pinned_parsed[0] is None or pinned_parsed[1] != parsed[1]:
             raise InvalidRequest(f"{entry.get('item_id')}: 固定後の参照が不正: {pinned!r}")
         entry["immutable_ref"] = pinned

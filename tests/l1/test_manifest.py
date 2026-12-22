@@ -169,12 +169,20 @@ class ManifestTest(TempDirTest):
         default = [p.item_id for p in manifest.verify(self.build(), RESOLVER_DATA.get) if p.code == "missing_required"]
         self.assertIn("cards/C2.json", default)
         self.assertIn("reference/", default)
+        # item_id は materials/ からの相対パス（interfaces §9.1）。契約は public/ の版を要る
+        self.assertIn("public/library_contract.py", default)
+        self.assertIn("staff/rubric-internal.json", default)
         self.assertNotIn("library_contract.py", default)
 
     def test_verify_rejects_public_staff_asset(self):
         entries = make_entries()
         entries[2]["visibility"] = "public"  # expected/ を public に
         self.assertIn("visibility_leak", codes(manifest.verify(self.build(entries), RESOLVER_DATA.get, **REQ)))
+        staff_public = make_entries() + [{"item_id": "staff/rubric-internal.json", "version": "1", "visibility": "public",
+                                          "immutable_ref": "path:materials/staff/rubric-internal.json", "sha256": "0" * 64,
+                                          "x_hash_basis": "canonical_json"}]
+        problems = manifest.verify(self.build(staff_public), RESOLVER_DATA.get, **REQ)
+        self.assertIn(("visibility_leak", "staff/rubric-internal.json"), [(p.code, p.item_id) for p in problems])
 
     def test_public_view_hides_staff(self):
         view = manifest.public_view(self.build())
@@ -195,6 +203,39 @@ class ManifestTest(TempDirTest):
             manifest.GitResolver(repo, "0" * 40)
         with self.assertRaises(ValueError):
             manifest.GitResolver(repo, "HEAD")
+
+    def test_git_resolver_preload_matches_single_reads(self):
+        files = dict(FILES, **{"sub/空白 名.txt": b"a\nb\n", "empty.bin": b"", "nl.bin": b"\n\n"})
+        repo, commit = self.make_repo(files)
+        loaded = manifest.GitResolver(repo, commit)
+        self.assertEqual(loaded.preload(), len(files))
+        single = manifest.GitResolver(repo, commit)
+        for path, data in files.items():
+            ref = f"path:materials/{path}"
+            self.assertEqual(loaded(ref), data, path)
+            self.assertEqual(single(ref), data, path)
+        # 読み込み後に作業ツリーやブランチが変わっても、固定 commit の内容を返す
+        (repo / "materials" / "library_contract.py").write_bytes(b"changed")
+        git(repo, "commit", "-q", "-am", "change")
+        self.assertEqual(manifest.GitResolver(repo, commit)("path:materials/library_contract.py"), CONTRACT)
+
+    def test_ref_path_is_public_and_old_name_remains(self):
+        commit = "a" * 40
+        self.assertEqual(manifest.ref_path(f"git:{commit}:materials/x.json"), (commit, "materials/x.json"))
+        self.assertEqual(manifest.ref_path("path:materials/x.json"), (None, "materials/x.json"))
+        for bad in ("path:other/x", "path:materials/../x", "git:HEAD:materials/x", 3, None):
+            self.assertIsNone(manifest.ref_path(bad), bad)
+        self.assertIs(manifest._ref_path, manifest.ref_path)  # L4 の互換のため
+
+    def test_build_from_assets_takes_entries_rules_grading(self):
+        assets = {"manifest_schema": "n1.manifest/v2", "answer_key_version": "K", "x_note": "外枠",
+                  "entries": make_entries(), "rules": parts()["rules"], "grading": parts()["grading"]}
+        body = manifest.build_from_assets(assets, m9=parts()["m9"], runner=parts()["runner"])
+        self.assertEqual(body, self.build())
+        self.assertNotIn("x_note", body)
+        for broken in ({}, dict(assets, entries={}), dict(assets, rules=None), dict(assets, grading=[])):
+            with self.assertRaises(ValueError):
+                manifest.build_from_assets(broken, m9=parts()["m9"], runner=parts()["runner"])
 
     # ------------------------------------------------------------ approve
     def test_approve_requires_resolver_and_professor(self):
