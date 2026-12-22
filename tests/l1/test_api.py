@@ -504,6 +504,28 @@ class RunnerModeTest(TempDirTest):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             serve.parse_args(["--data", str(self.tmp), "--runner", "docker"])
 
+    def test_app_start_configures_contract_run_runner(self):
+        """make_app が Config.runner_mode を L2 の configure に渡す。渡さないと本番でも fake で動く。"""
+        from n1.runner import service as runner_service
+
+        before = runner_service.current_mode()
+        try:
+            make_app(Config(data_dir=self.tmp / "p", secret=b"k" * 32, demo_enabled=False, runner_mode="podman"))
+            self.assertEqual(runner_service.current_mode(), "podman")
+            make_app(Config(data_dir=self.tmp / "f", secret=b"k" * 32, demo_enabled=False))
+            self.assertEqual(runner_service.current_mode(), "fake")
+        finally:
+            runner_service.configure(before)
+
+    def test_demo_manifest_image_is_d2b_podman_image_id(self):
+        """デモの image_digest は d2b の podman Image ID（manifest digest ではない。interfaces §9.6）。"""
+        from n1.api.demo import DEMO_RUNNER
+
+        self.assertEqual(
+            DEMO_RUNNER["image_digest"],
+            "sha256:349e1fddc8a2eedac2b00922c8a13aaa1a21ce8829f59f03fcb39c904de1631e",
+        )
+
 
 class SecretKeyTest(TempDirTest):
     """署名鍵は 32 バイト以上・権限 0600・本人所有の通常ファイルでなければ起動しない（P1-9）。"""
