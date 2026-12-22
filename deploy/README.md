@@ -44,3 +44,11 @@
 
 - 学生コードの隔離実行（L2）はこの unit の外で、別の worker が行う。この unit は学生コードを import も exec もしない。
 - 公開デモは合成データだけを使い、訪問者ごとに別のコースを作る。ロールの切り替え（`/demo/switch`）は、ログイン中の利用者の合成コースの中だけでできる。
+
+## デモの教材
+
+合成コースの ExamVersion は、L0 の資産（`materials/MANIFEST-ASSETS.json`）を固定 commit `97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788` から git で読み、そのコースのデモ教授が通常の承認（資産の実体とハッシュの検証）で承認したものを使う。
+
+- 教材は作業ディレクトリ（unit の `WorkingDirectory`）の git から読む。別の場所なら `--materials-repo <path>`、別の commit なら `--materials-commit <sha>` を付ける。作業ツリーの変更は読まない。
+- 固定 commit を読めない、または資産一覧を検証できないときは、`DemoMaterialsError` で起動を止める。checkout 先に固定 commit がなければ `git fetch` してから起動し直す。
+- デモを使わない配備では `--no-demo` を付ける。このとき `/demo/login` と `/demo/switch` は 404 を返す。

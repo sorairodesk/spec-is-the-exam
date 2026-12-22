@@ -10,6 +10,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from n1.api.app import Config, make_app
+from n1.api.demo import DEFAULT_MATERIALS_COMMIT
 
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
@@ -29,8 +30,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--secure-cookies", action="store_true")
+    parser.add_argument("--materials-repo", default=".", help="デモの教材を読む git リポジトリ（既定: 作業ディレクトリ）")
+    parser.add_argument("--materials-commit", default=DEFAULT_MATERIALS_COMMIT, help="教材の固定 commit")
+    parser.add_argument("--no-demo", action="store_true", help="合成デモ（/demo/login・/demo/switch）を無効にする")
     args = parser.parse_args(argv)
-    app = make_app(Config(data_dir=args.data, secure_cookies=args.secure_cookies))
+    config = Config(
+        data_dir=args.data,
+        secure_cookies=args.secure_cookies,
+        demo_materials_repo=None if args.no_demo else args.materials_repo,
+        demo_materials_commit=args.materials_commit,
+    )
+    app = make_app(config)  # 教材を読めなければ DemoMaterialsError で止まる
     with make_server(args.host, args.port, app, server_class=ThreadingWSGIServer, handler_class=QuietHandler) as server:
         print(f"listening on http://{args.host}:{args.port}")
         server.serve_forever()
