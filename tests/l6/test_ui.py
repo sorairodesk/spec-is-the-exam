@@ -36,15 +36,15 @@ class LoginAndListTest(UiTest):
         page = Client(self.app).get("/ui/")
         self.assertEqual(page.status, 200)
         self.assertTrue(is_html(page))
-        self.assertIn("学生としてログイン", page.text)
-        self.assertIn("教授としてログイン", page.text)
+        self.assertIn("Log in as a student", page.text)
+        self.assertIn("Log in as a professor", page.text)
 
     def test_student_login_and_attempt_list(self):
         student = self.login("student")
         self.assertIn(deps.COOKIE_NAME, student.cookies)
         page = student.get("/ui/")
         self.assertEqual(page.status, 200)
-        self.assertIn("学生の画面", page.text)
+        self.assertIn("<h1>Student</h1>", page.text)
         aid = self.student_attempt(student)
         self.assertIn(f'href="/ui/attempts/{aid}"', page.text)
         self.assertIn("DRAFT", page.text)
@@ -52,9 +52,9 @@ class LoginAndListTest(UiTest):
     def test_professor_login_lists_course_attempts_and_release_slot(self):
         prof = self.login("professor")
         page = prof.get("/ui/").text
-        self.assertIn("教授の画面", page)
+        self.assertIn("<h1>Professor</h1>", page)
         self.assertIn("デモ学生", page)
-        self.assertIn("変更カードの公開（L4）：未接続", page)
+        self.assertIn("Releasing the change card (L4): Not connected", page)
 
     def test_switch_roles_inside_own_course(self):
         client = self.login("student")
@@ -62,10 +62,10 @@ class LoginAndListTest(UiTest):
         r = form_post(client, "/ui/switch", {"role": "professor"})
         self.assertEqual(r.status, 303)
         page = client.get("/ui/").text
-        self.assertIn("教授の画面", page)
+        self.assertIn("<h1>Professor</h1>", page)
         self.assertIn(aid, page)
         form_post(client, "/ui/switch", {"role": "student"})
-        self.assertIn("学生の画面", client.get("/ui/").text)
+        self.assertIn("<h1>Student</h1>", client.get("/ui/").text)
 
     def test_switch_without_login_is_401_page(self):
         r = form_post(Client(self.app), "/ui/switch", {"role": "professor"})
@@ -83,7 +83,7 @@ class LoginAndListTest(UiTest):
         r = form_post(client, "/ui/logout", {})
         self.assertEqual(r.status, 303)
         self.assertIn("Max-Age=0", r.header("Set-Cookie"))
-        self.assertIn("学生としてログイン", client.get("/ui/").text)
+        self.assertIn("Log in as a student", client.get("/ui/").text)
 
     def test_static_css_and_no_external_resources(self):
         css = Client(self.app).get("/ui/static/app.css")
@@ -106,11 +106,11 @@ class DraftTest(UiTest):
 
     def test_draft_page_has_form_with_revision_and_request_id(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("初稿（DRAFT0）を書く", page)
+        self.assertIn("Write the first draft (DRAFT0)", page)
         self.assertEqual(hidden_value(page, "revision"), "0")
         self.assertTrue(hidden_value(page, "request_id").startswith("ui-"))
         self.assertIn('aria-current="step"', page)
-        self.assertIn("DRAFT（現在）", page)
+        self.assertIn("DRAFT (current)", page)
 
     def test_save_draft_moves_to_authoring_and_shows_snapshot(self):
         r = self.save_draft(self.student, self.aid)
@@ -121,7 +121,7 @@ class DraftTest(UiTest):
         expected_doc = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理する", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}}
         self.assertEqual(api["snapshots"][0]["spec_sha"], canonical.sha256(expected_doc))
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("AUTHORING（現在）", page)
+        self.assertIn("AUTHORING (current)", page)
         self.assertIn("DRAFT0", page)
         self.assertIn(api["snapshots"][0]["spec_sha"][:12], page)
         self.assertIn("貸出期間を管理する", page)  # 初稿の本文が編集欄・並列表示に出る
@@ -134,7 +134,7 @@ class DraftTest(UiTest):
         again = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {**fields, "request_id": "ui-other"})
         self.assertEqual(again.status, 409)
         self.assertTrue(is_html(again))
-        self.assertIn("今の状態ではこの操作はできません", again.text)
+        self.assertIn("This action is not possible in the current state", again.text)
         stale = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {**fields, "request_id": "ui-third", "revision": "1"})
         self.assertEqual(stale.status, 409)
 
@@ -142,7 +142,7 @@ class DraftTest(UiTest):
         r = self.save_draft(self.student, self.aid, purpose="   ")
         self.assertEqual(r.status, 422)
         self.assertTrue(is_html(r))
-        self.assertIn("入力を受け付けられません", r.text)
+        self.assertIn("The input was not accepted", r.text)
 
     def test_missing_request_id_is_422(self):
         r = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {"revision": "0", "purpose": "x"})
@@ -158,12 +158,12 @@ class DraftTest(UiTest):
         anon = Client(self.app).get(f"/ui/attempts/{self.aid}")
         self.assertEqual(anon.status, 401)
         self.assertTrue(is_html(anon))
-        self.assertIn("ログインが必要です", anon.text)
+        self.assertIn("Login required", anon.text)
         other = self.login("student")
         denied = other.get(f"/ui/attempts/{self.aid}")
         self.assertEqual(denied.status, 403)
         self.assertTrue(is_html(denied))
-        self.assertIn("この操作の権限がありません", denied.text)
+        self.assertIn("You do not have permission for this action", denied.text)
         other_draft = self.save_draft(self.student, self.aid)  # 本人は保存できる
         self.assertEqual(other_draft.status, 303)
         post_denied = form_post(other, f"/ui/attempts/{self.aid}/draft", {"request_id": "ui-x", "revision": "1", "purpose": "乗っ取り"})
@@ -177,8 +177,8 @@ class DraftTest(UiTest):
     def test_professor_sees_draft_but_cannot_save_it(self):
         form_post(self.student, "/ui/switch", {"role": "professor"})
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("学生がまだ初稿を保存していません", page)
-        self.assertNotIn("初稿を保存する", page)
+        self.assertIn("The student has not saved a first draft yet", page)
+        self.assertNotIn("Save first draft", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {"request_id": "ui-p", "revision": "0", "purpose": "教授が書く"})
         self.assertEqual(r.status, 403)
 
@@ -192,9 +192,9 @@ class NotConnectedTest(UiTest):
 
     def test_authoring_page_shows_not_connected_slots(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        for label in ("形式ゲート（L3）：未接続", "仕様の保存（L3）：未接続", "コード生成（L3）：未接続", "Part 1 提出（凍結、L3）：未接続"):
+        for label in ("Format gate (L3): Not connected", "Saving the spec (L3): Not connected", "Code generation (L3): Not connected", "Part 1 submission (freeze, L3): Not connected"):
             self.assertIn(label, page)
-        self.assertIn("保存済み生成物の再生", page)  # 生成方式の表示欄は未接続でも出す
+        self.assertIn("replay of a stored artifact", page)  # 生成方式の表示欄は未接続でも出す
 
     def test_posting_to_unconnected_service_is_503_page(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
@@ -203,7 +203,7 @@ class NotConnectedTest(UiTest):
             r = form_post(self.student, f"/ui/attempts/{self.aid}/{action}", fields)
             self.assertEqual(r.status, 503, action)
             self.assertTrue(is_html(r))
-            self.assertIn("未接続", r.text)
+            self.assertIn("Not connected", r.text)
 
     def test_auto_detect_without_modules_is_not_connected(self):
         # L3・L4・L5 の有無に依らず「モジュールがないとき」を作る（None を置くと import が ModuleNotFoundError になる）
@@ -293,7 +293,7 @@ class FlowWithStubsTest(UiTest):
         for text in ("F01", "F06", "△ flag", "－ N/A", "fields.purpose", "曖昧語「適切」", "観測できる値にする"):
             self.assertIn(text, r.text)
         self.assertNotIn(SECRET_MARKER, r.text)
-        self.assertNotIn("形式充足率", r.text)  # 学生には率を出さない（総合評点に見えるため）
+        self.assertNotIn("Format completeness", r.text)  # 学生には率を出さない（総合評点に見えるため）
         self.assertIn("R3 の期限を管理する", r.text)  # 送った内容が編集欄に残る
         api = self.student.get(f"/attempts/{self.aid}").json()
         self.assertEqual(api["attempt"]["revision"], 1)  # 照会では状態を変えない
@@ -327,11 +327,11 @@ class FlowWithStubsTest(UiTest):
         self.assertIs(call["provider"], self.provider)
         self.assertEqual(call["spec_json"]["fields"]["purpose"], "R3 の期限を管理する")
         self.assertEqual(self.provider.calls[0]["phase"], "P1")
-        self.assertIn("⟲ 保存済み生成物の再生", r.text)
+        self.assertIn("⟲ Replay of a stored artifact", r.text)
         self.assertIn("a" * 64, r.text)
         self.assertIn("library_submission.py", r.text)
         self.assertIn("5" * 64, r.text)  # meta の spec_sha
-        self.assertIn("記録済みの生成物", r.text)
+        self.assertIn("Recorded artifacts", r.text)
 
     def test_generation_guard_state_and_owner(self):
         other = self.login("student")
@@ -352,8 +352,8 @@ class FlowWithStubsTest(UiTest):
                       {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
         self.assertEqual(r.status, 303, r.text)
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("FROZEN（現在）", page)
-        self.assertIn("教授が変更カードを公開するまで待ってください", page)
+        self.assertIn("FROZEN (current)", page)
+        self.assertIn("Wait until the professor releases the change card", page)
         self.assertNotIn("C2", page)  # 公開前に選定カードを学生に出さない
         self.assertEqual(self.student.get(f"/ui/attempts/{self.aid}/change").status, 409)
 
@@ -364,14 +364,14 @@ class FlowWithStubsTest(UiTest):
         # 教授が公開（L4 スタブ）
         form_post(self.student, "/ui/switch", {"role": "professor"})
         prof_home = self.student.get("/ui/").text
-        self.assertIn("変更カード C2 をクラスに公開する", prof_home)
+        self.assertIn("Release change card C2 to the class", prof_home)
         release_fields = {"request_id": hidden_value(prof_home, "request_id"), "revision": hidden_value(prof_home, "revision")}
-        self.assertEqual(release_fields["revision"], "0")  # If-Match は公開済みの件数（未公開なので 0）
+        self.assertEqual(release_fields["revision"], "0")  # If-Match はReleasedの件数（未公開なので 0）
         self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", release_fields).status, 303)
         call = self.change.releases[0]
         self.assertEqual(call["expected_release_count"], 0)
         self.assertEqual(call["idempotency"], (f"change_release:{ev}", release_fields["request_id"], call["idempotency"][2]))
-        self.assertIn("公開済み", self.student.get("/ui/").text)
+        self.assertIn("Released", self.student.get("/ui/").text)
         prof_change = self.student.get(f"/ui/attempts/{self.aid}/change")
         self.assertEqual(prof_change.status, 200)
         self.assertEqual(self.change.views, [])  # 教授の閲覧は学生の初回閲覧に数えない
@@ -384,10 +384,10 @@ class FlowWithStubsTest(UiTest):
         for text in ("標準貸出期間の変更", "14日から21日", "2026-12-22", "A2", "A8", "A9"):
             self.assertIn(text, card.text)
         self.assertIn("C2", card.text)  # 公開後はカード ID を見せる（L4 の学生向け項目）
-        self.assertIn("理由は1つ以上必須です", card.text)
+        self.assertIn("At least one reason is required", card.text)
         # 予測の確定前は変更票の案・推奨の印を出さない
         for hidden in (SECRET_MARKER, "affected_acs", "keep_acs", "recommended", "eligibility", "定数を1か所で変える",
-                       "★ 推奨", "staff_until_release"):
+                       "Recommended", "staff_until_release"):
             self.assertNotIn(hidden, card.text)
 
         rid = hidden_value(card.text, "request_id")
@@ -405,7 +405,7 @@ class FlowWithStubsTest(UiTest):
             "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "reason_A2": "   ",
         })
         self.assertEqual(no_reason.status, 422)  # 理由が空白だけ
-        self.assertIn("理由を1つ以上書く", no_reason.text)
+        self.assertIn("Write at least one reason", no_reason.text)
         self.assertEqual(self.change.predictions, [])
 
         ok = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
@@ -419,16 +419,16 @@ class FlowWithStubsTest(UiTest):
         # 予測の確定後は変更票の案と推奨を見せる（L4 は確定後だけ options を返す）
         card = self.student.get(f"/ui/attempts/{self.aid}/change")
         self.assertEqual(card.status, 200)
-        for text in ("O1", "定数を1か所で変える", "★ 推奨", "既存の期限の保存に頼る"):
+        for text in ("O1", "定数を1か所で変える", "Recommended", "既存の期限の保存に頼る"):
             self.assertIn(text, card.text)
         self.assertNotIn(SECRET_MARKER, card.text)
-        self.assertNotIn("影響予測を提出する", card.text)
+        self.assertNotIn("Submit the impact prediction", card.text)
 
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("REVISING（現在）", page)
-        self.assertIn("提出した影響予測", page)
-        self.assertIn("仕様の改訂（Part 2）", page)
-        self.assertIn("Part 2 提出（凍結、L3）：未接続", page)
+        self.assertIn("REVISING (current)", page)
+        self.assertIn("Submitted impact prediction", page)
+        self.assertIn("Revise the spec (Part 2)", page)
+        self.assertIn("Part 2 submission (freeze, L3): Not connected", page)
         self.assertIn("F13", page)  # 記録済みのゲート結果（P1）
         self.assertNotIn(SECRET_MARKER, page)
 
@@ -508,15 +508,15 @@ class RealL3GenerateTest(UiTest):
         fields = self.editor_fields()
         r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
         self.assertEqual(r.status, 200, r.text)
-        self.assertIn("⟲ 保存済み生成物の再生", r.text)
+        self.assertIn("⟲ Replay of a stored artifact", r.text)
         self.assertIn("a" * 64, r.text)
-        self.assertIn("記録済みの生成物", r.text)
+        self.assertIn("Recorded artifacts", r.text)
         self.assertEqual(self.provider.calls[0]["phase"], "P1")
         self.assertEqual(self._artifact_rows(), 1)
-        self.assertNotIn("同じ要求の再送", r.text)
+        self.assertNotIn("This is a resend of the same request", r.text)
         again = form_post(self.student, f"/ui/attempts/{self.aid}/generate", fields)
         self.assertEqual(again.status, 200, again.text)
-        self.assertIn("同じ要求の再送", again.text)
+        self.assertIn("This is a resend of the same request", again.text)
         self.assertEqual(self._artifact_rows(), 1)
         self.assertEqual(len(self.provider.calls), 1)
 
