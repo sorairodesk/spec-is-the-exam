@@ -1,16 +1,20 @@
 # ユーザー systemd の unit 雛形（thinkpad-server）。
 # 配置: ~/.config/systemd/user/n1-web.service
-# 有効化の手順は deploy/README.md。Day 1 は起動しなくてよい。
+# 有効化の手順は deploy/README.md。契約 Run は別の unit（n1-runner.service）が動かす。
 [Unit]
 Description=The Spec Is the Exam (N1) web
-After=network.target
+After=network.target n1-runner.service
+Wants=n1-runner.service
 
 [Service]
 Type=simple
-# リポジトリの checkout 先（main か integration を載せた場所）に合わせる
+# リポジトリの checkout 先（main か integration を載せた場所）に合わせる。n1-runner.service と同じにする
 WorkingDirectory=%h/work/spec-is-the-exam
 Environment=PYTHONPATH=%h/work/spec-is-the-exam/src
 Environment=PYTHONUNBUFFERED=1
+# 契約 Run は podman をこのプロセスで呼ばず、実行器のソケットに頼む
+Environment=N1_RUNNER_SOCKET=%S/n1/runner.sock
+Environment=N1_DATA_DIR=%S/n1/runner
 # データディレクトリは systemd が起動前に 0700 で作る（ユーザー unit では ~/.local/state/n1）。
 # ReadWritePaths に存在しないディレクトリを書くと、初回起動で名前空間の準備に失敗するため使わない。
 StateDirectory=n1
@@ -19,11 +23,15 @@ ExecStart=/usr/bin/python3 -m n1.api.serve --data %S/n1 --host 127.0.0.1 --port 
 Restart=on-failure
 RestartSec=3
 
-# 最低限の防御（ユーザー unit で使える範囲）。StateDirectory は自動で書き込み可になる。
+# web は HTTP を受けるので、読める範囲を checkout とデータディレクトリに絞る。
+# ホームは空の tmpfs にし、checkout だけを読み取り専用で見せる。StateDirectory は自動で書き込み可になる。
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=read-only
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/work/spec-is-the-exam
+# ユーザーの実行時ディレクトリ（ユーザーのサービス管理へのソケットなど）は使わない
+InaccessiblePaths=-%t
 
 [Install]
 WantedBy=default.target

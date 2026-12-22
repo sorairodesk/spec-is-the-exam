@@ -1,0 +1,27 @@
+# ユーザー systemd の unit 雛形（thinkpad-server）。契約 Run の実行器。
+# 配置: ~/.config/systemd/user/n1-runner.service
+# web（n1-web）からデータディレクトリの Unix ソケットで Run を受け、rootless podman で動かす。
+# rootless podman は newuidmap（setuid）とホストのユーザー名前空間を使うため、この unit には
+# ファイルの隔離（PrivateTmp・ProtectSystem・ProtectHome・NoNewPrivileges）を付けない。
+# 外からの入力は web が検査したうえでソケットに渡す。podman の引数とマウントは実行器が固定する。
+[Unit]
+Description=The Spec Is the Exam (N1) contract runner
+After=default.target
+
+[Service]
+Type=simple
+# n1-web.service と同じ checkout にする
+WorkingDirectory=%h/work/spec-is-the-exam
+Environment=PYTHONPATH=%h/work/spec-is-the-exam/src
+Environment=PYTHONUNBUFFERED=1
+# Run の生の記録（監督記録・各ケースの出力）は web と同じデータディレクトリの下に置く
+Environment=N1_DATA_DIR=%S/n1/runner
+UnsetEnvironment=SSH_AUTH_SOCK
+StateDirectory=n1
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -m n1.runner.remote --socket %S/n1/runner.sock
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
