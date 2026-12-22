@@ -15,12 +15,26 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
 | spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
-| change.release | release(conn, exam_version_id, actor) -> ChangeRelease | §7 L4 |
+| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | 提案（REVISING -> PREDICTING。L3 が実装中） |
+| change.release | release(conn, exam_version_id, actor, *, resolver=None, expected_release_count=None, idempotency=None) -> ChangeRelease | §7・§9.4 L4 |
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
 | change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
 | change.submit_prediction | submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt | L4（PR #6）。interfaces 未記載（CHANGE_OPEN -> REVISING） |
+| quiz.student_quiz | student_quiz(conn, attempt_id) -> list[dict]（slot ごとに prepare.student_view の形＋quiz_id） | 提案（L4。DB から学生向けの 2 問を読む口がまだない） |
+| quiz.submit_answers | submit_answers(conn, attempt_id, answers, *, actor_id, request_id, expected_revision) -> Attempt（answers は {quiz_id: {q1, q2, q3, q4}}） | 提案（L4。PREDICTING -> ORAL_PENDING） |
+| grading.oral_card_view | oral_card_view(conn, attempt_id, resolver) -> dict | L5 n1.grading.oral |
+| grading.record_oral | record_oral(conn, attempt_id, body, *, examiner_id, request_id, expected_revision, resolver) -> (dict, replayed) | L5 n1.grading.oral |
+| grading.record_q4 | record_q4(conn, quiz_id, body, *, scored_by, request_id, expected_revision, machine_scorer) -> (dict, replayed) | L5 n1.grading.quiz |
+| grading.default_machine_scorer | default_machine_scorer() -> MachineScorer or None | L5 n1.grading.quiz |
+| grading.record_professor_inputs | record_professor_inputs(conn, attempt_id, body, *, actor_id, request_id, expected_revision) -> (dict, replayed) | L5 n1.grading.grade |
+| grading.current_grade | current_grade(conn, attempt_id, *, resolver, machine_inputs) -> state | L5 n1.grading.grade |
+| grading.grade_view | grade_view(state) -> dict（slots・p1・p2・total・quiz・oral・pending・answer_key_version） | L5 n1.grading.grade |
+| grading.final_grade | final_grade(conn, attempt_id) -> dict or None | L5 n1.grading.grade |
+| grading.mark_ready | mark_ready(conn, attempt_id, *, actor_id, request_id, expected_revision, resolver, machine_inputs) -> (dict, replayed) | L5 n1.grading.grade |
+| grading.finalize | finalize(conn, attempt_id, *, actor_id, request_id, expected_revision, resolver, machine_inputs) -> (dict, replayed) | L5 n1.grading.grade |
 
-自動検出：`n1.specgate`・`n1.generation`・`n1.change` のモジュールがあれば、上の名前の属性を拾う。
+自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade}` の
+モジュールがあれば、上の名前の属性を拾う。
 生成は `n1.specgate.generate` が接続の条件で、provider には `n1.generation.default_provider()` が返すものを
 渡す（None なら L3 が既定の provider を使う）。モジュールがなければ未接続。
 モジュールの中の import 失敗は隠さない（L1 の load_routers と同じ扱い）。
@@ -54,6 +68,7 @@ class SpecGateSlot:
     freeze: Callable[..., Any] | None = None
     latest_spec: Callable[..., Any] | None = None
     generate: Callable[..., Any] | None = None
+    freeze_p2: Callable[..., Any] | None = None
 
     @property
     def gate_connected(self) -> bool:
@@ -76,32 +91,80 @@ class ChangeSlot:
 
 
 @dataclass
+class QuizSlot:
+    """学生が変異の 2 問を読み、答える口（L4）。"""
+
+    student_quiz: Callable[..., Any] | None = None
+    submit_answers: Callable[..., Any] | None = None
+
+
+@dataclass
+class GradingSlot:
+    """口頭・Q4・教授の枠・成績・READY・FINAL（L5）。UI は判定せず、ここに渡すだけ。"""
+
+    oral_card_view: Callable[..., Any] | None = None
+    record_oral: Callable[..., Any] | None = None
+    record_q4: Callable[..., Any] | None = None
+    default_machine_scorer: Callable[..., Any] | None = None
+    record_professor_inputs: Callable[..., Any] | None = None
+    current_grade: Callable[..., Any] | None = None
+    grade_view: Callable[..., Any] | None = None
+    final_grade: Callable[..., Any] | None = None
+    mark_ready: Callable[..., Any] | None = None
+    finalize: Callable[..., Any] | None = None
+
+    @property
+    def view_connected(self) -> bool:
+        return self.current_grade is not None and self.grade_view is not None
+
+
+SPEC_NAMES = ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate", "freeze_p2")
+CHANGE_NAMES = ("release", "record_view", "card_for_attempt", "submit_prediction")
+QUIZ_NAMES = ("student_quiz", "submit_answers")
+GRADING_SOURCES = {
+    "n1.grading.oral": ("oral_card_view", "record_oral"),
+    "n1.grading.quiz": ("record_q4", "default_machine_scorer"),
+    "n1.grading.grade": ("record_professor_inputs", "current_grade", "grade_view", "final_grade", "mark_ready", "finalize"),
+}
+
+
+@dataclass
 class Services:
     spec: SpecGateSlot = field(default_factory=SpecGateSlot)
     generation: GenerationSlot = field(default_factory=GenerationSlot)
     change: ChangeSlot = field(default_factory=ChangeSlot)
+    quiz: QuizSlot = field(default_factory=QuizSlot)
+    grading: GradingSlot = field(default_factory=GradingSlot)
 
     @classmethod
     def detect(cls) -> "Services":
         spec_mod = _optional_module("n1.specgate")
         gen_mod = _optional_module("n1.generation")
         change_mod = _optional_module("n1.change")
+        mutation_mod = _optional_module("n1.mutation")
         provider = None
         factory = getattr(gen_mod, "default_provider", None) if gen_mod else None
         if callable(factory):
             provider = factory()
+        grading: dict[str, Any] = {}
+        for module_name, names in GRADING_SOURCES.items():
+            module = _optional_module(module_name)
+            grading.update({name: _callable(module, name) for name in names})
         return cls(
-            spec=SpecGateSlot(**{name: _callable(spec_mod, name) for name in ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate")}),
+            spec=SpecGateSlot(**{name: _callable(spec_mod, name) for name in SPEC_NAMES}),
             generation=GenerationSlot(provider=provider),
-            change=ChangeSlot(**{name: _callable(change_mod, name) for name in ("release", "record_view", "card_for_attempt", "submit_prediction")}),
+            change=ChangeSlot(**{name: _callable(change_mod, name) for name in CHANGE_NAMES}),
+            quiz=QuizSlot(**{name: _callable(mutation_mod, name) for name in QUIZ_NAMES}),
+            grading=GradingSlot(**grading),
         )
 
 
 def _optional_module(name: str):
+    """モジュールがなければ None。親パッケージ（n1.grading など）がないときも None。"""
     try:
         return importlib.import_module(name)
     except ModuleNotFoundError as exc:
-        if exc.name == name:
+        if exc.name is not None and (name == exc.name or name.startswith(exc.name + ".")):
             return None
         raise
 

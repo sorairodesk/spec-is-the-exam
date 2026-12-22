@@ -154,10 +154,13 @@ class StubChange:
     def __init__(self):
         self.views = []
         self.predictions = []
+        self.releases = []
 
-    def release(self, conn, exam_version_id, actor):
+    def release(self, conn, exam_version_id, actor, *, resolver=None, expected_release_count=None, idempotency=None):
         if conn.in_transaction:
             raise RuntimeError("release は取引の外から呼ぶ")
+        self.releases.append({"exam_version_id": exam_version_id, "expected_release_count": expected_release_count,
+                              "idempotency": idempotency})
         card = conn.execute("SELECT selected_card FROM exam_versions WHERE exam_version_id=?", (exam_version_id,)).fetchone()[0]
         conn.execute(
             "INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by, released_at_utc) VALUES (?,?,?,?,?)",

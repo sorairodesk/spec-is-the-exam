@@ -1,7 +1,9 @@
 """L6 最小 UI のルーター（設計 §3.2 の画面と状態表、§4 M7 の表示。interfaces §8・§9.1）。
 
 サーバー側で HTML とフォームを描く。JavaScript と外部 CDN は使わない。
-- 状態を変える操作は L1・L3・L4 の処理を呼ぶだけにし、状態機械・冪等・版の検査を UI で作り直さない。
+- 状態を変える操作は L1・L3・L4・L5 の処理を呼ぶだけにし、状態機械・冪等・版の検査・採点を UI で作り直さない。
+- 学生の成績は FINAL の後に合計だけを出す。教授には L5 の grade_view をそのまま表にする。
+- runs.result_json の runner が "fake" の Run は「偽の実行」と明示する。
   初稿保存とデモのログイン・切り替えは L1 の `n1.api.app` のハンドラーをそのまま呼ぶ。
 - フォームには、描いた時点の revision（If-Match に当たる）と、描くたびに新しい request_id
   （X-Request-Id に当たる）を隠し欄で持たせる。同じフォームの二重送信は冪等の再送になる。
@@ -32,9 +34,10 @@ from n1.contracts import (
     Forbidden,
     InvalidRequest,
     N1Error,
+    NotFound,
     StateConflict,
 )
-from n1.core import attempts
+from n1.core import attempts, canonical
 from n1.core.evidence import EvidenceError
 from n1.web import services as svc
 from n1.web import views
@@ -45,6 +48,10 @@ router = Router()
 GENERATION_STATES = (AttemptState.AUTHORING, AttemptState.REVISING)  # 設計 §3.2・M2
 GATE_PHASE = {AttemptState.AUTHORING: "P1", AttemptState.REVISING: "P2"}
 CHANGE_VISIBLE_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("CHANGE_OPEN"):])
+QUIZ_VISIBLE_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("PREDICTING"):])
+GRADING_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("FROZEN"):])
+ORAL_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("ORAL_PENDING"):])
+P2_INPUT_STATES = tuple(AttemptState(s) for s in views.STATE_ORDER[views.STATE_ORDER.index("REVISING"):])
 MAX_FORM_FIELDS = 400
 
 
@@ -195,7 +202,8 @@ def home(req: Request) -> Response:
         exam_versions = _professor_exam_versions(conn, user.user_id)
         change = svc.for_ctx(req.ctx).change
         main = views.panel("担当コースの Attempt", views.attempt_rows(rows, show_student=True))
-        main += views.panel("変更カードの公開", views.exam_version_rows(exam_versions, release_connected=change.release is not None))
+        main += views.panel("変更カードの公開", views.exam_version_rows(
+            exam_versions, release_connected=change.release is not None, request_id=_new_request_id()))
         return _html("教授の画面", main, user=user)
 
 
@@ -289,9 +297,8 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
         )))
         if state == AttemptState.AUTHORING and is_owner:
             parts.append(views.panel("Part 1 提出（凍結）", views.freeze_form(att, request_id, connected=services.spec.freeze is not None)))
-        if state == AttemptState.REVISING:
-            parts.append(views.panel("改訂の提出（Part 2）", Raw('<p class="hint">改訂の提出と変異の問題は Day 3 で接続します。</p>')
-                                     + views.not_connected("改訂の提出（L4）")))
+        if state == AttemptState.REVISING and is_owner:
+            parts.append(views.panel("Part 2 提出（凍結）", views.freeze_p2_form(att, request_id, connected=services.spec.freeze_p2 is not None)))
 
     # FROZEN：公開待ち
     if state == AttemptState.FROZEN:
@@ -313,6 +320,23 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
             body += '<p class="hint">影響予測はカードの画面から提出します。</p>'
         parts.append(views.panel("変更カードと影響予測", Raw(body)))
 
+    # PREDICTING 以降：変異の問題、口頭、成績（判定と計算は L4・L5）
+    if state in QUIZ_VISIBLE_STATES:
+        parts.extend(_quiz_parts(conn, services, att, request_id, is_owner=is_owner))
+    if is_prof and not is_owner and state in GRADING_STATES:
+        parts.extend(_professor_grading_parts(req, conn, services, att, request_id))
+    if is_owner:
+        final = services.grading.final_grade(conn, att.attempt_id) if services.grading.final_grade is not None else None
+        parts.append(views.panel("成績", views.student_grade(state.value, final)))
+
+    # 実行の記録（偽の実行は明示する）
+    runs = conn.execute(
+        "SELECT purpose, phase, status, result_json, created_at_utc FROM runs WHERE attempt_id=? ORDER BY created_at_utc",
+        (att.attempt_id,),
+    ).fetchall()
+    if runs:
+        parts.append(views.panel("実行の記録", views.runs_table(runs)))
+
     # 版の一覧と、初稿・凍結版の並列表示
     parts.append(views.panel("保存した版", views.snapshots_table(snaps)))
     labelled = [(f"{phase} の仕様", spec) for phase, spec in stored_specs.items()]
@@ -321,6 +345,98 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
 
     title = f"Attempt {att.attempt_id}"
     return _html(title, join_raw(parts), user=user, notice=notice)
+
+
+def _quiz_answers(conn, attempt_id: str) -> dict[str, Any]:
+    """quiz_id ごとの最新の答え（Attempt の Quiz に限る）。"""
+    rows = conn.execute(
+        "SELECT a.answer_id, a.quiz_id, q.slot, a.q1, a.q2_json, a.q3_json, a.q4_text, a.submitted_at_utc"
+        " FROM quiz_answers a JOIN quizzes q ON q.quiz_id=a.quiz_id"
+        " WHERE q.attempt_id=? ORDER BY a.submitted_at_utc, a.created_at_utc",
+        (attempt_id,),
+    ).fetchall()
+    return {r["quiz_id"]: r for r in rows}
+
+
+def _quiz_parts(conn, services: svc.Services, att: Attempt, request_id: str, *, is_owner: bool) -> list[str]:
+    if not is_owner:
+        if att.state == AttemptState.PREDICTING:
+            return [views.panel("変異の問題", Raw("<p>学生が変異の問題に答えています。</p>"))]
+        return []
+    if att.state == AttemptState.PREDICTING:
+        if services.quiz.student_quiz is None:
+            return [views.panel("変異の問題（2 問）", views.not_connected("変異の問題の表示（L4）"))]
+        problems = services.quiz.student_quiz(conn, att.attempt_id) or []
+        return [views.panel("変異の問題（2 問）", views.quiz_form(
+            att, list(problems), request_id, submit_connected=services.quiz.submit_answers is not None))]
+    submitted = sorted(_quiz_answers(conn, att.attempt_id).values(), key=lambda r: r["slot"])
+    return [views.panel("変異の問題（2 問）", views.quiz_submitted(submitted))]
+
+
+def _machine_scorer(req: Request, services: svc.Services):
+    scorer = getattr(req.ctx.config, "quiz_machine_scorer", None)
+    if scorer is None and services.grading.default_machine_scorer is not None:
+        scorer = services.grading.default_machine_scorer()
+    return scorer
+
+
+def _machine_inputs(req: Request):
+    return getattr(req.ctx.config, "grading_machine_inputs", None)
+
+
+def _error_note(exc: N1Error) -> Raw:
+    return Raw(f'<p class="not-connected">{e(exc.message)}（{e(exc.code)}）</p>')
+
+
+def _professor_grading_parts(req: Request, conn, services: svc.Services, att: Attempt, request_id: str) -> list[str]:
+    """教授：成績（grade_view 全体）、Quiz の Q4、口頭、教授の枠、READY・FINAL。値の判定は L5 に任せる。"""
+    grading = services.grading
+    state = att.state
+    parts: list[str] = []
+    view = None
+    if not grading.view_connected:
+        parts.append(views.panel("成績（教授）", views.not_connected("成績の表示（L5）")))
+    else:
+        final = grading.final_grade(conn, att.attempt_id) if grading.final_grade is not None else None
+        try:
+            view = grading.grade_view(grading.current_grade(
+                conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req)))
+            parts.append(views.panel("成績（教授）", views.professor_grade(view, final)))
+        except N1Error as exc:
+            parts.append(views.panel("成績（教授）", _error_note(exc)))
+
+    if state in ORAL_STATES:
+        if view is not None:
+            parts.append(views.panel("Quiz の答えと Q4 の採点", views.quiz_scoring(
+                att, view, _quiz_answers(conn, att.attempt_id), request_id, q4_connected=grading.record_q4 is not None)))
+        if grading.oral_card_view is None:
+            parts.append(views.panel("口頭試問", views.not_connected("口頭カード（L5）")))
+        else:
+            try:
+                card = grading.oral_card_view(conn, att.attempt_id, _resolver(req))
+                parts.append(views.panel("口頭試問", views.oral_panel(
+                    att, card, request_id, record_connected=grading.record_oral is not None)))
+            except N1Error as exc:
+                parts.append(views.panel("口頭試問", _error_note(exc)))
+
+    if state != AttemptState.FINAL:
+        if grading.record_professor_inputs is None:
+            parts.append(views.panel("教授の枠", views.not_connected("教授の枠の記録（L5）")))
+        else:
+            parts.append(views.panel("教授の枠", views.professor_inputs_form(
+                att, request_id, include_p2=state in P2_INPUT_STATES)))
+
+    if state == AttemptState.ORAL_PENDING:
+        body = (views.post_button(f"/ui/attempts/{att.attempt_id}/ready", request_id, att.revision,
+                                  "採点を終えて READY にする", "未判定の枠が残っていれば L5 が断ります。")
+                if grading.mark_ready is not None else views.not_connected("READY への移行（L5）"))
+        parts.append(views.panel("READY", body))
+    if state == AttemptState.READY:
+        body = (views.post_button(f"/ui/attempts/{att.attempt_id}/finalize", request_id, att.revision,
+                                  "成績を確定（FINAL）する", "確定すると成績は変えられません。学生には合計だけを表示します。")
+                if grading.finalize is not None else views.not_connected("成績の確定（L5）"))
+        parts.append(views.panel("成績の確定", body))
+    return parts
 
 
 def _read_spec(req: Request, git_ref: str) -> dict | str:
@@ -491,17 +607,39 @@ def generate(req: Request) -> Response:
 
 # ---------------------------------------------------------------- 変更カード・予測（L4）
 
+RELEASE_OPERATION = "change.release"  # L4 の RELEASE_ACTION と同じ（冪等の記録の operation）
+
+
 @router.post("/ui/exam_versions/{exam_version_id}/release")
 @page
 def release(req: Request) -> Response:
+    """公開は HTTP の POST /exam_versions/{id}/change_release と同じ手順で L4 の release を呼ぶ。
+
+    隠し欄の request_id が冪等の鍵、revision が If-Match（公開済みの件数 0/1）に当たる。
+    同じフォームの再送は、件数を問わず元の公開を返す（再配布しない）。
+    """
     with open_db(req) as conn:
         user = require_user(req, conn)
-        ev = conn.execute("SELECT course_id FROM exam_versions WHERE exam_version_id=?", (req.path_params["exam_version_id"],)).fetchone()
+        ev_id = req.path_params["exam_version_id"]
+        ev = conn.execute("SELECT course_id FROM exam_versions WHERE exam_version_id=?", (ev_id,)).fetchone()
         if ev is None or not attempts.is_course_professor(conn, ev["course_id"], user.user_id):
             raise Forbidden("変更カードを公開できるのは、このコースの教授だけ")
+        request_id, revision = _mutation(_form(req))
         do_release = svc.require(svc.for_ctx(req.ctx).change.release, "変更カードの公開（L4）")
-        do_release(conn, req.path_params["exam_version_id"], user.user_id)
+        body_sha = canonical.sha256({"exam_version_id": ev_id})
+        scope = f"change_release:{ev_id}"
+        replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=user.user_id, operation=RELEASE_OPERATION)
+        do_release(
+            conn, ev_id, user.user_id,
+            resolver=_resolver(req),
+            expected_release_count=None if replay is not None else revision,
+            idempotency=None if replay is not None else (scope, request_id, body_sha),
+        )
     return Response.redirect("/ui/")
+
+
+def _resolver(req: Request):
+    return getattr(req.ctx.config, "materials_resolver", None)
 
 
 def _public_card(card: Any) -> tuple[Any, list[str]]:
@@ -621,3 +759,158 @@ def _prediction_from_form(form: dict[str, list[str]], choices: list[str]) -> Pre
     if not reasons:
         raise InvalidRequest("理由を1つ以上書く（ID ごとの欄か、変更の理由・維持の理由）")
     return PredictionForm(change_set, keep_set, reasons, flags["none_change"], flags["none_keep"])
+
+
+# ---------------------------------------------------------------- Part 2 提出・変異の問題（L3・L4）
+
+@router.post("/ui/attempts/{attempt_id}/freeze_p2")
+@page
+def freeze_p2(req: Request) -> Response:
+    form = _form(req)
+    request_id, revision = _mutation(form)
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att, is_owner, _ = _load_attempt(conn, req, user)
+        _require_owner(is_owner)
+        if att.state != AttemptState.REVISING:
+            raise StateConflict(f"Part 2 を凍結できるのは REVISING だけ（今は {att.state.value}）")
+        do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze_p2, "Part 2 提出（L3 freeze_p2）")
+        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+@router.post("/ui/attempts/{attempt_id}/quiz")
+@page
+def submit_quiz(req: Request) -> Response:
+    """2 問の答えを L4 に渡す。正誤・点数は UI で判定しない（採点は L5）。"""
+    form = _form(req)
+    request_id, revision = _mutation(form)
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att, is_owner, _ = _load_attempt(conn, req, user)
+        _require_owner(is_owner)
+        if att.state != AttemptState.PREDICTING:
+            raise StateConflict(f"変異の問題に答えられるのは PREDICTING だけ（今は {att.state.value}）")
+        quiz = svc.for_ctx(req.ctx).quiz
+        student_quiz = svc.require(quiz.student_quiz, "変異の問題の表示（L4 student_quiz）")
+        submit = svc.require(quiz.submit_answers, "変異の問題の解答（L4 submit_answers）")
+        answers = _answers_from_form(form, list(student_quiz(conn, att.attempt_id) or []))
+        submit(conn, att.attempt_id, answers, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+def _answers_from_form(form: dict[str, list[str]], problems: list[Any]) -> dict[str, dict]:
+    """欄 p{slot}_q1・p{slot}_q2_{i}・p{slot}_q3・p{slot}_q4 を {quiz_id: {q1, q2, q3, q4}} にする。
+
+    値の正規化と検査は L4・L5 に任せ、ここでは形だけを作る（未入力は空文字のまま渡す）。
+    """
+    answers = {}
+    for problem in problems:
+        slot, quiz_id = svc.get(problem, "slot"), svc.get(problem, "quiz_id")
+        if not quiz_id:
+            raise StateConflict("変異の問題に quiz_id がない")
+        items = svc.get(svc.get(svc.get(problem, "q2") or {}, "format") or {}, "items") or []
+        q4 = _one(form, f"p{slot}_q4")
+        if len(q4) > views.MAX_REASON_CHARS:
+            raise InvalidRequest(f"問題 {slot} の Q4 が長すぎる（{views.MAX_REASON_CHARS} 字まで）")
+        answers[str(quiz_id)] = {
+            "q1": _one(form, f"p{slot}_q1"),
+            "q2": [_one(form, f"p{slot}_q2_{i}").strip() for i in range(len(items))],
+            "q3": _one(form, f"p{slot}_q3"),
+            "q4": q4,
+        }
+    return answers
+
+
+# ---------------------------------------------------------------- 口頭・Q4・教授の枠・READY・FINAL（L5）
+
+def _professor_attempt(req: Request, conn, user) -> Attempt:
+    att, is_owner, is_prof = _load_attempt(conn, req, user)
+    if not is_prof or is_owner:
+        raise Forbidden("この操作はコースの教授だけができる")
+    return att
+
+
+@router.post("/ui/attempts/{attempt_id}/oral")
+@page
+def record_oral(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(req, conn, user)
+        form = _form(req)
+        request_id, revision = _mutation(form)
+        do_record = svc.require(svc.for_ctx(req.ctx).grading.record_oral, "口頭の記録（L5 record_oral）")
+        question = _one(form, "question_id")
+        body = {
+            "question_id": question,
+            "clause_id": _one(form, "clause_id"),
+            "question_variant_id": _one(form, "question_variant_id"),
+            "target_spec_sha": _one(form, "target_spec_sha"),
+            "target_code_sha": _one(form, "target_code_sha"),
+            "target_student_test_sha": _one(form, "target_student_test_sha"),
+            "parts": {name: _one(form, "part_" + name) for name, _ in views.ORAL_PARTS.get(question, ())},
+            "memo": _one(form, "memo"),
+            "mode": _one(form, "mode"),
+        }
+        do_record(conn, att.attempt_id, body, examiner_id=user.user_id, request_id=request_id,
+                  expected_revision=revision, resolver=_resolver(req))
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+@router.post("/ui/attempts/{attempt_id}/quizzes/{quiz_id}/q4")
+@page
+def record_q4(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(req, conn, user)
+        quiz_id = req.path_params["quiz_id"]
+        owner = conn.execute("SELECT attempt_id FROM quizzes WHERE quiz_id=?", (quiz_id,)).fetchone()
+        if owner is None or owner["attempt_id"] != att.attempt_id:
+            raise NotFound("この Attempt の Quiz ではない")
+        form = _form(req)
+        request_id, revision = _mutation(form)
+        services = svc.for_ctx(req.ctx)
+        do_record = svc.require(services.grading.record_q4, "Q4 の採点（L5 record_q4）")
+        body = {"q4_a": _one(form, "q4_a"), "q4_b": _one(form, "q4_b")}
+        if _one(form, "answer_id"):
+            body["answer_id"] = _one(form, "answer_id")
+        do_record(conn, quiz_id, body, scored_by=user.user_id, request_id=request_id,
+                  expected_revision=revision, machine_scorer=_machine_scorer(req, services))
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+@router.post("/ui/attempts/{attempt_id}/professor_inputs")
+@page
+def record_professor_inputs(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(req, conn, user)
+        form = _form(req)
+        request_id, revision = _mutation(form)
+        do_record = svc.require(svc.for_ctx(req.ctx).grading.record_professor_inputs, "教授の枠の記録（L5）")
+        body = {name: _one(form, name) for name, _, _, _ in views.PROFESSOR_FIELDS if _one(form, name)}
+        do_record(conn, att.attempt_id, body, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+def _grading_transition(req: Request, name: str, what: str) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(req, conn, user)
+        request_id, revision = _mutation(_form(req))
+        func = svc.require(getattr(svc.for_ctx(req.ctx).grading, name), what)
+        func(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+             resolver=_resolver(req), machine_inputs=_machine_inputs(req))
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+@router.post("/ui/attempts/{attempt_id}/ready")
+@page
+def mark_ready(req: Request) -> Response:
+    return _grading_transition(req, "mark_ready", "READY への移行（L5 mark_ready）")
+
+
+@router.post("/ui/attempts/{attempt_id}/finalize")
+@page
+def finalize(req: Request) -> Response:
+    return _grading_transition(req, "finalize", "成績の確定（L5 finalize）")
