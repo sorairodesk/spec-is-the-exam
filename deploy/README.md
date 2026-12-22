@@ -47,7 +47,7 @@
 
 ## デモの教材
 
-合成コースの ExamVersion は、L0 の資産（`materials/MANIFEST-ASSETS.json`）を固定 commit `97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788` から git で読み、そのコースのデモ教授が通常の承認（資産の実体とハッシュの検証）で承認したものを使う。
+合成コースの ExamVersion は、L0 の資産（`materials/MANIFEST-ASSETS.json`）を固定 commit `a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce` から git で読み、そのコースのデモ教授が通常の承認（資産の実体とハッシュの検証）で承認したものを使う。
 
 - 教材は、既定では n1 パッケージのあるリポジトリ（`src/n1` の2つ上）の git から読む。別の場所なら `--materials-repo <path>`、別の commit なら `--materials-commit <sha>` を付ける（Config では `demo_materials_repo`・`demo_materials_commit`）。作業ツリーの変更は読まない。
 - 固定 commit を読めない、または資産一覧を検証できないときは、`DemoMaterialsError` で起動を止める。checkout 先に固定 commit がなければ `git fetch` してから起動し直す。

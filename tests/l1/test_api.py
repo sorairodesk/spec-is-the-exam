@@ -409,6 +409,28 @@ class DemoMaterialsTest(TempDirTest):
         # 学生の応答に manifest は出ない
         self.assertNotIn("manifest", Client(app).get("/demo/login?role=student").text)
 
+    def test_demo_manifest_has_a68ffde_assets(self):
+        """a68ffde で L0 が足した再生データ・デモの仕様・build_v3・MUT-*.v3 が、承認済みの版に固定されて入る。"""
+        self.assertEqual(DEFAULT_MATERIALS_COMMIT, "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce")
+        app = self.make()
+        info = Client(app).get("/demo/login?role=student").json()
+        ev, _, _, _ = self.exam_version(app, info["course_id"])
+        entries = {e["item_id"]: e for e in ev.manifest["entries"]}
+        added = [
+            "generation/replay/default.json",
+            "generation/replay/demo-c2-p2.json",
+            "generation/replay/dev1-p1.json",
+            "fixtures/demo/spec-c2-p2.json",
+            "tools/build_v3.py",
+        ]
+        for item_id in added:
+            self.assertIn(item_id, entries)
+            self.assertEqual(entries[item_id]["visibility"], "staff", item_id)
+        mut_v3 = sorted(e["path"] for e in entries.values() if e["path"].startswith("mutation/templates/MUT-") and e["path"].endswith(".v3.json"))
+        self.assertEqual(len(mut_v3), 6, mut_v3)
+        for entry in entries.values():
+            self.assertEqual(manifest.ref_path(entry["immutable_ref"]), (DEFAULT_MATERIALS_COMMIT, "materials/" + entry["path"]))
+
     def test_approval_is_not_relaxed_for_demo(self):
         """起動後に登録用のマニフェストが壊れても、approve が検査して承認しない（ログインも出さない）。"""
         import contextlib

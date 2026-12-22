@@ -51,7 +51,7 @@ _PATH_REF = re.compile(r"^path:(materials/[^\0]+)$")
 _GIT_REF = re.compile(r"^git:([0-9a-f]{40}):(materials/[^\0]+)$")
 
 # 承認に必須の資産（設計 §3.1 の凍結表）。item_id は materials/ からの相対パスで、
-# L0 の訂正版 MANIFEST-ASSETS.json（固定 commit 97bfbab）に合わせる（interfaces §9.1・§9.2）。
+# L0 の訂正版 MANIFEST-ASSETS.json（固定 commit a68ffde）に合わせる（interfaces §9.1・§9.2）。
 REQUIRED_ITEMS = (
     "public/library_contract.py",
     "public/rubric.json",

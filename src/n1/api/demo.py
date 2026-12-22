@@ -18,8 +18,8 @@ from pathlib import Path
 
 from n1.core import manifest
 
-# L0 の訂正版の固定 commit（鍵 K-2026.12.22-2。STATUS.md の G2/G4 固定の記録）
-DEFAULT_MATERIALS_COMMIT = "97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788"
+# L0 の固定 commit（鍵 K-2026.12.22-3。再生データ・デモの仕様・build_v3・MUT-*.v3 を含む）
+DEFAULT_MATERIALS_COMMIT = "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce"
 
 # m9 は interfaces.md §5 の例の値。
 DEMO_M9 = {
