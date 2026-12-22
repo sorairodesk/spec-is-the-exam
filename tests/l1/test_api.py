@@ -414,9 +414,43 @@ class DemoMaterialsTest(TempDirTest):
         # 学生の応答に manifest は出ない
         self.assertNotIn("manifest", Client(app).get("/demo/login?role=student").text)
 
+    def test_demo_manifest_has_rubric_v2_and_proposals(self):
+        """新しいデモの授業のマニフェストは rubric v2 と提案の再生データを含み、SHA が合い、L5 が v2 として読む。"""
+        from n1.grading import rubric
+
+        self.assertEqual(DEFAULT_MATERIALS_COMMIT, "8b77f707a0dc82e7c8f9cc85e95dba76b54bcc75")
+        app = self.make()
+        info = Client(app).get("/demo/login?role=student").json()
+        ev, _, _, _ = self.exam_version(app, info["course_id"])
+        entries = {e["item_id"]: e for e in ev.manifest["entries"]}
+        v2 = entries["staff/rubric-internal-v2.json"]
+        self.assertEqual(v2["visibility"], "staff")
+        self.assertEqual(manifest.ref_path(v2["immutable_ref"]), (DEFAULT_MATERIALS_COMMIT, "materials/staff/rubric-internal-v2.json"))
+        proposals = sorted(i for i in entries if i.startswith("grading/proposals/"))
+        # 設計意図 4 件（demo・dev-1〜3）と選定理由 3 件（dev-1〜3）。資産一覧の件数と同じ
+        self.assertEqual(len(proposals), 7, proposals)
+        self.assertIn("grading/proposal-prompt.md", entries)
+        resolver = manifest.GitResolver(REPO, DEFAULT_MATERIALS_COMMIT)
+        # 実体の SHA が封印と合う（承認済みの版の検証）
+        self.assertEqual(manifest.verify(ev.manifest, resolver), [])
+        loaded = rubric.load(ev.manifest, resolver)
+        self.assertEqual(loaded.version, "v2")
+        self.assertEqual(sum(loaded.items.values()), 100)
+        # 実行イメージは変えない
+        self.assertEqual(ev.manifest["runner"]["image_digest"], "sha256:b36b2ccc547e8508084370a903c0abff888e15fa95f256a6875b73b7d4b77688")
+
+    def test_old_materials_commit_stays_v1(self):
+        """古い教材の commit（a68ffde）で作った版には v2 の項目がなく、L5 は v1 のまま採点する。"""
+        from n1.api.demo import DemoMaterials
+        from n1.grading import rubric
+
+        old = "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce"
+        demo = DemoMaterials(REPO, old)
+        self.assertNotIn("staff/rubric-internal-v2.json", {e["item_id"] for e in demo.manifest["entries"]})
+        self.assertEqual(rubric.load(demo.manifest, demo.resolver).version, "v1")
+
     def test_demo_manifest_has_a68ffde_assets(self):
         """a68ffde で L0 が足した再生データ・デモの仕様・build_v3・MUT-*.v3 が、承認済みの版に固定されて入る。"""
-        self.assertEqual(DEFAULT_MATERIALS_COMMIT, "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce")
         app = self.make()
         info = Client(app).get("/demo/login?role=student").json()
         ev, _, _, _ = self.exam_version(app, info["course_id"])

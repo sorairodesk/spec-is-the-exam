@@ -18,8 +18,11 @@ from pathlib import Path
 
 from n1.core import manifest
 
-# L0 の固定 commit（鍵 K-2026.12.22-3。再生データ・デモの仕様・build_v3・MUT-*.v3 を含む）
-DEFAULT_MATERIALS_COMMIT = "a68ffdeeb1b87ac09dd52845d25d4871b5ec6bce"
+# L0 の固定 commit（鍵 K-2026.12.22-3。再生データ・デモの仕様・build_v3・MUT-*.v3 に加え、
+# rubric v2（staff/rubric-internal-v2.json）と記述の AI の提案の再生データを含む）。
+# この commit で作る新しいデモの授業は、L5 が v2 として採点する。これより前の commit
+# （a68ffdeeb1b8…）で作った ExamVersion は、マニフェストに v2 がないので v1 のまま変わらない。
+DEFAULT_MATERIALS_COMMIT = "8b77f707a0dc82e7c8f9cc85e95dba76b54bcc75"
 
 # m9 は interfaces.md §5 の例の値。later_batch_rule は P2-7 の決定（L5 が後続のバッチで要求する）。
 DEMO_M9 = {
