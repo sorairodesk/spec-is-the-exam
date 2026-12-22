@@ -22,7 +22,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 |---|---|---|---|---|
 | L0 教材資産 | `layer/L0-materials` | — | 実施中（materials-author） | — |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
-| L1 基盤 | `layer/L1-foundation` | — | 実施中（layer-implementer） | — |
+| L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分完了。unittest 71件 OK（アセンブラが再実行して確認）。thinkpad-server での常駐起動は未実施 | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分完了（unittest 20件 OK と担当が報告） | 依頼中（`review:astra`） |
 
 ## 判断が必要なこと
@@ -44,4 +44,7 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
   - 但し書き：rootless podman 4.9.3 では `OOMKilled` が常に false で、原因は「137＋監督は kill していない＋壁時計」からの推定（記録の `note` に推定と明記）。container 内の `memory.events` で `oom_kill=1` になることは別試験で確認済み。
   - Day 2 の L2 の受け入れ条件に次を加える。ハーネスが Run の終わりに `memory.events` と子の CPU 時間（rusage）を構造化チャネルへ出し、監督記録の原因を推定から実測に替える。
   - 範囲外の書き込み：`tests/__init__.py`（空）だけ。L1 の範囲とみなし、L1 と同じ空ファイルなので統合時の衝突はない。
+- 09:2x **L1 の Day 1 分を受領**（PR #3）。アセンブラが `python3 tools/run_tests.py l1` を再実行し、71件 OK を確認。PR の変更ファイルはすべて L1 の範囲内。
+  - interfaces の曖昧な点に、L1 は最小の追加で対応した。追記のみの例外2つ（`exam_versions` の承認メタデータと `quizzes.superseded_by` は、一度だけ書ける）。`snapshots` の `UNIQUE(attempt_id, phase)`。`evidence.commit(phase=…)`。`manifest.register`。`attempts.transition` の `response`。デモログインの `course`。`NotFound`／`Unauthenticated`。`rubric_amendments` の列（設計 §3.1 から決めた）。Day 2 にアセンブラが interfaces v1.2 へ取り込む。
+  - 未了：配備 unit（`deploy/n1-web.service`）の thinkpad-server での起動、Google 認証の差し込み口。`.gitignore` がないため、`layers.md` で `.gitignore` を L1 の範囲に加え、Day 2 に L1 が足す。
 - 09:10 G1 担当が holdout の文面を含む生成スクリプトを `/tmp/g1gen/` に残していた。実装担当が読める場所なので、アセンブラが中身を開かずに `~/sealed/n1-g1-gen/`（台帳のハッシュ対象外、`go-rwx`）へ移した。実装担当の誰かがそれ以前に `/tmp/g1gen/` を読んだ形跡は、Day 5 の検収でサブエージェントの記録から確かめる。
