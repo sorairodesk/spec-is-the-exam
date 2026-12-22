@@ -346,6 +346,9 @@ BEGIN
 END;
 
 -- exam_versions: 未承認の行に承認メタデータを一度だけ書ける。
+-- 承認と同じ UPDATE に限り、manifest_json と manifest_sha256 を一度だけ書き換えられる
+-- （path:materials/... の immutable_ref を git:<commit>:materials/... に固定するため。interfaces §9.2）。
+-- 書き換えの中身（ref の固定だけであること）は manifest.approve が検証する。
 CREATE TRIGGER IF NOT EXISTS exam_versions_no_delete BEFORE DELETE ON exam_versions
 BEGIN
   SELECT RAISE(ABORT, 'exam_versions は削除できない');
@@ -358,8 +361,6 @@ WHEN OLD.approved_by IS NOT NULL
   OR NEW.exam_version_id IS NOT OLD.exam_version_id
   OR NEW.course_id IS NOT OLD.course_id
   OR NEW.manifest_schema IS NOT OLD.manifest_schema
-  OR NEW.manifest_sha256 IS NOT OLD.manifest_sha256
-  OR NEW.manifest_json IS NOT OLD.manifest_json
   OR NEW.selected_card IS NOT OLD.selected_card
   OR NEW.created_at_utc IS NOT OLD.created_at_utc
 BEGIN
