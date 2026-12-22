@@ -2,6 +2,7 @@
 
 - save_spec: 作業中の仕様を一時保存する（状態は変えない。audit_events に追記する）。
 - latest_spec: 一時保存した最新の仕様を返す。
+- generate: 生成ガード（M2・§9.4）を通して生成物を返し、generation_artifacts に記録する（状態は変えない）。
 - freeze: AUTHORING -> FROZEN。仕様・コード・テストを証拠の Git に置き、P1 snapshot と形式ゲートの記録を
   attempts.transition(effects=...) で同じ取引に書く。DB の確定後に refs/attempts/<id>/P1 を張る。
 
@@ -20,7 +21,8 @@ from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, Revis
 from n1.core import attempts, canonical, evidence
 from n1.core.db import new_id, utc_now
 from n1.core.evidence import EvidenceError, EvidenceStore
-from n1.generation.guard import require_part2_open
+from n1.generation.guard import check_allowed_in, phase_for_state, require_part2_open
+from n1.generation.provider import GenerationArtifact, default_provider
 
 from .gate import GATE_LABEL
 from .records import gate_for_snapshot, gate_run_effect
@@ -29,6 +31,7 @@ from .spec import parse
 log = logging.getLogger(__name__)
 
 OP_SAVE = "spec.save"
+OP_GENERATE = "spec.generate"
 SAVE_ACTION = "spec.save"
 SPEC_STATES = (AttemptState.AUTHORING, AttemptState.REVISING)
 FILE_LIMIT = 64
@@ -53,11 +56,12 @@ def store_idempotent(conn, scope: str, request_id: str, body_sha: str, *, actor_
     )
 
 
-def append_without_transition(conn, att_id: str, *, user_id: str, request_id: str, revision: int,
+def append_without_transition(conn, att_id: str, *, user_id: str, request_id: str, revision: int | None,
                               body_sha: str, operation: str, check, build) -> tuple[dict, bool]:
     """状態を変えずに行を足す要求（一時保存・判断ログ・生成）を1取引で書く。
 
     check(att) は取引の中で状態を確かめ、build(att) は (effects, response) を返す。
+    revision が None なら revision の一致を確かめない（UI のように If-Match を持たない呼び出し元向け）。
     戻り値は (応答, 再送かどうか)。
     """
     if conn.in_transaction:
@@ -69,7 +73,7 @@ def append_without_transition(conn, att_id: str, *, user_id: str, request_id: st
         if replay is not None:
             conn.execute("ROLLBACK")
             return replay["response"], True
-        if att.revision != revision:
+        if revision is not None and att.revision != revision:
             raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
         check(att)
         effects, response = build(att)
@@ -168,6 +172,80 @@ def latest_spec(conn, attempt_id: str) -> dict | None:
     payload = json.loads(row[0])
     spec = payload.get("spec") if isinstance(payload, dict) else None
     return spec if isinstance(spec, dict) else None
+
+
+# ---------------------------------------------------------------- 生成（M2）
+
+def _artifact_from_response(response: dict, *, replayed: bool) -> GenerationArtifact:
+    """記録した応答から GenerationArtifact を組み直す（新規でも再送でも同じ形にする）。"""
+    return GenerationArtifact(
+        provider=response["provider"],
+        is_replay=bool(response["is_replay"]),
+        files=dict(response["files"]),
+        artifact_sha=response["artifact_sha"],
+        replay_id=response.get("replay_id"),
+        match=response.get("match"),
+        meta={
+            "artifact_id": response["artifact_id"],
+            "attempt_id": response["attempt_id"],
+            "phase": response["phase"],
+            "spec_sha": response["spec_sha"],
+            "request_id": response["request_id"],
+            "replayed": replayed,
+        },
+    )
+
+
+def generate(conn, attempt_id: str, *, actor_id: str, request_id: str, spec_json=None,
+             expected_revision: int | None = None, provider=None) -> GenerationArtifact:
+    """生成ガード（M2）を通った本人の要求にだけ生成物を返し、generation_artifacts に記録する。
+
+    - ガード: 本人以外は 403、AUTHORING・REVISING 以外は 409。REVISING（Part 2）では L4 の予測確定も確かめる（§9.4）。
+      仕様を読む前と、取引の中の両方で確かめる。
+    - spec_json: 生成への入力（期待値・鍵・カードは渡さない）。None なら一時保存した最新の仕様（なければ 409）。
+    - expected_revision: None なら revision を確かめない。HTTP は If-Match の値を渡す。
+    - provider: 既定は n1.generation.default_provider()（保存済み生成物の再生。データがなければ 503 で記録しない）。
+    - 冪等: 同じ request_id・同じ仕様の再送には記録済みの生成物を返し、行を増やさない。
+      同じ request_id で仕様が違えば 409。
+
+    戻り値の is_replay は「保存済み生成物の再生」かどうか。meta に artifact_id・attempt_id・phase・spec_sha・
+    request_id と、要求の再送だったか（replayed）を入れる。
+    """
+    att = attempts.get_attempt(conn, attempt_id)
+    check_allowed_in(conn, att, actor_id)  # 仕様を読む前に 403／409
+    if spec_json is None:
+        spec_json = latest_spec(conn, attempt_id)
+        if spec_json is None:
+            raise StateConflict("保存した仕様がない（先に仕様を保存する）")
+    spec = parse(spec_json)
+    body_sha = sha_of({"spec": spec_json})
+    if provider is None:
+        provider = default_provider()
+
+    def check(current: Attempt) -> None:
+        check_allowed_in(conn, current, actor_id)
+
+    def build(current: Attempt):
+        phase = phase_for_state(current.state)
+        artifact = provider.generate(spec_json, attempt_id=current.attempt_id, phase=phase, request_id=request_id)
+        artifact_id = new_id("gen_")
+        effect = (
+            "INSERT INTO generation_artifacts(artifact_id, attempt_id, snapshot_id, provider, artifact_sha,"
+            " is_replay, request_id) VALUES (?,?,?,?,?,?,?)",
+            (artifact_id, current.attempt_id, None, artifact.provider, artifact.artifact_sha,
+             1 if artifact.is_replay else 0, request_id),
+        )
+        response = {
+            "artifact_id": artifact_id, "attempt_id": current.attempt_id, "phase": phase,
+            "spec_sha": spec.spec_sha, "request_id": request_id, **artifact.to_dict(),
+        }
+        return [effect], response
+
+    response, replayed = append_without_transition(
+        conn, att.attempt_id, user_id=actor_id, request_id=request_id, revision=expected_revision,
+        body_sha=body_sha, operation=OP_GENERATE, check=check, build=build,
+    )
+    return _artifact_from_response(response, replayed=replayed)
 
 
 # ---------------------------------------------------------------- P1 凍結
@@ -305,8 +383,6 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
     require_tests = True
     if code_files is None or test_files is None:
         if provider is None:
-            from n1.generation import default_provider
-
             provider = default_provider()
         artifact = provider.generate(spec_json, attempt_id=attempt_id, phase="P1", request_id=request_id)
         gen_code, gen_tests = split_generated(dict(artifact.files))
