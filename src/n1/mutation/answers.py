@@ -39,26 +39,36 @@ def active_quizzes(conn: sqlite3.Connection, attempt_id: str) -> list[sqlite3.Ro
     ).fetchall()
 
 
-def has_problem_json(conn: sqlite3.Connection) -> bool:
-    """quizzes.problem_json 列があるか（L1 に依頼中。入るまでは問題本体を DB に置けない）。"""
-    return any(row[1] == "problem_json" for row in conn.execute("PRAGMA table_info(quizzes)"))
+def _problem(row: sqlite3.Row) -> dict:
+    if not row["problem_json"]:
+        raise StateConflict("Quiz の問題本体が記録されていない（quizzes.problem_json が空）")
+    return json.loads(row["problem_json"])
+
+
+def _active_or_conflict(conn: sqlite3.Connection, attempt_id: str) -> list[sqlite3.Row]:
+    rows = active_quizzes(conn, attempt_id)
+    if not rows:
+        raise StateConflict("Quiz はまだ出題されていない")
+    return rows
+
+
+def student_quiz(conn: sqlite3.Connection, attempt_id: str) -> list[dict]:
+    """学生に見せる有効な Quiz（L6 の画面が使う）。slot の順に、prepare.student_view の形に quiz_id を足したもの。
+
+    problem_json は出題のときに鍵を除いて書いたものなので、鍵・YES/NO・case_id は入らない。
+    本人確認と状態の確認は呼び出し側（HTTP の層）が行う。
+    """
+    return [{**_problem(row), "quiz_id": row["quiz_id"]} for row in _active_or_conflict(conn, attempt_id)]
 
 
 def quiz_views(conn: sqlite3.Connection, attempt_id: str, *, staff: bool = False) -> list[dict]:
     """有効な Quiz の表示。学生には問題本体だけ、教授には出題の記録と鍵も返す。
 
-    問題本体は quizzes.problem_json から読む。列が無いか空なら StateConflict（409）。
+    問題本体は quizzes.problem_json から読む。空なら StateConflict（409）。
     """
-    rows = active_quizzes(conn, attempt_id)
-    if not rows:
-        raise StateConflict("Quiz はまだ出題されていない")
-    with_problem = has_problem_json(conn)
     out = []
-    for row in rows:
-        problem = json.loads(row["problem_json"]) if with_problem and row["problem_json"] else None
-        if problem is None:
-            raise StateConflict("Quiz の問題本体が記録されていない（quizzes.problem_json がない）")
-        item = {"quiz_id": row["quiz_id"], "slot": row["slot"], "problem": problem}
+    for row in _active_or_conflict(conn, attempt_id):
+        item = {"quiz_id": row["quiz_id"], "slot": row["slot"], "problem": _problem(row)}
         if staff:
             key = conn.execute("SELECT answer_key_json FROM quiz_keys WHERE quiz_id=?", (row["quiz_id"],)).fetchone()
             item.update({

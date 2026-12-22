@@ -2,36 +2,31 @@
 
 - 処理の前に `require_prediction_fixed`（interfaces §9.4）を通す。予測が確定していなければ 409。
 - 表示順（YES と NO のどちらを枠 1 にするか）は Day 1 の資産で固定した順を使う（設計 §5.1「実出題は
-  相互ヒントのない組・表示順を Day 1 の資産で固定する」）。資産に順が無いテンプレートは、決まった
-  既定順を作らない（既定の順は YES/NO の区別を漏らす）。`UndecidedPolicy` にする。
+  相互ヒントのない組・表示順を Day 1 の資産で固定する」）。L0 が v3 テンプレート（K-2026.12.22-3）の
+  `slot_order.order` で決めた。order[i] の問題を quiz_slot_{i+1} に置き、学生版の組でも参照の組でも同じ順。
+  順の無いテンプレート（v2 以前）では既定順を作らない（既定の順は YES/NO の区別を漏らす）。`UndecidedPolicy`。
 - 書き込み（quizzes・quiz_keys）は、REVISING → PREDICTING の遷移の effects として呼び出し側に返す。
-  遷移の持ち主が `attempts.transition(..., effects=...)` に渡す。
+  遷移の持ち主（L3 の P2 凍結）が `attempts.transition(..., effects=...)` に渡す。
 """
 from __future__ import annotations
 
 import json
-import sqlite3
-from typing import Any, Mapping
 
 from n1.change.prediction import require_prediction_fixed
 from n1.core import canonical
 from n1.core.db import new_id
 
 from . import quiz as quiz_mod
-from .answers import has_problem_json
 from .pair import QuizPair, QuizProblem, Runner, UndecidedPolicy, choose_quiz_pair
 from .template import MutationTemplate, Reader
 
 
-def slot_order(template_id: str, fixtures: list[Mapping[str, Any]]) -> tuple[str, str]:
-    """固定資産（fixtures/quiz）にあるテンプレートの表示順を返す。無ければ UndecidedPolicy。"""
-    found = [f for f in fixtures if f.get("template_id") == template_id]
-    if len(found) != 1:
-        raise UndecidedPolicy("slot_order_undefined", {"template_id": template_id, "fixtures": len(found)})
-    order = tuple(found[0].get("order") or ())
-    if sorted(order) != ["NO", "YES"]:
-        raise UndecidedPolicy("slot_order_undefined", {"template_id": template_id, "order": order})
-    return order  # type: ignore[return-value]
+def slot_order(template: MutationTemplate) -> tuple[str, str]:
+    """テンプレートの slot_order.order（v3）を返す。無ければ UndecidedPolicy。"""
+    order = template.slot_order
+    if order is None or sorted(order) != ["NO", "YES"]:
+        raise UndecidedPolicy("slot_order_undefined", {"template_id": template.template_id, "order": order})
+    return order
 
 
 def assign_slots(pair: QuizPair, order: tuple[str, str]) -> list[tuple[int, QuizProblem]]:
@@ -60,13 +55,12 @@ def student_view(pair: QuizPair, slot: int, problem: QuizProblem, template: Muta
 
 
 def quiz_effects(pair: QuizPair, template: MutationTemplate, order: tuple[str, str], *, attempt_id: str,
-                 p2_snapshot_id: str, quiz_ids: tuple[str, str] | None = None,
-                 conn: sqlite3.Connection | None = None) -> tuple[list[tuple[str, tuple]], list[dict]]:
+                 p2_snapshot_id: str,
+                 quiz_ids: tuple[str, str] | None = None) -> tuple[list[tuple[str, tuple]], list[dict]]:
     """quizzes と quiz_keys に入れる (sql, params) の並びと、学生に見せる 2 問を返す。
 
     L3 の P2 凍結（REVISING → PREDICTING）が `attempts.transition(..., effects=...)` に渡す。
-    quiz_ids を省くと新しい ID を作る。conn を渡し、quizzes に problem_json 列があれば問題本体も書く
-    （列は L1 に依頼中。無ければ problem_sha だけ）。
+    quiz_ids を省くと新しい ID を作る。quizzes.problem_json には鍵を含まない学生向けの問題を正準 JSON で書く。
     """
     if pair.source == "reference" and not pair.fallback_reason:
         raise ValueError("参照ペアには fallback_reason が要る")
@@ -74,20 +68,16 @@ def quiz_effects(pair: QuizPair, template: MutationTemplate, order: tuple[str, s
         raise ValueError("学生版の fallback_reason は null")
     if quiz_ids is None:
         quiz_ids = (new_id("quiz_"), new_id("quiz_"))
-    with_problem = conn is not None and has_problem_json(conn)
     effects: list[tuple[str, tuple]] = []
     views: list[dict] = []
     for (slot, problem), quiz_id in zip(assign_slots(pair, order), quiz_ids):
         view = student_view(pair, slot, problem, template)
         views.append(view)
         columns = ["quiz_id", "attempt_id", "p2_snapshot_id", "slot", "source", "fallback_reason", "template_id",
-                   "ac_id", "problem_sha", "original_run_id", "mutant_run_id", "key_ref"]
+                   "ac_id", "problem_sha", "problem_json", "original_run_id", "mutant_run_id", "key_ref"]
         values = [quiz_id, attempt_id, p2_snapshot_id, slot, pair.source, pair.fallback_reason, pair.template_id,
-                  pair.ac_id, canonical.sha256(view), pair.original_run_id, pair.mutant_run_id,
-                  "quiz_keys:%s" % quiz_id]
-        if with_problem:
-            columns.append("problem_json")
-            values.append(canonical.dumps(view).decode("utf-8"))
+                  pair.ac_id, canonical.sha256(view), canonical.dumps(view).decode("utf-8"),
+                  pair.original_run_id, pair.mutant_run_id, "quiz_keys:%s" % quiz_id]
         effects.append((
             "INSERT INTO quizzes (%s) VALUES (%s)" % (", ".join(columns), ",".join("?" * len(columns))),
             tuple(values),

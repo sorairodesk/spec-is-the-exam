@@ -7,10 +7,11 @@ import unittest
 from n1.contracts import StateConflict
 from n1.core import db
 from n1.mutation import (FallbackDecision, PreparationPending, QuizPair, UndecidedPolicy, build_quiz_pair,
-                         choose_quiz_pair, prepare_quiz, quiz_effects, slot_order, transforms as T)
+                         TemplateInvalid, choose_quiz_pair, load_template, prepare_quiz, quiz_effects, slot_order,
+                         transforms as T)
 
 from l4_helpers import MATERIALS, TempDirTest, add_attempt, seed_course
-from mutation_helpers import READ, FakeRunner, reference_files, template
+from mutation_helpers import READ, FakeRunner, reference_files, template, template_doc
 
 SHA = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
 
@@ -166,9 +167,7 @@ class PrepareTest(TempDirTest):
     def test_effects_and_student_view(self):
         t, files, runner = setup()
         pair = build_quiz_pair(files, t, runner=runner)
-        fixtures = [json.loads((MATERIALS / "fixtures" / "quiz" / ("quiz-%d.v2.json" % i)).read_text("utf-8"))
-                    for i in (1, 2, 3)]
-        order = slot_order(t.template_id, fixtures)
+        order = slot_order(t)
         self.assertEqual(order, ("YES", "NO"))
         effects, views = quiz_effects(pair, t, order, attempt_id="a1", p2_snapshot_id="snap-p2",
                                       quiz_ids=("q-1", "q-2"))
@@ -182,10 +181,55 @@ class PrepareTest(TempDirTest):
         self.assertEqual(views[0]["points"], {"q1": 1, "q2": 1, "q3": 1, "q4": 2})
         keys = json.loads(effects[1][1][1])
         self.assertEqual((keys["q1"], keys["q2"], keys["q3"]), ("YES", ["2026-12-15"], ["O1"]))
+        # quizzes.problem_json は学生に見せる問題そのもの（鍵を含まない）
+        sql, params = effects[0]
+        self.assertIn("problem_json", sql)
+        columns = sql[sql.index("(") + 1:sql.index(")")].split(", ")
+        self.assertEqual(json.loads(params[columns.index("problem_json")]), views[0])
 
-    def test_slot_order_for_shared_templates_is_undecided(self):
+    def test_slot_order_follows_v3_templates(self):
+        expected = {"MUT-C2-A2-01": ("YES", "NO"), "MUT-C1-A3-01": ("NO", "YES"), "MUT-C6-A4-01": ("YES", "NO"),
+                    "MUT-SH-A1-01": ("YES", "NO"), "MUT-SH-A5-01": ("NO", "YES"), "MUT-SH-A7-01": ("NO", "YES")}
+        for tid, order in expected.items():
+            with self.subTest(tid):
+                t = template(tid)
+                self.assertEqual(slot_order(t), order)
+                doc = template_doc(tid)
+                self.assertEqual(doc["slot_order"]["slots"], {"quiz_slot_1": order[0], "quiz_slot_2": order[1]})
+
+    def test_slot_order_is_assigned_by_order(self):
+        t, files, runner = setup("MUT-C1-A3-01", "c1")
+        pair = build_quiz_pair(files, t, runner=runner)
+        _, views = quiz_effects(pair, t, slot_order(t), attempt_id="a1", p2_snapshot_id="snap-p2",
+                                quiz_ids=("q-1", "q-2"))
+        # C1-A3 は NO が枠 1
+        self.assertEqual([v["input"] for v in views],
+                         [quiz_view_input(pair.no), quiz_view_input(pair.yes)])
+
+    def test_template_without_slot_order_is_undecided(self):
+        t = template("MUT-SH-A5-01", "v2")  # v2 には並び順がない
+        self.assertIsNone(t.slot_order)
         with self.assertRaises(UndecidedPolicy):
-            slot_order("MUT-SH-A5-01", [])
+            slot_order(t)
+
+    def test_tampered_slot_order_is_rejected(self):
+        for so in ({"order": ["YES", "YES"]}, {"order": ["NO", "YES"], "slots": {"quiz_slot_1": "YES",
+                                                                                  "quiz_slot_2": "NO"}}):
+            with self.subTest(so):
+                doc = template_doc("MUT-C2-A2-01")
+                doc["slot_order"] = so
+                with self.assertRaises(TemplateInvalid):
+                    load_template(doc, READ)
+
+
+def quiz_view_input(problem):
+    steps = []
+    for s in problem.script.get("steps") or []:
+        step = {"call": s.get("call"), "args": s.get("args")}
+        if "bind" in s:
+            step["bind"] = s["bind"]
+        steps.append(step)
+    return steps
 
 
 if __name__ == "__main__":

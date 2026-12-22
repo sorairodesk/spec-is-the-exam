@@ -1,8 +1,8 @@
 """変異 Quiz の出題の書き込み・回答の受け付け（PREDICTING → ORAL_PENDING）・Q1–Q3 の機械採点。
 
 P2 凍結（REVISING → PREDICTING）は L3 の担当なので、ここでは L3 の代わりに
-`quiz_effects(..., conn=conn)` を `attempts.transition` に渡す。Run は偽の runner（学生コードは実行しない）。
-quizzes.problem_json 列は L1 に依頼中のため、列がある場合は ALTER TABLE で足して確かめる。
+`quiz_effects(...)` を `attempts.transition` に渡す。Run は偽の runner（学生コードは実行しない）。
+quizzes.problem_json（NOT NULL）は L1 の 39d8dbc で入った。
 """
 
 import json
@@ -16,30 +16,22 @@ from n1.change import publication as release_mod
 from n1.contracts import Forbidden, IdempotencyConflict, InvalidRequest, NotFound, RevisionConflict, StateConflict
 from n1.core import attempts, canonical
 from n1.grading import quiz as grading_quiz
-from n1.mutation import build_quiz_pair, quiz_effects, quiz_views, score_machine, slot_order, submit_answers
+from n1.mutation import (build_quiz_pair, quiz_effects, quiz_views, score_machine, slot_order, student_quiz,
+                         submit_answers)
 
-from l4_helpers import GOOD_PREDICTION, MATERIALS, TempDirTest, add_attempt, seed_course, state_of
+from l4_helpers import GOOD_PREDICTION, TempDirTest, add_attempt, seed_course, state_of
 from test_mutation_pair import setup as pair_setup
 
 SECRET = b"k" * 32
 LEAKS = ("-YES", "-NO", "MUT_", "WITNESS", "2026-12-15", "answer_key", "MUT-C2", "case_id")
 
 
-def fixtures():
-    return [json.loads((MATERIALS / "fixtures" / "quiz" / ("quiz-%d.v2.json" % i)).read_text("utf-8"))
-            for i in (1, 2, 3)]
-
-
 class AnswerFlowBase(TempDirTest):
-    with_problem_column = True
-
     def setUp(self):
         super().setUp()
         self.app = make_app(Config(data_dir=self.tmp / "data", secret=SECRET))
         self.conn = self.app.ctx.connect()
         self.addCleanup(self.conn.close)
-        if self.with_problem_column:
-            self.conn.execute("ALTER TABLE quizzes ADD COLUMN problem_json TEXT")
         seed_course(self.conn)
         add_attempt(self.conn, "a1", "s1")
         add_attempt(self.conn, "a2", "s2")
@@ -54,7 +46,7 @@ class AnswerFlowBase(TempDirTest):
         """L3 の P2 凍結の代わり：P2 snapshot と Quiz 2 問を、遷移と同じ取引で書く。"""
         t, files, runner = pair_setup()
         self.pair = build_quiz_pair(files, t, runner=runner)
-        order = slot_order(t.template_id, fixtures())
+        order = slot_order(t)
         p2 = f"snap-{attempt_id}-p2"
         sha = lambda part: canonical.sha256({"attempt": attempt_id, "p2": part})  # noqa: E731
         effects = [(
@@ -63,7 +55,7 @@ class AnswerFlowBase(TempDirTest):
             (p2, attempt_id, sha("spec"), sha("code"), sha("test"), f"snap-{attempt_id}-p1", "1" * 40),
         )]
         quiz_rows, self.views = quiz_effects(self.pair, t, order, attempt_id=attempt_id, p2_snapshot_id=p2,
-                                             quiz_ids=(f"q-{attempt_id}-1", f"q-{attempt_id}-2"), conn=self.conn)
+                                             quiz_ids=(f"q-{attempt_id}-1", f"q-{attempt_id}-2"))
         attempts.transition(self.conn, attempt_id, to_state="PREDICTING", expected_revision=4,
                             request_id=f"p2-{attempt_id}", body_sha="x", actor_id=actor,
                             effects=effects + quiz_rows)
@@ -82,18 +74,38 @@ class AnswerFlowBase(TempDirTest):
         return {"answers": out}
 
 
-class QuizEffectsColumnTest(AnswerFlowBase):
-    with_problem_column = False
+class StudentQuizTest(AnswerFlowBase):
+    """L6 の画面が呼ぶ n1.mutation.student_quiz。"""
 
-    def test_without_problem_column(self):
-        self.freeze_p2()
-        cols = [r[1] for r in self.conn.execute("PRAGMA table_info(quizzes)")]
-        self.assertNotIn("problem_json", cols)
-        row = self.conn.execute("SELECT * FROM quizzes WHERE quiz_id='q-a1-1'").fetchone()
-        self.assertEqual(row["problem_sha"], canonical.sha256(self.views[0]))
-        # 問題本体を DB から出せないので、学生の取得は 409
+    def test_before_freeze_is_conflict(self):
         with self.assertRaises(StateConflict):
-            quiz_views(self.conn, "a1")
+            student_quiz(self.conn, "a1")
+
+    def test_student_view_with_quiz_id(self):
+        self.freeze_p2()
+        got = student_quiz(self.conn, "a1")
+        self.assertEqual([q["quiz_id"] for q in got], ["q-a1-1", "q-a1-2"])
+        self.assertEqual([q["slot"] for q in got], [1, 2])
+        for q, view in zip(got, self.views):
+            self.assertEqual({k: v for k, v in q.items() if k != "quiz_id"}, view)
+            # Q2 の入力欄の形（items）が入っている
+            self.assertIsInstance(q["q2"]["format"]["items"], list)
+            self.assertTrue(q["q2"]["format"]["items"])
+            self.assertEqual(q["q1"]["choices"], ["YES", "NO"])
+        text = json.dumps(got, ensure_ascii=False)
+        for leak in LEAKS + ("\"key\"", "\"q1\": \"YES\"", "\"q1\": \"NO\"", "source", "template_id"):
+            self.assertNotIn(leak, text)
+
+    def test_superseded_quiz_is_hidden(self):
+        self.freeze_p2()
+        self.conn.execute("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, fallback_reason,"
+                          " template_id, ac_id, problem_sha, problem_json, original_run_id, mutant_run_id, key_ref)"
+                          " SELECT 'q-a1-1b', attempt_id, p2_snapshot_id, slot, source, fallback_reason, template_id,"
+                          " ac_id, problem_sha, problem_json, original_run_id, mutant_run_id, key_ref"
+                          " FROM quizzes WHERE quiz_id='q-a1-1'")
+        self.conn.execute("UPDATE quizzes SET superseded_by='q-a1-1b' WHERE quiz_id='q-a1-1'")
+        self.conn.commit()
+        self.assertEqual([q["quiz_id"] for q in student_quiz(self.conn, "a1")], ["q-a1-1b", "q-a1-2"])
 
 
 class SubmitAnswersTest(AnswerFlowBase):
