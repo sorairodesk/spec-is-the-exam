@@ -415,13 +415,41 @@ def _artifact_block(artifact: Any, heading: str) -> str:
     )
 
 
+# 提出するコードとテスト（P1 の凍結）。上限は UI で先に検め、L3 の _text_files（件数・型）にも通す。
+# フォームは application/x-www-form-urlencoded で送るので、本文の上限（Config.max_body_bytes、既定 1 MiB）を
+# 符号化で超えないよう、1 ファイルと合計の上限を小さめにしている。
+SUBMISSION_CODE_FILE = "library_submission.py"
+DEFAULT_TEST_FILE = "test_library_submission.py"
+SUBMISSION_TEST_SLOTS = 3
+MAX_SUBMISSION_FILE_BYTES = 64 * 1024
+MAX_SUBMISSION_TOTAL_BYTES = 192 * 1024
+
+
 def freeze_form(att: Any, request_id: str, *, connected: bool) -> Raw:
+    """Part 1 の提出。仕様と判断ログは保存済みのものを使い、コードとテストはここで貼り付けて渡す。"""
     if not connected:
         return not_connected("Part 1 提出（凍結、L3）")
+    kib = MAX_SUBMISSION_FILE_BYTES // 1024
+    tests = []
+    for i in range(1, SUBMISSION_TEST_SLOTS + 1):
+        name = DEFAULT_TEST_FILE if i == 1 else ""
+        tests.append(
+            f'<p><label>テストファイル {i} の名前 '
+            f'<input type="text" name="test_name_{i}" value="{e(name)}" size="36" maxlength="64"></label><br>'
+            f'<textarea name="test_body_{i}" rows="{8 if i == 1 else 3}" class="mono" '
+            f'aria-label="テストファイル {i} の本文"></textarea></p>'
+        )
     return Raw(
         f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/freeze">'
         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
-        '<p class="hint">保存済みの仕様・判断ログ・コード・テストの版を確定します。戻せません。</p>'
+        '<p class="hint">保存済みの仕様・判断ログと、下に貼り付けたコード・テストの版を確定します。戻せません。</p>'
+        f'<p class="hint">コードは <span class="mono">{SUBMISSION_CODE_FILE}</span> として、テストは '
+        f'<span class="mono">test_</span> で始まる <span class="mono">.py</span> の名前で固定します。'
+        f'1 ファイル {kib} KiB、合計 {MAX_SUBMISSION_TOTAL_BYTES // 1024} KiB まで。'
+        'コードとテストをどちらも空のまま提出すると、保存済みの生成物のコードとテストで固定します。</p>'
+        f'<p><label>コード（<span class="mono">{SUBMISSION_CODE_FILE}</span>）<br>'
+        '<textarea name="code" rows="12" class="mono"></textarea></label></p>'
+        + "".join(tests) +
         '<button type="submit">Part 1 を提出して凍結する</button></form>'
     )
 
@@ -774,10 +802,17 @@ M9_RULES = {
 }
 
 
-def default_cutoff_jst(now: datetime.datetime | None = None) -> str:
-    """M9 バッチの締切の既定値：現在の JST の 1 分前（秒は 0）。"""
+def default_cutoff_jst(now: datetime.datetime | None = None, *, batch_count: int = 0) -> str:
+    """M9 バッチの締切の既定値。
+
+    初回（バッチが 0 件）は現在の JST の 1 分前（秒は 0）。2 回目以降は直前の 00:00 JST
+    （L5 が 2 回目以降の締切を 00:00 JST に限るため）。
+    """
     now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(JST)
-    cutoff = (now - datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
+    if batch_count:
+        cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        cutoff = (now - datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
     return cutoff.strftime("%Y-%m-%dT%H:%M:%S+09:00")
 
 
@@ -786,7 +821,8 @@ def m9_batch_form(exam_version_id: str, request_id: str, batch_count: int, defau
     """M9 バッチを走らせるフォーム。revision はバッチの数（L5 の If-Match と同じ）。back は戻り先の Attempt。"""
     if not connected:
         return not_connected("M9 バッチ（L5）")
-    later = ('<p class="hint">2 回目以降のバッチの締切は 00:00 JST で、前のバッチより後にします（L5 が検めます）。</p>'
+    later = ('<p class="hint">2 回目以降のバッチの締切は 00:00 JST で、前のバッチより後にします（L5 が検めます）。'
+             '既定値は直前の 00:00 JST です。</p>'
              if batch_count else "")
     return Raw(
         f'<form method="post" action="/ui/exam_versions/{e(exam_version_id)}/m9/batches">'

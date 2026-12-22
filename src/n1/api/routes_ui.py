@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import secrets
 from functools import wraps
 from typing import Any, Callable
@@ -462,7 +463,8 @@ def _m9_form(conn, services: svc.Services, exam_version_id: str, request_id: str
     grading = services.grading
     connected = grading.run_batch is not None and grading.batch_count is not None
     count = grading.batch_count(conn, exam_version_id) if connected else 0
-    return views.m9_batch_form(exam_version_id, request_id, count, views.default_cutoff_jst(), connected=connected, back=back)
+    return views.m9_batch_form(exam_version_id, request_id, count, views.default_cutoff_jst(batch_count=count),
+                               connected=connected, back=back)
 
 
 def _professor_grading_parts(req: Request, conn, services: svc.Services, att: Attempt, request_id: str) -> list[str]:
@@ -664,8 +666,54 @@ def freeze(req: Request) -> Response:
         if att.state != AttemptState.AUTHORING:
             raise StateConflict(f"凍結できるのは AUTHORING だけ（今は {att.state.value}）")
         do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze, "Part 1 提出（L3）")
-        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        code_files, test_files = _submission_from_form(form)
+        files = {} if code_files is None else {"code_files": code_files, "test_files": test_files}
+        do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+                  **files)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+TEST_FILE_NAME = re.compile(r"test_[A-Za-z0-9_]{1,59}\.py")
+
+
+def _submission_from_form(form: dict[str, list[str]]) -> tuple[dict | None, dict | None]:
+    """提出フォームのコードとテストを (code_files, test_files)（パス→本文）にする。
+
+    どちらも空なら (None, None)（L3 が保存済みの生成物で補う）。片方だけ、名前の形が違う、重複、
+    NUL を含む、上限を超える、のどれかなら 422。学生コードは文字列として渡すだけで、読み込みも実行もしない。
+    """
+    code = _one(form, "code")
+    tests: dict[str, str] = {}
+    for i in range(1, views.SUBMISSION_TEST_SLOTS + 1):
+        name = _one(form, f"test_name_{i}").strip()
+        body = _one(form, f"test_body_{i}")
+        if not body.strip():
+            continue  # 本文のない欄は使わない（1 つ目の名前は既定で入っている）
+        if not name:
+            raise InvalidRequest(f"テストファイル {i} の名前がない")
+        if not TEST_FILE_NAME.fullmatch(name):
+            raise InvalidRequest(f"テストファイルの名前は test_ で始まる英数字と _ の .py にする（{name[:64]}）")
+        if name in tests:
+            raise InvalidRequest(f"テストファイルの名前が重複している（{name}）")
+        tests[name] = body
+    if not code.strip():
+        if tests:
+            raise InvalidRequest(f"コード（{views.SUBMISSION_CODE_FILE}）が空。テストだけでは提出できない")
+        return None, None
+    if not tests:
+        raise InvalidRequest("テストが空。コードと一緒にテストを 1 つ以上貼り付ける")
+    files = {views.SUBMISSION_CODE_FILE: code, **tests}
+    total = 0
+    for path, text in files.items():
+        if "\x00" in text:
+            raise InvalidRequest(f"{path} に NUL 文字が入っている（テキストのファイルだけを提出できる）")
+        size = len(text.encode("utf-8"))
+        if size > views.MAX_SUBMISSION_FILE_BYTES:
+            raise InvalidRequest(f"{path} が大きすぎる（{size} バイト。{views.MAX_SUBMISSION_FILE_BYTES} バイトまで）")
+        total += size
+    if total > views.MAX_SUBMISSION_TOTAL_BYTES:
+        raise InvalidRequest(f"コードとテストの合計が大きすぎる（{total} バイト。{views.MAX_SUBMISSION_TOTAL_BYTES} バイトまで）")
+    return {views.SUBMISSION_CODE_FILE: code}, tests
 
 
 @router.post("/ui/attempts/{attempt_id}/generate")
