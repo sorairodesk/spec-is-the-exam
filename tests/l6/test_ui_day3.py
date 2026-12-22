@@ -240,9 +240,48 @@ class StubDay3FlowTest(UiTest):
             r = form_post(prof, f"/ui/attempts/{self.aid}/{action}", {"request_id": "ui-" + action, "revision": "5"})
             self.assertEqual(r.status, 503, action)
 
-    def test_fake_run_is_labelled(self):
+    def test_freeze_p2_pending_shows_notice(self):
+        """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「出題準備保留」を出す。"""
+        calls = []
+
+        def pending_freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision):
+            # L3 と同じく、P2 は凍結して残し、状態は変えない
+            calls.append(expected_revision)
+            p1 = conn.execute("SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+            conn.execute(
+                "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (new_id("s_"), attempt_id, "P2", "6" * 64, "7" * 64, "8" * 64, p1["snapshot_id"], p1["git_ref"]),
+            )
+            return attempts.get_attempt(conn, attempt_id)
+
+        svc.install(self.app.ctx, svc.Services(spec=svc.SpecGateSlot(freeze_p2=pending_freeze_p2)))
         page = self.page()
-        self.assertNotIn("偽の実行", page)  # Run がなければ出さない
+        self.assertNotIn("出題準備保留", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(calls, [4])
+        self.assertIn("出題準備保留", r.text)
+        self.assertIn("REVISING（現在）", r.text)
+        # 読み直しても出す（P2 は凍結済みで REVISING のまま）
+        self.assertIn("出題準備保留", self.page())
+
+    def test_detect_wires_l3_freeze_p2(self):
+        """自動検出は UI 向けの n1.specgate.freeze_p2（-> Attempt）をつなぐ。HTTP 向けの service.freeze_p2 ではない。"""
+        import n1.specgate as specgate
+
+        detected = svc.Services.detect()
+        self.assertIs(detected.spec.freeze_p2, specgate.freeze_p2)
+        self.assertIsNot(detected.spec.freeze_p2, specgate.service.freeze_p2)
+
+    def test_fake_run_is_labelled(self):
+        # Run がなければ出さない。setUp の stub_freeze は P1 の契約 Run（fake）を書くので、Run のない別の訪問者で確かめる
+        other = self.login("student")
+        other_aid = self.student_attempt(other)
+        fresh = other.get(f"/ui/attempts/{other_aid}")
+        self.assertEqual(fresh.status, 200, fresh.text)
+        self.assertNotIn("偽の実行", fresh.text)
         self.conn.execute(
             "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json) VALUES (?,?,?,?,?,?,?)",
             ("run-fake", self.ev, self.aid, "p1_contract", "P1", "ok",

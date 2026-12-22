@@ -122,8 +122,13 @@ class StubGenerate:
 
 
 def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
-    """P1 の snapshot・判断ログ・ゲート記録を書いて FROZEN へ（L3 の代わり）。"""
+    """P1 の snapshot・判断ログ・ゲート記録・契約 Run を書いて FROZEN へ（L3 の代わり）。
+
+    契約 Run は L1 90d0dfe から FROZEN の証拠に要る（purpose='p1_contract'、interfaces §9.6）。
+    スタブは学生コードを実行せず、runner が fake の結果だけを記録する。
+    """
     snap = new_id("s_")
+    exam_version_id = conn.execute("SELECT exam_version_id FROM attempts WHERE attempt_id=?", (attempt_id,)).fetchone()[0]
     # 本物の L3 は P1 の commit を作る。スタブは DRAFT0 の実在する commit を流用し、ref の張り直しが通る値にする。
     draft_commit = conn.execute(
         "SELECT git_ref FROM snapshots WHERE attempt_id=? AND phase='DRAFT0'", (attempt_id,)
@@ -137,6 +142,9 @@ def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
          " VALUES (?,?,?,?,?,?)", (new_id("g_"), attempt_id, snap, "F-2026.12.22-1", "D-2026.12.22-1",
                                    json.dumps({"rules": [{"rule_id": "F13", "status": "pass", "locations": [], "evidence": "ID 一意", "suggestion": None}],
                                                "secret": SECRET_MARKER}))),
+        ("INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+         " VALUES (?,?,?,?,?,?,?,?)", (new_id("run_"), exam_version_id, attempt_id, snap, "p1_contract", "P1", "ok",
+                                       json.dumps({"runner": "fake", "cases": []}))),
     ]
     return attempts.transition(conn, attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
                                request_id=request_id, body_sha="freeze", actor_id=actor_id, effects=effects)
