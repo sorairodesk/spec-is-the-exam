@@ -329,4 +329,5 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - **L3**：`freeze` は P1 snapshot と gate_run を書いたあと、遷移の前に `contract_run(purpose='p1_contract')` を呼ぶ。`infra_error` でも凍結は進め、P1 契約の点は準備保留として表示する（再試行の HTTP は Day 4 の L2 の障害の負例と一緒に決める）。
 - **L4**：REVISING → PREDICTING の P2 の契約 Run とペア作成の Run は、同じ `contract_run`（`purpose='p2_contract'`・`mutation`）で記録する。
 - **L6**：`runs.result_json` の `runner` が `fake` なら、画面で偽の実行であることを表示する。
+- L1 の実装（PR #12）：値の一覧は `n1.contracts` の `RUN_PURPOSES`・`RUN_PHASES`・`RUNNER_MODES`。索引 `runs(snapshot_id, purpose)`。既存 DB の `runs` が空なら作り直して列を足し、行があれば `db.MigrationError` で止める。`serve.parse_args()`。証拠要件は `runs.attempt_id` が snapshot の Attempt と一致することも求めるので、`contract_run` は `attempt_id` を必ず書く。
 - 変更の公開は、FROZEN の Attempt が1件もなくても許す（設計 §3.2 は禁じておらず、DRAFT の Attempt は束縛されずカードも見えないことを検収で確かめた）。UI の公開（`routes_ui.py`）は HTTP の公開と同じく冪等と If-Match を通す（L6）。
