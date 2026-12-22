@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import sys
 import time
 import urllib.error
@@ -92,7 +93,10 @@ def load_google_config(env: Mapping[str, str] | None = None) -> GoogleConfig | N
     secret_file = (env.get(ENV_CLIENT_SECRET_FILE) or "").strip()
     if not secret and secret_file:
         try:
-            secret = Path(secret_file).expanduser().read_text(encoding="utf-8").strip()
+            path = Path(secret_file).expanduser()
+            if os.stat(path).st_mode & 0o077:
+                log.warning("%s のファイルの権限が 0600 より広い。chmod 600 を推奨", ENV_CLIENT_SECRET_FILE)
+            secret = path.read_text(encoding="utf-8").strip()
         except OSError:
             log.warning("%s のファイルを読めない。Google ログインは無効", ENV_CLIENT_SECRET_FILE)
             return None
@@ -141,12 +145,29 @@ def verify_oauth_state(secret: bytes, token: str, *, now: float | None = None) -
 
 def _oauth_cookie(ctx: deps.AppContext, value: str, max_age: int) -> tuple[str, str]:
     attrs = f"{OAUTH_COOKIE}={value}; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age={max_age}"
-    if ctx.config.secure_cookies:
+    if _secure(ctx):
         attrs += "; Secure"
     return ("Set-Cookie", attrs)
 
 
+def _secure(ctx: deps.AppContext) -> bool:
+    """--secure-cookies か、公開 URL（戻り先）が https のとき Secure にする。"""
+    return ctx.config.secure_cookies or (ctx.google is not None and ctx.google.redirect_uri.startswith("https://"))
+
+
 # ---------------------------------------------------------------- Google との通信（テストでは差し替える）
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """3xx に従わない（client_secret を含む POST を別の場所へ送らない）。3xx は HTTPError になり失敗扱い。"""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _build_opener() -> urllib.request.OpenerDirector:
+    # 既定の TLS の検証（証明書とホスト名）のまま。プロキシの環境変数などは既定の動作に従う。
+    return urllib.request.build_opener(_NoRedirect)
+
 
 def exchange_code(cfg: GoogleConfig, code: str) -> dict[str, Any]:
     """認可コードをトークンのエンドポイントで交換し、応答の JSON を返す。例外の文に secret は入れない。"""
@@ -163,7 +184,7 @@ def exchange_code(cfg: GoogleConfig, code: str) -> dict[str, Any]:
         TOKEN_ENDPOINT, data=body, method="POST", headers={"Content-Type": "application/x-www-form-urlencoded"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as resp:  # noqa: S310 - 固定の https URL
+        with _build_opener().open(request, timeout=10) as resp:
             data = json.loads(resp.read(1 << 20).decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError):
         raise GoogleLoginError("Google との通信に失敗した") from None
@@ -235,6 +256,15 @@ def register_google_user(conn, *, sub: str, display_name: str, role: str, course
     return user_id
 
 
+def _consume_state(conn, state: str) -> bool:
+    """state を使用済みにする。初めてなら True、すでに使っていれば False。ハッシュだけを保存する。"""
+    try:
+        conn.execute("INSERT INTO google_used_states(state_hash) VALUES (?)", (hashlib.sha256(state.encode()).hexdigest(),))
+    except sqlite3.IntegrityError:
+        return False
+    return True
+
+
 def _registered_user_id(conn, sub: str) -> str | None:
     row = conn.execute(
         "SELECT g.user_id FROM google_identities g JOIN users u ON u.user_id=g.user_id"
@@ -289,11 +319,16 @@ def google_callback(req: Request) -> Response:
     state = req.query_one("state")
     if saved is None or not state or not hmac.compare_digest(state, saved[0]):
         return _page(400, "Login failed", "The login request expired or did not match. Start again.", [clear])
+    # state は DB にも使用済みとして記録し、同じ cookie の送り直し（再生）を拒む
+    with deps.open_db(req) as conn:
+        fresh = _consume_state(conn, state)
+    if not fresh:
+        return _page(400, "Login failed", "The login request expired or did not match. Start again.", [clear])
     if req.query_one("error"):
         return _page(403, "Login cancelled", "Google did not approve the login.", [clear])
     code = req.query_one("code")
     if not code:
-        raise InvalidRequest("code が要る")
+        return _page(422, "Login failed", "Google did not return a login code. Start again.", [clear])
     exchange = req.ctx.config.google_exchange or exchange_code
     try:
         tokens = exchange(cfg, code)
@@ -307,8 +342,12 @@ def google_callback(req: Request) -> Response:
     with deps.open_db(req) as conn:
         user_id = _registered_user_id(conn, sub)
     if user_id is None:
-        return _page(403, "Not registered", "This Google account is not registered for the course.", [clear])
-    return Response(303, b"", "text/plain; charset=utf-8", [("Location", "/ui/"), deps.session_cookie_header(req.ctx, user_id), clear])
+        # sub（不変の識別子。メールではない）を見せ、教授が register できるようにする
+        return _page(403, "Not registered", f"This Google account is not registered for the course. Your account ID (sub): {sub}", [clear])
+    name, value = deps.session_cookie_header(req.ctx, user_id)
+    if _secure(req.ctx) and "; Secure" not in value:
+        value += "; Secure"
+    return Response(303, b"", "text/plain; charset=utf-8", [("Location", "/ui/"), (name, value), clear])
 
 
 # ---------------------------------------------------------------- 登録の CLI

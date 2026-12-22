@@ -4,8 +4,12 @@ import base64
 import contextlib
 import json
 import sqlite3
+import ssl
 import time
 import unittest
+import unittest.mock
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
 from n1.api import auth_google
@@ -242,6 +246,139 @@ class GoogleLoginTest(TempDirTest):
         c = Client(self.app)
         self.assertEqual(c.get("/demo/login?role=student").status, 200)
         self.assertEqual(c.get("/me").json()["display_name"], "Demo Student")
+
+
+class GoogleHardeningTest(GoogleLoginTest):
+    """レビュー（P2）の指摘への対応。GoogleLoginTest の setUp を使う（継承のテストも再実行される）。"""
+
+    def test_replayed_state_cookie_is_rejected(self):
+        c = Client(self.app)
+        _, q = self.start(c)
+        old = c.cookies[auth_google.OAUTH_COOKIE]
+        self.assertEqual(self.callback(c, q).status, 303)
+        c.cookies[auth_google.OAUTH_COOKIE] = old  # 署名も期限も正しい古い cookie を送り直す
+        self.assertEqual(self.callback(c, q).status, 400)
+        # 使用済みの記録はハッシュだけ
+        with contextlib.closing(db.connect(self.db_path)) as conn:
+            rows = [r[0] for r in conn.execute("SELECT state_hash FROM google_used_states")]
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn(q["state"], rows)
+
+    def test_missing_code_clears_cookie_and_shows_page(self):
+        c = Client(self.app)
+        _, q = self.start(c)
+        r = c.get(f"/auth/google/callback?state={q['state']}")
+        self.assertEqual(r.status, 422)
+        self.assertIn("text/html", r.header("Content-Type"))
+        self.assertIn("Max-Age=0", [v for k, v in r.headers if k == "Set-Cookie"][0])
+
+    def test_unregistered_page_shows_sub_but_not_email(self):
+        c = Client(self.app)
+        _, q = self.start(c)
+        self.fake.overrides = {"sub": "sub-unknown-77", "email": "who@example.com"}
+        r = self.callback(c, q)
+        self.assertEqual(r.status, 403)
+        self.assertIn("sub-unknown-77", r.text)
+        self.assertNotIn("who@example.com", r.text)
+
+    def test_audience_list_with_correct_azp_passes(self):
+        c = Client(self.app)
+        _, q = self.start(c)
+        self.fake.overrides = {"aud": [CLIENT_ID, "other"], "azp": CLIENT_ID}
+        self.assertEqual(self.callback(c, q).status, 303)
+
+    def test_cookies_secure_when_public_url_is_https(self):
+        c = Client(self.app)
+        r, q = self.start(c)
+        self.assertIn("Secure", [v for k, v in r.headers if k == "Set-Cookie"][0].split("; "))
+        ok = self.callback(c, q)
+        cookies = [v for k, v in ok.headers if k == "Set-Cookie"]
+        self.assertEqual(len(cookies), 2)
+        for value in cookies:
+            self.assertIn("Secure", value.split("; "))
+
+    def test_cookies_not_forced_secure_on_http(self):
+        http_cfg = GoogleConfig(CLIENT_ID, CLIENT_SECRET, "http://localhost:8765/auth/google/callback")
+        app = make_app(Config(data_dir=self.tmp / "d2", secret=b"k" * 32, demo_materials_repo=REPO, google=http_cfg, google_exchange=self.fake))
+        r = Client(app).get("/auth/google/start")
+        self.assertNotIn("Secure", [v for k, v in r.headers if k == "Set-Cookie"][0].split("; "))
+
+    def test_demo_login_cookie_unchanged_without_secure_flag(self):
+        r = Client(self.app).get("/demo/login?role=student")
+        self.assertNotIn("Secure", r.header("Set-Cookie").split("; "))
+
+    def test_secret_not_logged_on_failures(self):
+        c = Client(self.app)
+        _, q = self.start(c)
+        self.fake.fail = True
+        with self.assertLogs("n1.api.auth_google", level="DEBUG") as logs:
+            self.callback(c, q)
+        self.assertNotIn(CLIENT_SECRET, "\n".join(logs.output))
+
+    def test_secret_file_with_wide_permissions_warns_without_value(self):
+        f = self.tmp / "wide.txt"
+        f.write_text("wide-secret-value\n")
+        f.chmod(0o644)
+        env = {"N1_GOOGLE_CLIENT_ID": "id", "N1_GOOGLE_CLIENT_SECRET_FILE": str(f), "N1_PUBLIC_BASE_URL": "https://x.example"}
+        with self.assertLogs("n1.api.auth_google", level="WARNING") as logs:
+            self.assertIsNotNone(load_google_config(env))
+        text = "\n".join(logs.output)
+        self.assertIn("0600", text)
+        self.assertNotIn("wide-secret-value", text)
+        f.chmod(0o600)
+        with self.assertNoLogs("n1.api.auth_google", level="WARNING"):
+            load_google_config(env)
+
+
+class ExchangeCodeTest(unittest.TestCase):
+    class _Resp:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return self.body
+
+    def test_fixed_url_post_and_no_custom_tls_context(self):
+        seen = {}
+
+        class Opener:
+            def open(self, request, timeout=None):
+                seen["url"] = request.full_url
+                seen["method"] = request.get_method()
+                seen["data"] = request.data
+                return ExchangeCodeTest._Resp(b'{"id_token": "x"}')
+
+        with unittest.mock.patch.object(auth_google, "_build_opener", return_value=Opener()):
+            self.assertEqual(auth_google.exchange_code(CFG, "c0de"), {"id_token": "x"})
+        self.assertEqual(seen["url"], "https://oauth2.googleapis.com/token")
+        self.assertEqual(seen["method"], "POST")
+        self.assertIn(b"code=c0de", seen["data"])
+        # 本物の opener：リダイレクトに従わず、TLS の context を差し替えていない（既定の検証のまま）
+        opener = auth_google._build_opener()
+        self.assertTrue(any(isinstance(h, auth_google._NoRedirect) for h in opener.handlers))
+        for h in opener.handlers:
+            if isinstance(h, urllib.request.HTTPSHandler):
+                ctx = h._context  # 既定の context（証明書とホスト名を検証する）。緩めていない
+                if ctx is not None:
+                    self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+                    self.assertTrue(ctx.check_hostname)
+        self.assertIsNone(auth_google._NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://evil.example/"))
+
+    def test_redirect_is_failure_without_secret_in_message(self):
+        class Opener:
+            def open(self, request, timeout=None):
+                raise urllib.error.HTTPError(request.full_url, 302, "Found", {}, None)
+
+        with unittest.mock.patch.object(auth_google, "_build_opener", return_value=Opener()):
+            with self.assertRaises(auth_google.GoogleLoginError) as cm:
+                auth_google.exchange_code(CFG, "c0de")
+        self.assertNotIn(CLIENT_SECRET, str(cm.exception))
 
 
 class GoogleDisabledTest(TempDirTest):
