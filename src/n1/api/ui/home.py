@@ -42,6 +42,12 @@ def professor_exam_versions(conn, user_id: str) -> list[dict]:
     return out
 
 
+def prof_entries() -> str:
+    """教授の入口：学生の一覧（/ui/roster）と口頭試問の予約（/ui/schedule）。"""
+    return (f'<p class="home-links">{views.link_button(t("home_roster"), "/ui/roster")} '
+            f'{views.link_button(t("home_schedule"), "/ui/schedule")}</p>')
+
+
 def home_m9(conn, services: svc.Services, exam_versions: list[dict]) -> Raw:
     """教授の一覧：ExamVersion ごとの M9 バッチと、バッチを走らせるフォーム。"""
     if services.grading.list_batches is None:
@@ -68,6 +74,7 @@ def home(req: Request) -> Response:
                 (user.user_id,),
             ).fetchall()
             main = views.panel(t("panel_my_attempts"), views.attempt_rows(rows, show_student=False))
+            main += "".join(str(views.stage_entry(r["attempt_id"], r["state"])) for r in rows)
             return common.html_response(t("home_title_student"), main, user=user)
 
         rows = conn.execute(
@@ -78,7 +85,8 @@ def home(req: Request) -> Response:
         ).fetchall()
         exam_versions = professor_exam_versions(conn, user.user_id)
         change = svc.for_ctx(req.ctx).change
-        main = views.panel(t("panel_course_attempts"), views.attempt_rows(rows, show_student=True))
+        main = prof_entries()
+        main += views.panel(t("panel_course_attempts"), views.attempt_rows(rows, show_student=True))
         main += views.panel(t("panel_release"), views.exam_version_rows(
             exam_versions, release_connected=change.release is not None, request_id=common.new_request_id()))
         main += views.panel(t("panel_m9"), home_m9(conn, svc.for_ctx(req.ctx), exam_versions))

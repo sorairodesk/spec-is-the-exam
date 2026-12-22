@@ -10,9 +10,10 @@ from typing import Any
 
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, N1Error
-from n1.grading import grade as grade_mod
-from n1.grading import m9 as m9_mod
+from n1.grading.m9 import FLAG as M9_FLAG  # 区分の名前（値だけ。呼び出しは差し込み口を通す）
 from n1.grading.score import Pending, score_json
+from n1.web import services as svc
+from n1.web.strings import t
 
 CHOICES = ("right", "partly", "wrong")
 FLAG_STATES = ("ORAL_PENDING", "READY")
@@ -47,19 +48,20 @@ def summarize(req, conn, row: dict) -> dict:
     out = {**row, "before": None, "after": None, "total": None, "flagged": False}
     if AttemptState(row["state"]) not in common.GRADING_STATES:
         return out
+    grading = svc.for_ctx(req.ctx).grading
     try:
-        state = grade_mod.current_grade(conn, row["attempt_id"], resolver=common.resolver(req),
-                                        machine_inputs=common.machine_inputs(req))
-        view = grade_mod.grade_view(state)
+        state = svc.require(grading.current_grade, t("nc_grade"))(
+            conn, row["attempt_id"], resolver=common.resolver(req), machine_inputs=common.machine_inputs(req))
+        view = svc.require(grading.grade_view, t("nc_grade"))(state)
     except (N1Error, RuntimeError, ValueError):
         return out
     out["before"], out["after"], out["total"] = view.get("p1"), view.get("p2"), view.get("total")
     pending = bool(view.get("pending")) and row["state"] in FLAG_STATES
     try:
-        cls = m9_mod.classification(conn, row["attempt_id"])
+        cls = svc.require(grading.classification, t("nc_m9"))(conn, row["attempt_id"])
     except Exception:  # M9 の表がない環境でも一覧は出す
         cls = None
-    out["flagged"] = pending or bool(cls and cls.get("category") == m9_mod.FLAG)
+    out["flagged"] = pending or bool(cls and cls.get("category") == M9_FLAG)
     return out
 
 
@@ -110,9 +112,10 @@ def slide_current(rubric, factors: dict, field: str, score: Any) -> str | None:
 
 def student_grade(req, conn, attempt_id: str) -> dict | None:
     """1 人分：p1・p2・total と、v2 なら項目ごとの点と満点。FROZEN より前は None。"""
-    state = grade_mod.current_grade(conn, attempt_id, resolver=common.resolver(req),
-                                    machine_inputs=common.machine_inputs(req))
-    view = grade_mod.grade_view(state)
+    grading = svc.for_ctx(req.ctx).grading
+    state = svc.require(grading.current_grade, t("nc_grade"))(
+        conn, attempt_id, resolver=common.resolver(req), machine_inputs=common.machine_inputs(req))
+    view = svc.require(grading.grade_view, t("nc_grade"))(state)
     rubric = state["rubric"]
     items = []
     if rubric.has_items:

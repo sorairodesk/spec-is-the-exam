@@ -4,6 +4,7 @@ GitHub の取得は偽の intake で行い、ネットワークを使わない�
 学生コードは文字列・バイト列として渡すだけで、読み込みも実行もしない。
 """
 
+import dataclasses
 import json
 import unittest
 from unittest import mock
@@ -238,10 +239,10 @@ class AgainStepTest(Fixture):
 
     def test_slides_module_missing_shows_not_connected(self):
         self.to_frozen()
-        with mock.patch.object(submit_steps, "slides_api", return_value=None):
-            page = self.student.get(self.path()).text
-            self.assertIn("Slides upload: Not connected", page)
-            r = self.upload(PDF, request_id="ui-" + "c" * 32, revision="3")
+        svc.install(self.app.ctx, dataclasses.replace(svc.for_ctx(self.app.ctx), slides=svc.SlidesSlot()))
+        page = self.student.get(self.path()).text
+        self.assertIn("Slides upload: Not connected", page)
+        r = self.upload(PDF, request_id="ui-" + "c" * 32, revision="3")
         self.assertEqual(r.status, 503, r.text[:200])
 
     def test_revising_opens_code_resubmission_with_main_default(self):

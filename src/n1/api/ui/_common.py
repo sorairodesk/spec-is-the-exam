@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from contextvars import ContextVar
 from functools import wraps
 from typing import Any, Callable
 from urllib.parse import parse_qs
@@ -19,6 +20,7 @@ from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, N1Err
 from n1.core import attempts
 from n1.web import views
 from n1.web.format import STATE_ORDER
+from n1.web.pages import common_stages
 from n1.web.strings import t
 
 GENERATION_STATES = (AttemptState.AUTHORING, AttemptState.REVISING)  # 設計 §3.2・M2
@@ -31,24 +33,51 @@ P2_INPUT_STATES = tuple(AttemptState(s) for s in STATE_ORDER[STATE_ORDER.index("
 MAX_FORM_FIELDS = 400
 
 
+_CURRENT_REQUEST: ContextVar[Request | None] = ContextVar("n1_ui_request", default=None)
+
+
 def page(handler: Callable[[Request], Response]) -> Callable[[Request], Response]:
-    """N1Error を HTML のエラー画面にする（JSON の API とは別の入口）。"""
+    """N1Error を HTML のエラー画面にする（JSON の API とは別の入口）。
+
+    処理の間だけ、いまの Request を覚える（段階の線のリンクが、URL の attempt_id を知るため）。
+    """
 
     @wraps(handler)
     def wrapped(req: Request) -> Response:
+        token = _CURRENT_REQUEST.set(req)
         try:
             return handler(req)
         except N1Error as exc:
             title = views.error_title(exc.status)
             body = views.layout(title, views.error_body(exc.status, exc.code, exc.message))
             return Response.html(body, exc.status)
+        finally:
+            _CURRENT_REQUEST.reset(token)
 
     return wrapped
 
 
+def stage_links(user: Any) -> dict[int, str] | None:
+    """学生本人の画面だけ、開ける段階の {番号: URL} を返す。ほかは None（線はリンクにしない）。
+
+    開ける段階は Attempt の状態で決まる（判定は common_stages）。短い別の接続で読むだけで、書き込まない。
+    """
+    req = _CURRENT_REQUEST.get()
+    attempt_id = req.path_params.get("attempt_id") if req is not None else None
+    if not attempt_id or user is None:
+        return None
+    with deps.open_db(req) as conn:
+        row = conn.execute("SELECT state, student_id FROM attempts WHERE attempt_id=?", (attempt_id,)).fetchone()
+    if row is None or row["student_id"] != user.user_id:
+        return None
+    return common_stages.stage_links(attempt_id, row["state"])
+
+
 def html_response(title: str, main: Any, *, user: Any = None, notice: str | None = None, status: int = 200,
                   stage: int | None = None) -> Response:
-    return Response.html(views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage), status)
+    links = stage_links(user) if stage else None
+    return Response.html(
+        views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage, stage_links=links), status)
 
 
 def read_form(req: Request) -> dict[str, list[str]]:

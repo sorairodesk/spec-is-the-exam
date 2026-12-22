@@ -6,7 +6,7 @@ U1 の担当は、ここに部品を足すだけにする（既存の部品の�
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from n1.api.render import Raw, escape as e, join_raw
 from n1.web.format import STATE_ORDER
@@ -151,14 +151,24 @@ def state_steps(state: str) -> Raw:
     return Raw(f'<ol class="steps" aria-label="{e(t("state_steps_label"))}">' + "".join(items) + "</ol>")
 
 
-def stage_bar(current: int, total: int = STUDENT_STAGES) -> Raw:
-    """学生の画面の上に置く、段階を示す細い線。current 番目（1 始まり）まで色を付ける。"""
+def stage_bar(current: int, total: int = STUDENT_STAGES, links: Mapping[int, str] | None = None) -> Raw:
+    """学生の画面の上に置く、段階を示す細い線。current 番目（1 始まり）まで色を付ける。
+
+    links は {段階の番号: URL}（開ける段階だけ。判定はサーバー側）。あれば、その段の線を URL へのリンクにする。
+    """
     bars = []
     for i in range(1, total + 1):
         css = "stage done" if i < current else ("stage current" if i == current else "stage")
-        bars.append(f'<li class="{css}"></li>')
+        href = (links or {}).get(i)
+        if href:
+            name = e(t(f"stage_name_{i}"))
+            aria = ' aria-current="step"' if i == current else ""
+            bars.append(f'<li class="{css}"><a href="{e(href)}" title="{name}" aria-label="{name}"{aria}></a></li>')
+        else:
+            bars.append(f'<li class="{css}"></li>')
     label = t("student_stage_label", current=current, total=total)
-    return Raw(f'<ol class="stage-bar" role="img" aria-label="{e(label)}">' + "".join(bars) + "</ol>")
+    role = "" if links else ' role="img"'
+    return Raw(f'<ol class="stage-bar"{role} aria-label="{e(label)}">' + "".join(bars) + "</ol>")
 
 
 # ---------------------------------------------------------------- 表

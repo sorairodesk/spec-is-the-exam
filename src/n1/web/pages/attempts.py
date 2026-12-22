@@ -6,7 +6,8 @@ import json
 from typing import Any, Iterable
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import kv_table, link_table, state_steps, table
+from n1.web.components import kv_table, link_button, link_table, state_steps, table
+from n1.web.pages import common_stages
 from n1.web.format import jst, pretty_json, short, state_label
 from n1.web.strings import t
 
@@ -26,6 +27,18 @@ def attempt_rows(rows: Iterable[Any], *, show_student: bool) -> Raw:
     if not body:
         return Raw(f"<p>{e(t('attempts_none'))}</p>")
     return link_table(headers, body)
+
+
+# ---------------------------------------------------------------- 学生の入口（今の状態に合う段階へ）
+
+
+def stage_entry(attempt_id: str, state: str) -> Raw:
+    """学生が次に進む段階への入口。状態に合う段階がなければ空。"""
+    stage = common_stages.entry_stage(state)
+    if stage is None:
+        return Raw("")
+    label = t("stage_continue", name=common_stages.stage_name(stage))
+    return Raw(f'<p class="stage-entry">{link_button(label, common_stages.stage_url(attempt_id, stage))}</p>')
 
 
 # ---------------------------------------------------------------- 概要
