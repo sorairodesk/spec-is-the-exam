@@ -53,7 +53,7 @@ class LoginAndListTest(UiTest):
         prof = self.login("professor")
         page = prof.get("/ui/").text
         self.assertIn("<h1>Professor</h1>", page)
-        self.assertIn("デモ学生", page)
+        self.assertIn("Demo Student", page)
         self.assertIn("Releasing the change card (L4): Not connected", page)
 
     def test_switch_roles_inside_own_course(self):

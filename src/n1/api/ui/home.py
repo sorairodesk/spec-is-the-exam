@@ -67,7 +67,7 @@ def home(req: Request) -> Response:
     with open_db(req) as conn:
         user = current_user(req, conn)
         if user is None:
-            return common.html_response(t("home_login_title"), views.login_page())
+            return common.html_response(t("home_login_title"), views.login_page(req.ctx.google is not None))
         if user.role == "student":
             rows = conn.execute(
                 "SELECT attempt_id, state, revision, deadline_utc FROM attempts WHERE student_id=? ORDER BY attempt_id",

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from n1.api.render import Raw, escape as e, join_raw
-from n1.web.components import advance_button, hidden
+from n1.web.components import advance_button, hidden, link_button
 from n1.web.strings import t
 
 
-def login_page() -> Raw:
+def login_page(google_enabled: bool = False) -> Raw:
+    # Google のボタンは、サーバーに Google の設定があるときだけ出す
+    google = f'<p>{link_button(t("common_login_google"), "/auth/google/start")}</p>' if google_enabled else ""
     return Raw(
         '<section class="panel card">'
+        f'{google}'
         f'<p>{e(t("common_login_intro"))}</p>'
         '<div class="side-by-side">'
         f'<form method="post" action="/ui/login"><h2>{e(t("common_login_student_heading"))}</h2>'

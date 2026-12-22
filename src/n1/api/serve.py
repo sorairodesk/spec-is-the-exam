@@ -10,6 +10,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 from n1.api.app import Config, make_app
+from n1.api.auth_google import load_google_config
 from n1.api.demo import DEFAULT_MATERIALS_COMMIT
 from n1.contracts import RUNNER_MODES
 
@@ -44,6 +45,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, Confi
         demo_materials_repo=args.materials_repo,
         demo_materials_commit=args.materials_commit,
         runner_mode=args.runner,
+        google=load_google_config(),  # 環境変数がなければ None（デモログインだけ）
     )
     return args, config
 

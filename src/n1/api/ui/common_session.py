@@ -50,7 +50,7 @@ def static_part(req: Request) -> Response:
 @router.get("/ui/login")
 @common.page
 def login_form(req: Request) -> Response:
-    return common.html_response(t("home_login_title"), views.login_page())
+    return common.html_response(t("home_login_title"), views.login_page(req.ctx.google is not None))
 
 
 @router.post("/ui/login")
