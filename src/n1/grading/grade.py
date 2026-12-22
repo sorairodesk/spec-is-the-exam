@@ -2,8 +2,9 @@
 
 - 教授が付ける枠（P1 判断・仕様の改訂・転換判断）は `grades` に state='scoring' の行を追記して持つ。
   最新の行が今の入力で、送られなかった項目は直前の行の値を引き継ぐ。
-- 機械の枠（P1 契約・P1 追跡・F2P・P2P）は `MachineInputs` から受け取る。interfaces §9.6 の
-  `runs.purpose`（`p1_contract`・`p2_contract` など）を L1・L2 が足すまでは既定で「未接続」の未判定を返す。
+- 機械の枠（P1 契約・F2P・P2P）は既定で `machine.runs_machine_inputs` が runs・run_cases から読む
+  （interfaces §9.6 の `runs.purpose`）。`MachineInputs` を渡せば差し替えられる。P1 対応（P1-TRACE）は
+  まだ供給元がなく「未接続」の未判定になる。
 - READY（教授だけ）：予測の確定、口頭2問（三点照合が通る今の記録）、Quiz 2問の採点（Q4 を含む）、
   教授の枠の入力がそろっていること。そろわなければ 409。state='ready' の成績の行を遷移と同じ取引で書く。
 - FINAL（教授だけ）：READY の後。口頭を照合し直し、全枠が判定済みであること。state='final'・finalized_by の
@@ -25,6 +26,9 @@ from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
 from n1.grading import evidence, oral, quiz
+from n1.grading import m8 as m8_mod
+from n1.grading import m9 as m9_mod
+from n1.grading import machine as machine_mod
 from n1.grading._store import idempotent_write, request_body_sha
 from n1.grading.score import (
     LEVELS_10,
@@ -60,13 +64,16 @@ def no_machine_inputs(conn: sqlite3.Connection, attempt_id: str) -> Mapping[str,
 def _machine_sub(raw: Mapping[str, Any]) -> dict[str, Score]:
     """MachineInputs の戻り値を枠の内訳にする。
 
-    形：{"p1_contract": {"passed", "denominator"}, "p1_trace": {...}, "f2p": {...}, "p2p": {...},
-    "p1_run_id": str, "p2_run_id": str}。欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
+    形：{"p1_contract": {"passed", "denominator"} か {"pending": 理由}, "p1_trace": {...}, "f2p": {...},
+    "p2p": {...}, "p1_run_id": str, "p2_run_id": str, "runs": {...}, "fake_runner": bool}。
+    欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
     """
     def ratio(name: str, points: int, label: str) -> Score:
         item = raw.get(name)
         if item is None:
             return Pending(f"{label} が未接続")
+        if item.get("pending"):
+            return Pending(str(item["pending"]))
         return ratio_points(item.get("passed"), item.get("denominator"), points, name=label)
 
     contract = raw.get("p1_contract")
@@ -175,7 +182,10 @@ def current_grade(
     """今の記録から計算した成績（値は Score）と、その材料の状態。"""
     att = attempts.get_attempt(conn, attempt_id)
     ev = get_exam_version(conn, att.exam_version_id)
-    raw = (machine_inputs or no_machine_inputs)(conn, attempt_id) or {}
+    if machine_inputs is None:
+        raw = machine_mod.runs_machine_inputs(conn, attempt_id, resolver=resolver)
+    else:
+        raw = machine_inputs(conn, attempt_id) or {}
     sub: dict[str, Score] = dict(_machine_sub(raw))
 
     m5 = prediction_mod.score_attempt(conn, attempt_id, resolver)
@@ -200,6 +210,11 @@ def current_grade(
         "oral": o_status,
         "professor_inputs": prof,
         "run_ids": {"p1": raw.get("p1_run_id"), "p2": raw.get("p2_run_id")},
+        "machine": {
+            "runs": raw.get("runs") or {},
+            "fake_runner": bool(raw.get("fake_runner")),
+            "maintenance": raw.get("maintenance") or {},
+        },
         "answer_key_version": _answer_key_version(conn, attempt_id, resolver),
     }
 
@@ -219,6 +234,7 @@ def grade_view(state: Mapping) -> dict:
         "oral": {q: {"score": score_json(s["score"]), "record": s["record"], "problems": s["problems"]}
                  for q, s in state["oral"].items()},
         "pending": pending_slots(state["grade"]),
+        "machine": state["machine"],
         "answer_key_version": state["answer_key_version"],
     }
 
@@ -231,6 +247,8 @@ def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, fi
     components["oral_ids"] = {q: (s["record"] or {}).get("oral_id") for q, s in state["oral"].items()}
     components["quiz"] = {str(slot): {"quiz_id": s["quiz_id"], "answer_id": (s["record"] or {}).get("answer_id")}
                           for slot, s in state["quiz"].items()}
+    # 偽の実行器（runner="fake"）の Run で採点したかを成績に残す（interfaces §9.6）
+    components["machine"] = state["machine"]
     sql = (
         "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, p1_run_id, p2_run_id, answer_key_version,"
         " components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)"
@@ -298,10 +316,15 @@ def mark_ready(
     if missing:
         raise StateConflict("READY へ進む採点が足りない: " + "、".join(missing))
     sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="ready", finalized_by=None)
-    response = {"grade_id": grade_id, "grade": grade_json(state["grade"])}
+    # READY → M8（設計 §6.2）：同じ成績に対する M8 を同じ取引で残す
+    ev = get_exam_version(conn, att.exam_version_id)
+    m8 = m8_mod.compute(conn, attempt_id, state["grade"], ev.manifest.get("rules") or {})
+    response = {"grade_id": grade_id, "grade": grade_json(state["grade"]),
+                "m8": {k: m8[k] for k in ("format_gap", "delta", "source", "fallback_reason")}}
     new_att = attempts.transition(
         conn, attempt_id, to_state=target, expected_revision=expected_revision, request_id=request_id,
-        body_sha=body_sha, actor_id=actor_id, effects=[(sql, params)], response=response,
+        body_sha=body_sha, actor_id=actor_id, effects=[(sql, params), m8_mod.m8_effect(attempt_id, grade_id, m8)],
+        response=response,
     )
     return {**response, "attempt": attempts.attempt_to_dict(new_att)}, False
 
@@ -331,6 +354,12 @@ def finalize(
     missing = _missing_for_ready(state) + pending_slots(state["grade"])
     if missing:
         raise StateConflict("確定できない（未判定・欠測）: " + "、".join(dict.fromkeys(missing)))
+    if not _same_as_latest_ready(conn, attempt_id, state):
+        raise StateConflict("READY のあとに成績が変わった。refresh_ready で M8 を取り直してから確定する")
+    # M9 は READY → M8 → 分類・精読／抽選 → FINAL（設計 §6.2）。①か②に入っていなければ確定しない
+    cls = m9_mod.classification(conn, attempt_id)
+    if cls is None or cls["category"] not in (m9_mod.FLAG, m9_mod.SAMPLE):
+        raise StateConflict("M9 の分類（①フラグか②抽選の母集団）に入っていない")
     sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="final", finalized_by=actor_id)
     response = {"grade_id": grade_id, "grade": grade_json(state["grade"])}
     new_att = attempts.transition(
@@ -338,6 +367,71 @@ def finalize(
         body_sha=body_sha, actor_id=actor_id, effects=[(sql, params)], response=response,
     )
     return {**response, "attempt": attempts.attempt_to_dict(new_att)}, False
+
+
+_GRADE_KEYS = ("slots", "p1", "p2", "total")
+
+
+def _latest_ready(conn: sqlite3.Connection, attempt_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM grades WHERE attempt_id=? AND state='ready' ORDER BY rowid DESC LIMIT 1", (attempt_id,)
+    ).fetchone()
+
+
+def _same_as_latest_ready(conn: sqlite3.Connection, attempt_id: str, state: Mapping) -> bool:
+    row = _latest_ready(conn, attempt_id)
+    if row is None:
+        return False
+    stored = json.loads(row["components_json"])
+    now = grade_json(state["grade"])
+    return all(stored.get(k) == now[k] for k in _GRADE_KEYS)
+
+
+def refresh_ready(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    *,
+    actor_id: str,
+    resolver: Resolver | None = None,
+    machine_inputs: MachineInputs | None = None,
+) -> tuple[dict, bool]:
+    """READY のまま、今の記録で成績と M8 を取り直す（P3-4）。(応答, 変化なしか)。
+
+    READY では機械の枠が未判定でもよいので、READY のあとに Run が揃えば M8 の②が算出できるようになる。
+    成績が最新の READY の行と同じで M8 もあれば何も書かない。違えば成績（state='ready'）と M8 を追記する。
+    """
+    att = attempts.get_attempt(conn, attempt_id)
+    if not attempts.is_course_professor(conn, att.course_id, actor_id):
+        raise Forbidden("成績を取り直せるのはコースの教授だけ")
+    if att.state != AttemptState.READY:
+        raise StateConflict(f"{att.state.value} では成績を取り直せない（READY だけ）")
+    if conn.in_transaction:
+        raise RuntimeError("refresh_ready は取引の外から呼ぶ")
+    state = current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
+    latest = _latest_ready(conn, attempt_id)
+    if latest is not None and _same_as_latest_ready(conn, attempt_id, state) \
+            and m8_mod.m8_result(conn, attempt_id, latest["grade_id"]) is not None:
+        return {"grade_id": latest["grade_id"], "m8": m8_mod.m8_result(conn, attempt_id, latest["grade_id"])}, True
+    ev = get_exam_version(conn, att.exam_version_id)
+    m8 = m8_mod.compute(conn, attempt_id, state["grade"], ev.manifest.get("rules") or {})
+    sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="ready", finalized_by=None)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if attempts.get_attempt(conn, attempt_id).revision != att.revision:
+            raise StateConflict("取り直しの途中で Attempt が変わった")
+        conn.execute(sql, params)
+        conn.execute(*m8_mod.m8_effect(attempt_id, grade_id, m8))
+        conn.execute(
+            "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc) VALUES (?,?,?,?,?,?)",
+            (new_id("ev_"), actor_id, "grade.refresh_ready", attempt_id,
+             canonical.dumps({"grade_id": grade_id}).decode("utf-8"), utc_now()),
+        )
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return {"grade_id": grade_id, "m8": m8_mod.m8_result(conn, attempt_id, grade_id)}, False
 
 
 def final_grade(conn: sqlite3.Connection, attempt_id: str) -> dict | None:

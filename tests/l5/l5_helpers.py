@@ -24,6 +24,7 @@ from n1.core.db import new_id
 MATERIALS = REPO_ROOT / "materials"
 
 L5_ITEMS = (
+    "cases/index.json",
     "cards/C1.json",
     "cards/C2.json",
     "cards/C6.json",
@@ -162,8 +163,10 @@ def to_predicting(conn, attempt_id: str, student_id: str) -> None:
     for slot, kind in ((1, "YES"), (2, "NO")):
         qid = f"quiz-{attempt_id}-{slot}"
         effects.append((
-            "INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id) VALUES (?,?,?,?,?,?,?)",
-            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2"),
+            "INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id, problem_json)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2",
+             canonical.dumps({"quiz_id": qid, "slot": slot}).decode("utf-8")),
         ))
         effects.append((
             "INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES (?,?)",
@@ -240,15 +243,31 @@ def stub_machine_inputs(conn, attempt_id: str) -> dict:
     return MACHINE_INPUTS
 
 
-def add_day4_rows(conn, attempt_id: str) -> None:
-    """FINAL の証拠に要る M8・M9 の行（Day 4 の L5 が書く。ここでは fixture）。"""
-    grade_id = conn.execute(
-        "SELECT grade_id FROM grades WHERE attempt_id=? AND state='ready' ORDER BY rowid DESC LIMIT 1", (attempt_id,)
-    ).fetchone()["grade_id"]
+def add_run(conn, run_id: str, snapshot_id: str, purpose: str, verdicts: dict, *,
+            status: str = "ok", runner: str = "podman", attempt_id: str | None = None) -> None:
+    """runs・run_cases の行（L2 の contract_run が書く形の fixture）。verdicts は case_id → verdict。"""
+    result = {"runner": runner}
+    if status == "infra_error":
+        result["infra_reason"] = "worker_timeout"
+    phase = "P1" if snapshot_id.endswith("-p1") else "P2"
     conn.execute(
-        "INSERT INTO m8_results(attempt_id, grade_id, format_gap_json, delta_json, source) VALUES (?,?,'{}','{}','student_revision')",
-        (attempt_id, grade_id),
+        "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, purpose, phase, status, result_json)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (run_id, "ev1", attempt_id or snapshot_id.split("-")[1], snapshot_id, purpose, phase, status, json.dumps(result)),
     )
+    for cid, verdict in verdicts.items():
+        conn.execute(
+            "INSERT INTO run_cases(run_id, case_id, outcome, verdict, observation_json) VALUES (?,?,?,?,'{}')",
+            (run_id, cid, "invalid" if verdict in (None, "invalid") else "ok", verdict),
+        )
+
+
+def case_index() -> dict:
+    return read_json("cases/index.v2.json")
+
+
+def add_day4_rows(conn, attempt_id: str) -> None:
+    """FINAL の証拠に要る M9 の行（fixture）。M8 は READY の遷移が書く。抽選の本体は test_m9 で確かめる。"""
     conn.execute(
         "INSERT OR IGNORE INTO m9_batches(batch_id, exam_version_id, cutoff_jst) VALUES ('b1','ev1','2026-12-25T00:00:00+09:00')"
     )

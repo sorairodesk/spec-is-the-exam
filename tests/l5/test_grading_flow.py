@@ -2,6 +2,7 @@
 
 import json
 from fractions import Fraction as F
+from unittest import mock
 
 from n1.contracts import Forbidden, IdempotencyConflict, InvalidRequest, NotFound, RevisionConflict, StateConflict
 from n1.core import db
@@ -179,7 +180,8 @@ class OralTest(FlowBase):
 
 class Q4Test(FlowBase):
     def test_no_scorer_is_409(self):
-        with self.assertRaises(StateConflict):
+        # L4 の score_machine が入っても、供給元が無い場合の挙動を確かめられるよう既定を外す
+        with mock.patch.object(quiz, "default_machine_scorer", return_value=None), self.assertRaises(StateConflict):
             self.q4(1, 1, 1, scorer=None)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM quiz_scores").fetchone()[0], 0)
 
@@ -198,9 +200,15 @@ class Q4Test(FlowBase):
         self.assertIsInstance(status[2]["score"], Pending)
 
     def test_rescore_and_levels(self):
-        self.q4(1, 1, 1)
-        with self.assertRaises(StateConflict):
-            self.q4(1, 0, 0)
+        first, _ = self.q4(1, 1, 1)
+        self.assertEqual(first["seq"], 1)
+        # 訂正は seq を1つ進めた行の追記。今の点は seq が最大の行（L1 39d8dbc の quiz_scores.seq）
+        second, _ = self.q4(1, 0, 0)
+        self.assertEqual(second["seq"], 2)
+        rows = self.conn.execute("SELECT seq, q4_mech FROM quiz_scores WHERE quiz_id='quiz-a1-1' ORDER BY seq").fetchall()
+        self.assertEqual([(r["seq"], r["q4_mech"]) for r in rows], [(1, "1"), (2, "0")])
+        status = quiz.quiz_status(self.conn, "a1")[1]
+        self.assertEqual((status["record"]["seq"], status["record"]["q4_a"]), (2, "0"))
         for a, b in ((2, 0), ({"num": 1, "den": 3}, 0), (0.5, 0), (None, 1), ("pending", 1)):
             with self.subTest(a=a, b=b), self.assertRaises(InvalidRequest):
                 self.q4(2, a, b)
@@ -278,10 +286,11 @@ class ReadyFinalTest(FlowBase):
         with self.assertRaises(StateConflict):
             self.oral(oral_body("a1", "q1"), rev=7)
 
-        # 機械の枠が未接続なら確定しない（0 で埋めない）
+        # 機械の枠の Run が無い・未接続なら確定しない（0 で埋めない）。既定は runs から読む
         with self.assertRaises(StateConflict) as cm:
             self.final(inputs=None)
-        self.assertIn("未接続", str(cm.exception))
+        self.assertIn("P1 契約 の Run がない", str(cm.exception))
+        self.assertIn("P1 追跡 が未接続", str(cm.exception))
         # M8・M9 の行（Day 4）が無ければ遷移の証拠不足で 409
         with self.assertRaises(StateConflict):
             self.final()
