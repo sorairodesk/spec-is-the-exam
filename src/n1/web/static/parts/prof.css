@@ -12,3 +12,6 @@
 .prof-decide form { margin: 0; }
 .prof-decide .btn.is-chosen { border-color: var(--accent); font-weight: var(--weight-strong); }
 .prof-points-grid input.input { width: 6em; text-align: right; }
+.m8-tag { font-size: var(--text-sm); color: var(--ink-muted); font-weight: var(--weight-strong); }
+.m8-table th { white-space: nowrap; text-align: left; vertical-align: top; }
+.m8-summary td.num, .m8-summary th:nth-child(n+3) { text-align: right; white-space: nowrap; }
