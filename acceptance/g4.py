@@ -83,7 +83,8 @@ def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks) -> dict:
 
     begun = time.monotonic()
     pair = build_quiz_pair({"library_submission.py": code}, t, runner=runner, run_prefix=prefix)
-    out = {"template": template_path, "seconds": round(time.monotonic() - begun, 1)}
+    out = {"template": template_path, "seconds": round(time.monotonic() - begun, 1), "runs": [
+        {"run_id": i, "status": r.status, "case_timeout": sum(x.outcome == "case_timeout" for x in r.cases)} for i, r in seen.items()]}
     if not k.true("変異の対が成立", isinstance(pair, QuizPair), repr(pair)[:300] if not isinstance(pair, QuizPair) else True):
         return out
     k.eq("対の出どころ", "student_revision", pair.source)
@@ -156,6 +157,8 @@ def main() -> int:
             [r["id"], r.get("ac"), pick(r, "元版", "planned_q2"), pick(r, "元版", "observed_q2"),
              pick(r, "変異版", "planned_q2"), pick(r, "変異版", "observed_q2"), r.get("answer"),
              pick(r, "q2_points", "planned"), pick(r, "q2_points", "observed"), r["status"]] for r in doc["rows"]]), "",
+        "## Run ごとの時間切れと基盤の失敗", "", *c.table(["行", "Run", "状態", "case_timeout"], [
+            [r["id"], x["run_id"], x["status"], x["case_timeout"]] for r in doc["rows"] for x in r.get("runs", [])]), "",
         "## 版", "", *c.table(["行", "元版", "変異版", "Run（元版）", "Run（変異版）", "秒"], [
             [r["id"], r.get("original_sha256"), r.get("mutant_sha256"), pick(r, "元版", "run_id"),
              pick(r, "変異版", "run_id"), r.get("seconds")] for r in doc["rows"]])]

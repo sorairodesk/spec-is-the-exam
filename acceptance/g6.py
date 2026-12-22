@@ -833,14 +833,74 @@ def table_negative(b: Book, row: str, d: Drive, plan: dict, comp: dict, want: di
     c.eq("2問とも参照ペアと理由", [["reference", plan["reason"]]] * 2, [[q["source"], q["fallback_reason"]] for q in qs])
     c.eq("M8 の出所と理由", ["reference", plan["reason"]], [m.get("source"), m.get("reason")])
     c.eq("M9 の区分", [want["m9"]], m9_category(d))
-    for who, name, path in ((d.prof, "教授", f"/ui/attempts/{d.att}"), (d.prof, "教授の1人分", f"/ui/roster/{d.att}")):
-        st, page = who.get(path)
-        text = page if isinstance(page, str) else json.dumps(page)
-        d.facts[f"ui:{path.split('/')[2]}"] = {"http": st, "reference": len(re.findall("reference", text, re.I)),
-                                               "reason": text.count(plan["reason"])}
-    seen = d.facts["ui:attempts"]
-    c.true("教授の画面で、両指標に [reference] と理由が出る", seen["http"] == 200 and seen["reference"] >= 2 and seen["reason"] >= 2,
-           {"attempts": seen, "roster": d.facts["ui:roster"]})
+    st, review = d.prof.get(d.a("review"))
+    api = (review.get("m8") or {}) if isinstance(review, dict) else {}
+    c.eq("review の API の M8（①・②・出所・理由）", [want["gap"], want["delta"], "reference", plan["reason"]],
+         [*(ratio(val((api.get(k) or {}).get("value"))) for k in M8_LABELS), api.get("source"), api.get("fallback_reason")])
+    st, page = d.prof.get(f"/ui/roster/{d.att}")
+    rows = m8_rows(page)
+    d.facts["ui:m8"] = {"http": st, "rows": rows}
+    for metric, label in M8_LABELS.items():
+        shown = ((api.get(metric) or {}).get("value") or {}).get("display")
+        cell = rows.get(label, "")
+        c.true(f"教授の1人分の画面で {label} に値と [reference] が並ぶ",
+               st == 200 and shown is not None and f"<strong>{shown}</strong>" in cell and "[reference]" in cell, cell or "行がない")
+    c.true("教授の1人分の画面の M8 の表に理由が出る", any(plan["reason"] in v for v in rows.values()), rows)
+    c.true("理由が両指標のそれぞれの行に出る（設計 §6.2・附表「[reference]と理由が両指標に出て」）",
+           all(plan["reason"] in rows.get(label, "") for label in M8_LABELS.values()),
+           {k: v for k, v in rows.items() if k in M8_LABELS.values() or plan["reason"] in v})
+    p2 = d.s.q("SELECT spec_sha, code_sha, student_test_sha FROM snapshots WHERE attempt_id=? AND phase='P2'", d.att)[0]
+    orig = d.s.q("SELECT r.result_json FROM quizzes q JOIN runs r ON r.run_id=q.original_run_id WHERE q.attempt_id=?", d.att)
+    shas = [*p2.values(), *(v for r in orig for v in json.loads(r["result_json"])["code_sha256"].values())]
+    c.true("学生の P2 の SHA と問題の元版の SHA が M8 の表に出る",
+           len(shas) > 3 and all(any(s in v for v in rows.values()) for s in shas), {"shas": sorted(set(shas))})
+    st, page = d.stu.get(f"/ui/attempts/{d.att}")
+    c.true("学生の画面に M8 を出さない", st == 200 and not m8_rows(page) and "m8-" not in str(page), f"HTTP {st}")
+
+
+M8_LABELS = {"format_gap": "Format vs. prediction gap", "delta": "Part change"}  # 画面の行の見出し（strings_m8.py）
+
+
+def m8_rows(page) -> dict:
+    """教授の1人分の画面の M8 の表を {見出し: 中身の HTML} にする。表がなければ空。"""
+    m = re.search(r'<table class="m8-table">(.*?)</table>', str(page), re.S)
+    return dict(re.findall(r"<tr><th>(.*?)</th><td>(.*?)</td></tr>", m[1], re.S)) if m else {}
+
+
+def m8_summary_rows(page) -> dict:
+    """教授の一覧の参考集計を {(source, 指標): (n, 中央値の表示)} にする。行が重なれば止める。"""
+    out: dict = {}
+    for tag in re.findall(r'<tr class="m8-row"[^>]*>', str(page)):
+        a = dict(re.findall(r'data-([a-z]+)="([^"]*)"', tag))
+        key = (a.get("source"), a.get("metric"))
+        if key in out:
+            raise Stop(f"参考集計の行が重なる: {key}")
+        out[key] = (a.get("n"), a.get("median"))
+    return out
+
+
+def m8_summary(c: Checks, d: Drive) -> None:
+    """source 別の有効母数と中央値（§9.12）。どの試験も答案は1件なので、期待値はその答案の M8 の値になる。"""
+    e = expected_points(PLAN[d.name])
+    gap = 100 * (1 - e["slots"]["P2-MUTATION"] / (PLAN[d.name]["points"] or DEFAULT_POINTS)["quick_check"])
+    values = {"format_gap": gap, "delta": 100 * (e["p2"] / 60 - e["p1"] / 40)}
+    path = f"/exam-versions/{d.ev}/m8-summary"
+    st, got = d.prof.get(path)
+    c.eq(f"{d.name}: 参考集計の HTTP", 200, st)
+    if st != 200:
+        return
+    st, page = d.prof.get("/ui/roster")
+    shown = m8_summary_rows(page)
+    c.eq(f"{d.name}: 教授の一覧の参考集計は source×指標の4行だけ", 4, len(shown))
+    for source in ("student_revision", "reference"):
+        for metric, v in values.items():
+            want = [1, ratio(v)] if source == PLAN[d.name]["source"] else [0, None]
+            s = got["sources"][source][metric]
+            c.eq(f"{d.name}: {source} の {metric}（n・中央値）", want, [s["n"], ratio(val(s["median"]))])
+            c.eq(f"{d.name}: 画面の {source} の {metric}（n・中央値の表示）",
+                 (str(want[0]), s["median"]["display"] if s["median"] else "—"), shown.get((source, metric)))
+    st, _ = d.stu.get(path)
+    c.eq(f"{d.name}: 学生は参考集計を読めない", 403, st)
 
 
 def table_t1(b: Book, base: Drive, base2: Drive, src: Path, image: str, comp_base: dict) -> None:
@@ -949,11 +1009,9 @@ def table_t2(b: Book, src: Path, drives: dict, tmp: Path) -> None:
     drives["probe"].facts["m5"] = p.get("m5") if isinstance(p, dict) else p
     c.eq("14件を全部選ぶと変化の点は 5×2/14", ratio(F(10, 14)), ratio(got))
     # 参考中央値・有効母数
-    st, batch = nega.prof.get(f"/exam_versions/{nega.ev}/m9/batches")
-    st2, page = nega.prof.get("/ui/roster")
-    text = json.dumps(batch, ensure_ascii=False) + str(page) + str(nega.prof.get(f"/ui/attempts/{nega.att}")[1])
-    c.true("参考中央値と有効母数が source 別に出る", re.search(r"median|中央値", text, re.I),
-           {"median／中央値の出る数": len(re.findall(r"median|中央値", text, re.I))})
+    for d in (base, nega, negb):
+        m8_summary(c, d)
+    b.open["G6-T2"].append("2件以上の値の中央値と、1つの試験に両方の source があるときの分離：合成デモは1授業1人なので HTTP では作れない")
     # 適格0
     from n1.change import eligibility
     mat = src / "materials"
@@ -1197,8 +1255,40 @@ def flow_checks(b: Book, res: common.Result, srv: Server, base: Drive, comp: dic
     res.meta["answer_key_versions"] = sorted(keys, key=str)
 
 
+P2_CODE_RUNS = ("p2_contract", "f2p", "p2p", "mutation")
+
+
+def run_troubles(servers: list[Server], drives: dict) -> list[dict]:
+    """Run ごとの case_timeout と infra_error。わざと起こした分（無限ループの答案、隔離できないサーバー）は印を付けて分ける。"""
+    names = {d.att: n for n, d in drives.items()}
+    out = []
+    for s in servers:
+        for r in s.q("SELECT r.run_id, r.attempt_id, r.purpose, r.status, r.result_json, COUNT(rc.case_id) AS cases,"
+                     " COALESCE(SUM(rc.outcome='case_timeout'),0) AS case_timeout FROM runs r LEFT JOIN run_cases rc USING(run_id)"
+                     " GROUP BY r.run_id ORDER BY r.rowid"):
+            name = names.get(r["attempt_id"], "？")
+            out.append({"server": s.data.name, "drive": name, "run_id": r["run_id"], "purpose": r["purpose"], "status": r["status"],
+                        "cases": r["cases"], "case_timeout": r["case_timeout"],
+                        "infra_reason": json.loads(r["result_json"]).get("infra_reason"),
+                        "deliberate": s.data.name in ("no-podman", "wrong-image") or name == "probe" and r["purpose"] in P2_CODE_RUNS})
+    return out
+
+
+def trouble_table(runs: list[dict]) -> list[str]:
+    rows = []
+    for deliberate, label in ((False, "ふつうの Run"), (True, "わざと起こした Run")):
+        part = [r for r in runs if r["deliberate"] == deliberate]
+        rows.append([label, len(part), sum(r["case_timeout"] > 0 for r in part), sum(r["case_timeout"] for r in part),
+                     sum(r["status"] == "infra_error" for r in part)])
+    bad = [r for r in runs if r["case_timeout"] or r["status"] == "infra_error"]
+    keys = ("server", "drive", "purpose", "status", "cases", "case_timeout", "infra_reason", "deliberate", "run_id")
+    return [*common.table(["区分", "Run", "時間切れのある Run", "case_timeout の件数", "infra_error の Run"], rows), "",
+            *common.table(["サーバー", "答案", "目的", "状態", "件数", "case_timeout", "infra の理由", "わざと", "Run"],
+                          [[r[k] for k in keys] for r in bad])]
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap =argparse.ArgumentParser(description=__doc__.splitlines()[0])
     common.add_common_args(ap)
     ap.add_argument("--image", default="localhost/n1-worker:d3")
     ap.add_argument("--image-digest", required=True, help="固定した worker の Image ID（sha256:...）")
@@ -1262,13 +1352,15 @@ def main() -> int:
     c.eq("自分のコンテナが残っていない", [0, []], [rc, left])
     c.true("自分のサーバーが止まっている", b.servers and all(s.proc.poll() is not None for s in b.servers), len(b.servers))
     b.finish(res)
-    res.extra = {"drives": {n: d.facts for n, d in drives.items()}, "facts": b.facts, "http_log": b.logs}
+    troubles = run_troubles(b.servers, drives)
+    res.extra = {"drives": {n: d.facts for n, d in drives.items()}, "facts": b.facts, "runs": troubles, "http_log": b.logs}
     doc = res.finish()
     body = ["## 行ごとの結果", "", *common.table(["行", "内容", "結果", "照合", "外れ", "外れた照合・未評価の理由"], [
         [r["id"], r.get("title", ""), r["status"], r.get("checks_total", 0), r.get("checks_failed", 0),
          "／".join([i["check"] for i in r.get("failed", [])] + r.get("unevaluated", []))[:600]] for r in doc["rows"]]), "",
         "## 外れた照合", "", *common.table(["行", "照合", "予定", "実測"], [
             [r["id"], i["check"], i["planned"], i["observed"]] for r in doc["rows"] for i in r.get("failed", [])]), "",
+        "## Run ごとの時間切れと基盤の失敗", "", *trouble_table(troubles), "",
         "## 附表の数値例", "", NEGATIVE_PREMISE + "。", "", *common.table(["答案", "P1", "P2", "形式率", "変異", "M8①", "M8②", "出所", "理由"], [
             [n, *(ratio(val(comps[n][k])) for k in ("p1", "p2")), *(drives[n].facts.get("m8", {}).get(k) for k in (
                 "format_rate", "mutation_rate", "gap", "delta", "source", "reason"))] for n in ("nega", "negb") if n in comps])]
