@@ -1,0 +1,173 @@
+"""L5 の HTTP：口頭・Q4・教授の枠・成績・READY・FINAL。
+
+| メソッド・パス | 誰が | 内容 |
+|---|---|---|
+| GET  /attempts/{attempt_id}/orals | 教授 | 口頭カード（対象 SHA・条項・質問版・今の記録と照合の結果） |
+| POST /attempts/{attempt_id}/orals | 教授 | 口頭1問の記録（三点照合） |
+| GET  /attempts/{attempt_id}/quiz_scores | 教授 | Quiz 2問の採点の状態 |
+| POST /quizzes/{quiz_id}/q4 | 教授 | Q4 の人手点（q4_a・q4_b ∈ 0, 1/2, 1） |
+| POST /attempts/{attempt_id}/grade/professor_inputs | 教授 | 教授の枠（P1 判断・仕様の改訂・転換判断） |
+| GET  /attempts/{attempt_id}/grade | 教授・本人 | 教授は今の成績の全体、本人は FINAL の後の確定点だけ |
+| POST /attempts/{attempt_id}/ready | 教授 | ORAL_PENDING → READY |
+| POST /attempts/{attempt_id}/finalize | 教授 | READY → FINAL |
+
+状態を変える要求は X-Request-Id と If-Match（Attempt の revision）が必須。学生への応答に鍵・YES/NO・口頭バンク・
+他人の成績を入れない。テストでは Config に `materials_resolver`・`grading_machine_inputs`・`quiz_machine_scorer`
+を属性として足して差し替える。
+"""
+
+from __future__ import annotations
+
+from n1.api.deps import mutation_headers, open_db, require_user
+from n1.api.router import Request, Response, Router
+from n1.contracts import AttemptState, Forbidden
+from n1.core import attempts
+from n1.grading import grade as grade_mod
+from n1.grading import oral as oral_mod
+from n1.grading import quiz as quiz_mod
+
+router = Router()
+
+
+def _resolver(req: Request):
+    return getattr(req.ctx.config, "materials_resolver", None)
+
+
+def _machine_inputs(req: Request):
+    return getattr(req.ctx.config, "grading_machine_inputs", None)
+
+
+def _machine_scorer(req: Request):
+    scorer = getattr(req.ctx.config, "quiz_machine_scorer", None)
+    return scorer if scorer is not None else quiz_mod.default_machine_scorer()
+
+
+def _headers(replayed: bool, etag: int | None = None) -> list[tuple[str, str]]:
+    headers = []
+    if etag is not None:
+        headers.append(("ETag", f'"{etag}"'))
+    if replayed:
+        headers.append(("Idempotent-Replay", "true"))
+    return headers
+
+
+def _professor_attempt(conn, req: Request, user_id: str):
+    att = attempts.get_attempt(conn, req.path_params["attempt_id"])
+    if not attempts.is_course_professor(conn, att.course_id, user_id):
+        raise Forbidden("このコースの教授だけが操作できる")
+    return att
+
+
+# ---------------------------------------------------------------- 口頭
+
+@router.get("/attempts/{attempt_id}/orals")
+def get_orals(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        return Response.json(oral_mod.oral_card_view(conn, att.attempt_id, _resolver(req)), headers=_headers(False, att.revision))
+
+
+@router.post("/attempts/{attempt_id}/orals")
+def post_oral(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        request_id, revision = mutation_headers(req)
+        result, replayed = oral_mod.record_oral(
+            conn, att.attempt_id, req.json(), examiner_id=user.user_id, request_id=request_id,
+            expected_revision=revision, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+# ---------------------------------------------------------------- Quiz
+
+@router.get("/attempts/{attempt_id}/quiz_scores")
+def get_quiz_scores(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        status = quiz_mod.quiz_status(conn, att.attempt_id)
+        return Response.json({"attempt_id": att.attempt_id, "quizzes": quiz_mod.quiz_status_json(status)},
+                             headers=_headers(False, att.revision))
+
+
+@router.post("/quizzes/{quiz_id}/q4")
+def post_q4(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        result, replayed = quiz_mod.record_q4(
+            conn, req.path_params["quiz_id"], req.json(), scored_by=user.user_id, request_id=request_id,
+            expected_revision=revision, machine_scorer=_machine_scorer(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+# ---------------------------------------------------------------- 成績
+
+@router.post("/attempts/{attempt_id}/grade/professor_inputs")
+def post_professor_inputs(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _professor_attempt(conn, req, user.user_id)
+        request_id, revision = mutation_headers(req)
+        result, replayed = grade_mod.record_professor_inputs(
+            conn, att.attempt_id, req.json(), actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
+@router.get("/attempts/{attempt_id}/grade")
+def get_grade(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = attempts.get_attempt(conn, req.path_params["attempt_id"])
+        if att.student_id == user.user_id:
+            # 本人：確定後の点だけ。内訳の鍵・Quiz の YES/NO・口頭の記録は返さない。
+            final = grade_mod.final_grade(conn, att.attempt_id) if att.state == AttemptState.FINAL else None
+            body = {"attempt_id": att.attempt_id, "state": att.state.value, "final": None}
+            if final is not None:
+                comp = final["components"]
+                body["final"] = {
+                    "slots": [{k: s[k] for k in ("slot_id", "part", "points", "value")} for s in comp["slots"]],
+                    "p1": comp["p1"], "p2": comp["p2"], "total": comp["total"],
+                    "finalized_at_utc": final["finalized_at_utc"],
+                }
+            return Response.json(body, headers=_headers(False, att.revision))
+        if not attempts.is_course_professor(conn, att.course_id, user.user_id):
+            raise Forbidden("この Attempt を読む権限がない")
+        state = grade_mod.current_grade(conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req))
+        body = {
+            "attempt_id": att.attempt_id,
+            "state": att.state.value,
+            "revision": att.revision,
+            "current": grade_mod.grade_view(state),
+            "final": grade_mod.final_grade(conn, att.attempt_id),
+        }
+        return Response.json(body, headers=_headers(False, att.revision))
+
+
+@router.post("/attempts/{attempt_id}/ready")
+def post_ready(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        result, replayed = grade_mod.mark_ready(
+            conn, req.path_params["attempt_id"], actor_id=user.user_id, request_id=request_id,
+            expected_revision=revision, resolver=_resolver(req), machine_inputs=_machine_inputs(req),
+        )
+        return Response.json(result, headers=_headers(replayed, result["attempt"]["revision"]))
+
+
+@router.post("/attempts/{attempt_id}/finalize")
+def post_finalize(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        result, replayed = grade_mod.finalize(
+            conn, req.path_params["attempt_id"], actor_id=user.user_id, request_id=request_id,
+            expected_revision=revision, resolver=_resolver(req), machine_inputs=_machine_inputs(req),
+        )
+        return Response.json(result, headers=_headers(replayed, result["attempt"]["revision"]))
