@@ -424,8 +424,37 @@ class DemoMaterialsTest(TempDirTest):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM exam_versions WHERE approved_by IS NOT NULL").fetchone()[0], 0)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
 
+    def test_default_config_enables_demo_from_this_repo(self):
+        """Config に教材の指定がなくても、n1 パッケージのあるリポジトリからデモを用意する（他層のテストの前提）。"""
+        from n1.api import demo
+
+        self.assertEqual(demo.default_repo(), REPO)
+        app = make_app(Config(data_dir=self.tmp / "default", secret=b"k" * 32))
+        self.assertIsNotNone(app.ctx.demo)
+        info = Client(app).get("/demo/login?role=student")
+        self.assertEqual(info.status, 200)
+        ev, prof, _, _ = self.exam_version(app, info.json()["course_id"])
+        self.assertEqual(ev.approved_by, prof)
+
+    def test_second_login_reuses_verified_hashes_but_still_checks(self):
+        """2 回目以降のログインは資産の SHA-256 を計算し直さない。照合（approve）は毎回行う。"""
+        from unittest import mock
+
+        app = self.make()
+        Client(app).get("/demo/login?role=student")
+        with mock.patch.object(manifest, "asset_sha256", wraps=manifest.asset_sha256) as spy:
+            r = Client(app).get("/demo/login?role=student")
+            self.assertEqual(r.status, 200)
+            self.assertEqual(spy.call_count, 0)
+            other = make_app(Config(data_dir=self.tmp / "other", secret=b"k" * 32))
+            self.assertIs(other.ctx.demo.resolver, app.ctx.demo.resolver)
+            self.assertEqual(spy.call_count, 0)
+        with mock.patch.object(manifest, "verify", wraps=manifest.verify) as spy_verify:
+            Client(app).get("/demo/login?role=student")
+            self.assertEqual(spy_verify.call_count, 2)  # approve が固定の前と後に照合する
+
     def test_demo_disabled_returns_404(self):
-        app = make_app(Config(data_dir=self.tmp / "off", secret=b"k" * 32))
+        app = make_app(Config(data_dir=self.tmp / "off", secret=b"k" * 32, demo_enabled=False))
         self.assertIsNone(app.ctx.demo)
         c = Client(app)
         self.assertEqual(c.get("/demo/login?role=student").status, 404)

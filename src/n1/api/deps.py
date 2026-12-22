@@ -35,7 +35,9 @@ class Config:
     secure_cookies: bool = False
     routers: list[str] = field(default_factory=lambda: list(ROUTERS))
     max_body_bytes: int = 1 << 20
-    # 合成デモの教材を読むリポジトリ（None ならデモは無効）と、その固定 commit（n1.api.demo）
+    # 合成デモ（n1.api.demo）。止めるのは demo_enabled=False のときだけ。
+    # 教材のリポジトリは None なら n1 パッケージの位置から探す（src/n1 の 2 つ上）。commit は固定。
+    demo_enabled: bool = True
     demo_materials_repo: Path | None = None
     demo_materials_commit: str = DEFAULT_MATERIALS_COMMIT
 
@@ -66,7 +68,7 @@ class AppContext:
             pass  # スキーマを先に適用しておく
         # 教材を読めなければ DemoMaterialsError で起動を止める
         self.demo: DemoMaterials | None = None
-        if config.demo_materials_repo is not None:
+        if config.demo_enabled:
             self.demo = DemoMaterials(config.demo_materials_repo, config.demo_materials_commit)
 
     @staticmethod
