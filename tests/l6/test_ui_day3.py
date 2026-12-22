@@ -491,7 +491,11 @@ class RealL4L5UiTest(L5.TempDirTest):
         for text in ("② 抽選の母集団", "要確認なし", "初回の抽選", "2 回目以降のバッチの締切は 00:00 JST"):
             self.assertIn(text, page)
         self.assertIn(batch["cutoff_jst"], page)
+        # バッチが 1 件あるので、次のバッチの締切の既定値は直前の 00:00 JST
+        today_midnight = datetime.datetime.now(views.JST).strftime("%Y-%m-%dT00:00:00+09:00")
+        self.assertEqual(hidden_cutoff(page), today_midnight)
         home = self.page("p1", "/ui/")
+        self.assertEqual(hidden_cutoff(home), today_midnight)
         self.assertIn("M9（精読の抜き取り）", home)
         self.assertIn(batch["cutoff_jst"], home)
         # 学生には M9 も取り直しも出さない
@@ -592,6 +596,18 @@ class M9ViewTest(UiTest):
         self.assertEqual(views.default_cutoff_jst(now), "2026-12-22T11:59:00+09:00")
         midnight = datetime.datetime(2026, 12, 21, 15, 0, 10, tzinfo=datetime.timezone.utc)
         self.assertEqual(views.default_cutoff_jst(midnight), "2026-12-21T23:59:00+09:00")
+
+    def test_later_batch_default_cutoff_is_previous_midnight_in_jst(self):
+        # バッチが 1 件以上あれば、直前の 00:00 JST（UTC では前日の 15:00）
+        now = datetime.datetime(2026, 12, 22, 3, 0, 30, tzinfo=datetime.timezone.utc)  # 12:00:30 JST
+        self.assertEqual(views.default_cutoff_jst(now, batch_count=1), "2026-12-22T00:00:00+09:00")
+        self.assertEqual(views.default_cutoff_jst(now, batch_count=3), "2026-12-22T00:00:00+09:00")
+        before_utc_midnight = datetime.datetime(2026, 12, 21, 16, 5, tzinfo=datetime.timezone.utc)  # 01:05 JST
+        self.assertEqual(views.default_cutoff_jst(before_utc_midnight, batch_count=1), "2026-12-22T00:00:00+09:00")
+        just_before = datetime.datetime(2026, 12, 21, 14, 59, 59, tzinfo=datetime.timezone.utc)  # 23:59:59 JST
+        self.assertEqual(views.default_cutoff_jst(just_before, batch_count=1), "2026-12-21T00:00:00+09:00")
+        exactly = datetime.datetime(2026, 12, 21, 15, 0, 0, tzinfo=datetime.timezone.utc)  # 00:00:00 JST
+        self.assertEqual(views.default_cutoff_jst(exactly, batch_count=1), "2026-12-22T00:00:00+09:00")
 
     def test_auto_detect_binds_real_l5_m9_and_refresh(self):
         import n1.grading.grade as grade_mod
