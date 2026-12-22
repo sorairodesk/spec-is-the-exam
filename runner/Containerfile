@@ -4,8 +4,10 @@ FROM docker.io/library/python:3.12-slim
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin worker
 
 # ハーネスは読取り専用で置く。期待値・鍵・DB は一切入れない。
+# ホストの __pycache__ は .containerignore で除く。念のためここでも消す。
 COPY harness/ /opt/harness/
-RUN chmod -R a=rX /opt/harness
+RUN find /opt/harness \( -name __pycache__ -o -name '*.pyc' \) -prune -exec rm -rf {} + \
+    && chmod -R a=rX /opt/harness
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
