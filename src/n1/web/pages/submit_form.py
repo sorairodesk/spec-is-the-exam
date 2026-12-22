@@ -103,6 +103,8 @@ def submission_form(att: Any, request_id: str, *, action: str, intro: str, butto
     return Raw(
         f'<form method="post" action="{e(action)}"{enctype}>'
         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+        f'<p><a href="/ui/attempts/{e(att.attempt_id)}/{"submit" if "/freeze_p2" not in action else "again"}">'
+        f'{e(t("submit_step_link"))}</a></p>'
         f'<p class="hint">{e(intro)}</p>'
         f'<p class="hint"><strong>{e(t("submit_one_method_head"))}</strong>{e(t("submit_one_method_body"))}</p>'
         + paste + upload + github +

@@ -22,6 +22,15 @@ MULTIPART = "multipart/form-data"
 TEST_FILE_NAME = re.compile(r"test_[A-Za-z0-9_]{1,59}\.py")
 
 
+STEP_PAGES = {"runs": "runs", "again": "again"}  # 段階の画面から送った提出の戻り先（隠し欄 next）
+
+
+def step_redirect(form: dict[str, list[str]], attempt_id: str) -> Response | None:
+    """隠し欄 next が段階の画面を指していれば、その画面への 303。ほかの値は無視する（URL は組み立てない）。"""
+    page = STEP_PAGES.get(common.one(form, "next"))
+    return Response.redirect(f"/ui/attempts/{attempt_id}/{page}") if page else None
+
+
 def submission_body(req: Request, intake: svc.IntakeSlot) -> tuple[dict[str, list[str]], list[Any]]:
     """提出フォームの本文を (form, ファイルの part の一覧) にする。
 
@@ -163,6 +172,9 @@ def freeze(req: Request) -> Response:
         files, submission = collect_submission(form, uploads, services.intake)
         do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
                   **files)
+        step = step_redirect(form, att.attempt_id)
+        if step is not None:
+            return step
         if submission is not None:
             current = attempts.get_attempt(conn, att.attempt_id)
             return detail_tools.detail(req, conn, user, current, is_owner=True, is_prof=False,
@@ -187,6 +199,9 @@ def freeze_p2(req: Request) -> Response:
         after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id,
                           expected_revision=revision, **files)
         # L3 は出題の準備が保留になると、P2 を凍結したまま REVISING の Attempt を返す
+        step = step_redirect(form, att.attempt_id)
+        if step is not None:
+            return step
         state_after = svc.get(after, "state")
         pending = state_after is not None and AttemptState(state_after) == AttemptState.REVISING
         if pending or submission is not None:

@@ -1,0 +1,271 @@
+"""L6 提出：学生の 1（Submit your repo）・2（It runs）・5（Submit again）段階目。
+
+GitHub の取得は偽の intake で行い、ネットワークを使わない。スライドの PDF は L3 の実物（証拠の Git）に置く。
+学生コードは文字列・バイト列として渡すだけで、読み込みも実行もしない。
+"""
+
+import json
+import unittest
+from unittest import mock
+
+from n1.api.ui import submit_steps
+from n1.contracts import AttemptState
+from n1.core import attempts
+from n1.web import services as svc
+from n1.web.pages import submit_steps as pages
+from l6_helpers import StubChange, UiTest, form_post, hidden_value, stub_freeze
+from test_ui_day3 import StubQuizFlow
+import test_ui_intake as intake_tests
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+class Fixture(UiTest):
+    """学生の Attempt を作り、偽の intake と freeze を差し込む。"""
+
+    def setUp(self):
+        super().setUp()
+        self.intake = intake_tests.FakeIntake()
+        self.freeze = intake_tests.RecordingFreeze(stub_freeze)
+        self.flow = StubQuizFlow()
+        self.change = StubChange()
+        self.freeze_p2 = intake_tests.RecordingFreeze(self.flow.freeze_p2)
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(freeze=self.freeze, freeze_p2=self.freeze_p2),
+            change=svc.ChangeSlot(release=self.change.release, card_for_attempt=self.change.card_for_attempt,
+                                  submit_prediction=self.change.submit_prediction),
+            intake=intake_tests.intake_slot(self.intake),
+        ))
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.student_id = self.student.get("/demo/switch?role=student").json()["user_id"]
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+
+    def conn(self):
+        conn = self.app.ctx.connect()
+        self.addCleanup(conn.close)
+        return conn
+
+    def to_frozen(self):
+        stub_freeze(self.conn(), self.aid, actor_id=self.student_id, request_id="fz", expected_revision=1)
+
+    def to_revising(self):
+        self.to_frozen()
+        conn = self.conn()
+        att = attempts.get_attempt(conn, self.aid)
+        prof = conn.execute("SELECT user_id FROM enrollments WHERE course_id=? AND role='professor'",
+                            (att.course_id,)).fetchone()[0]
+        self.change.release(conn, att.exam_version_id, prof)
+        self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "期間"},
+                                      actor_id=self.student_id, request_id="pr", expected_revision=3)
+        self.assertEqual(attempts.get_attempt(conn, self.aid).state, AttemptState.REVISING)
+
+    def fields(self, path: str, **over) -> dict:
+        page = self.student.get(path).text
+        fields = {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")}
+        fields.update(over)
+        return fields
+
+
+class RepoStepTest(Fixture):
+    def test_form_has_url_branch_folder_zip_deadline_and_stage(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}/submit").text
+        self.assertIn("Submit your repo", page)
+        self.assertIn("Deadline", page)
+        self.assertIn('name="github_url"', page)
+        self.assertIn('name="github_ref" value="main"', page)
+        self.assertIn('name="folder"', page)
+        self.assertIn('name="zip"', page)
+        self.assertIn('enctype="multipart/form-data"', page)
+        self.assertIn(f'action="/ui/attempts/{self.aid}/freeze"', page)
+        self.assertEqual(hidden_value(page, "next"), "runs")
+        self.assertIn("Step 1 of 8", page)
+        self.assertEqual(page.count('<li class="stage'), 8)
+
+    def test_github_submission_goes_to_intake_then_runs_page(self):
+        path = f"/ui/attempts/{self.aid}/submit"
+        r = intake_tests.multipart_post(
+            self.student, f"/ui/attempts/{self.aid}/freeze",
+            self.fields(path, next="runs", github_url="https://github.com/owner/repo", github_ref="main"))
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/runs")
+        self.assertEqual(self.intake.calls, [("github", "https://github.com/owner/repo", "main")])
+        self.assertEqual(attempts.get_attempt(self.conn(), self.aid).state, AttemptState.FROZEN)
+
+    def test_unknown_next_is_ignored(self):
+        path = f"/ui/attempts/{self.aid}/submit"
+        r = intake_tests.multipart_post(
+            self.student, f"/ui/attempts/{self.aid}/freeze",
+            self.fields(path, next="//evil.example/x", github_url="https://github.com/owner/repo", github_ref="main"))
+        self.assertEqual(r.status, 200, r.text[:300])  # 今までどおり、取り込み結果つきの詳細画面
+        self.assertIn("Import result (Part 1)", r.text)
+
+    def test_after_submission_form_is_replaced_by_link_to_result(self):
+        self.to_frozen()
+        page = self.student.get(f"/ui/attempts/{self.aid}/submit").text
+        self.assertNotIn('name="github_url"', page)
+        self.assertIn("Submitted", page)
+        self.assertIn(f'/ui/attempts/{self.aid}/runs', page)
+
+    def test_not_connected_is_shown_without_freeze(self):
+        svc.install(self.app.ctx, svc.Services(intake=intake_tests.intake_slot(self.intake)))
+        page = self.student.get(f"/ui/attempts/{self.aid}/submit").text
+        self.assertIn("Not connected", page)
+        self.assertNotIn('name="github_url"', page)
+
+    def test_upload_not_connected_hides_files_and_keeps_urlencoded(self):
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(freeze=self.freeze), intake=intake_tests.intake_slot(self.intake, upload=False)))
+        page = self.student.get(f"/ui/attempts/{self.aid}/submit").text
+        self.assertNotIn("multipart/form-data", page)
+        self.assertNotIn('name="folder"', page)
+        self.assertIn('name="github_url"', page)
+
+    def test_professor_cannot_open_student_form(self):
+        prof = self.login("professor")
+        self.assertEqual(prof.get(f"/ui/attempts/{self.aid}/submit").status, 403)
+
+    def test_old_form_links_to_step_view(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn(f'href="/ui/attempts/{self.aid}/submit"', page)
+
+
+class RunsStepTest(Fixture):
+    def test_before_submission_nothing_is_claimed(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}/runs").text
+        self.assertIn("Not submitted yet", page)
+        self.assertNotIn("Checked", page)
+        self.assertIn("Step 2 of 8", page)
+
+    def test_without_source_everything_is_not_checked(self):
+        self.to_frozen()
+        page = self.student.get(f"/ui/attempts/{self.aid}/runs").text
+        for label in ("Branch main", "just setup", "just run", "Contract run"):
+            self.assertIn(label, page)
+        self.assertNotIn(">Checked<", page)
+        self.assertNotIn(">Failed<", page)
+        self.assertGreaterEqual(page.count(">Not checked<"), 4)
+        self.assertIn("Fake run, not executed", page)  # スタブの契約 Run は runner=fake
+
+    def test_github_main_is_checked_and_sha_shown_but_just_stays_not_checked(self):
+        self.to_frozen()
+        source = {"kind": "github", "repo": "owner/repo", "ref": "main", "commit_sha": "c" * 40}
+        with mock.patch.object(submit_steps, "p1_source", return_value=source):
+            page = self.student.get(f"/ui/attempts/{self.aid}/runs").text
+        self.assertIn("c" * 40, page)
+        self.assertEqual(page.count(">Checked<"), 1)  # Branch main だけ
+        self.assertIn(">Not checked<", page)
+
+    def test_github_other_branch_is_failed(self):
+        self.to_frozen()
+        source = {"kind": "github", "repo": "owner/repo", "ref": "dev", "commit_sha": "c" * 40}
+        with mock.patch.object(submit_steps, "p1_source", return_value=source):
+            page = self.student.get(f"/ui/attempts/{self.aid}/runs").text
+        self.assertIn("Branch dev was submitted, not main", page)
+        self.assertNotIn(">Checked<", page)
+
+    def test_facts_pure_function(self):
+        ok = {"status": "ok", "result_json": json.dumps({"runner": "podman"})}
+        infra = {"status": "infra_error", "result_json": "{}"}
+        fake = {"status": "ok", "result_json": json.dumps({"runner": "fake"})}
+        self.assertEqual(pages.runs_facts({"kind": "zip"}, ok)["branch"], pages.NOT_CHECKED)
+        self.assertEqual(pages.runs_facts(None, ok)["contract"], pages.CHECKED)
+        self.assertEqual(pages.runs_facts(None, infra)["contract"], pages.FAILED)
+        self.assertEqual(pages.runs_facts(None, fake)["contract"], pages.NOT_CHECKED)
+        self.assertEqual(pages.runs_facts(None, None)["contract"], pages.NOT_CHECKED)
+        self.assertEqual(pages.runs_facts("junk", None)["commit"], "")
+
+
+class AgainStepTest(Fixture):
+    def path(self) -> str:
+        return f"/ui/attempts/{self.aid}/again"
+
+    def upload(self, data: bytes, name: str = "slides.pdf", **over):
+        fields = over if "request_id" in over else self.fields(self.path(), **over)
+        return intake_tests.multipart_post(self.student, f"/ui/attempts/{self.aid}/slides", fields,
+                                           [("slides", name, data)])
+
+    def test_closed_while_authoring(self):
+        page = self.student.get(self.path()).text
+        self.assertIn("Submit again", page)
+        self.assertIn("Deadline", page)
+        self.assertIn("Step 5 of 8", page)
+        self.assertNotIn('name="slides"', page)
+        self.assertNotIn("/freeze_p2", page)
+        self.assertGreaterEqual(page.count("Not open yet") + page.count("Closed"), 2)
+
+    def test_frozen_opens_slides_but_not_code(self):
+        self.to_frozen()
+        page = self.student.get(self.path()).text
+        self.assertIn('name="slides"', page)
+        self.assertIn('enctype="multipart/form-data"', page)
+        self.assertNotIn("/freeze_p2", page)
+        self.assertIn("No slides yet", page)
+
+    def test_slides_upload_is_stored_and_shown(self):
+        self.to_frozen()
+        r = self.upload(PDF)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), self.path())
+        page = self.student.get(self.path()).text
+        import hashlib
+        self.assertIn(hashlib.sha256(PDF).hexdigest(), page)
+        self.assertIn(f"{len(PDF)} bytes", page)
+        self.assertEqual(self.student.get(f"/attempts/{self.aid}/slides").body, PDF)  # L3 の取り出し口と同じ中身
+
+    def test_non_pdf_is_422_and_nothing_is_stored(self):
+        self.to_frozen()
+        r = self.upload(b"not a pdf")
+        self.assertEqual(r.status, 422, r.text[:200])
+        self.assertIn("No slides yet", self.student.get(self.path()).text)
+
+    def test_missing_file_is_422(self):
+        self.to_frozen()
+        fields = self.fields(self.path())
+        r = intake_tests.multipart_post(self.student, f"/ui/attempts/{self.aid}/slides", fields, [])
+        self.assertEqual(r.status, 422, r.text[:200])
+
+    def test_upload_before_p1_freeze_is_409(self):
+        r = self.upload(PDF, request_id="ui-" + "b" * 32, revision="1")
+        self.assertEqual(r.status, 409, r.text[:200])
+
+    def test_professor_cannot_upload(self):
+        self.to_frozen()
+        prof = self.login("professor")
+        r = intake_tests.multipart_post(prof, f"/ui/attempts/{self.aid}/slides",
+                                        {"request_id": "ui-" + "a" * 32, "revision": "3"}, [("slides", "s.pdf", PDF)])
+        self.assertEqual(r.status, 403, r.text[:200])
+
+    def test_slides_module_missing_shows_not_connected(self):
+        self.to_frozen()
+        with mock.patch.object(submit_steps, "slides_api", return_value=None):
+            page = self.student.get(self.path()).text
+            self.assertIn("Slides upload: Not connected", page)
+            r = self.upload(PDF, request_id="ui-" + "c" * 32, revision="3")
+        self.assertEqual(r.status, 503, r.text[:200])
+
+    def test_revising_opens_code_resubmission_with_main_default(self):
+        self.to_revising()
+        page = self.student.get(self.path()).text
+        self.assertIn(f'action="/ui/attempts/{self.aid}/freeze_p2"', page)
+        self.assertEqual(hidden_value(page, "next"), "again")
+        self.assertIn('name="github_ref" value="main"', page)
+        self.assertIn('name="slides"', page)  # REVISING でもスライドは出せる
+
+    def test_p2_github_resubmission_redirects_back_here(self):
+        self.to_revising()
+        r = intake_tests.multipart_post(
+            self.student, f"/ui/attempts/{self.aid}/freeze_p2",
+            self.fields(self.path(), next="again", github_url="https://github.com/owner/repo", github_ref="main"))
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), self.path())
+        self.assertEqual(self.intake.calls, [("github", "https://github.com/owner/repo", "main")])
+        self.assertEqual(self.freeze_p2.calls[0]["code_files"], {"library_submission.py": intake_tests.CODE})
+
+    def test_old_p2_form_links_to_step_view(self):
+        self.to_revising()
+        self.assertIn(f'href="/ui/attempts/{self.aid}/again"', self.student.get(f"/ui/attempts/{self.aid}").text)
+
+
+if __name__ == "__main__":
+    unittest.main()
