@@ -1,0 +1,372 @@
+{
+  "schema": "n1.display-en/v1",
+  "audience": "staff",
+  "entries": [
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/requirements/0/title",
+      "source_sha256": "24bca7a668db19a9d14cdf30eecb594c63df04bace6c2b255ecdd8f374dbffaa",
+      "text": "Borrow registration"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/requirements/1/title",
+      "source_sha256": "6f90008bde9821abe6b51004b316918cea39bf17fdf2b8bf14582cd992eccea2",
+      "text": "Initial state"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/requirements/2/title",
+      "source_sha256": "94b3b1b1a3236fe40d2a46821d4f8292467240dfe4cf4525976610ee69e8d96c",
+      "text": "Loan period"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/requirements/3/title",
+      "source_sha256": "448977c0a477c0d6dae555fc0436172a560a09c80cf3b02eb2da5dcab660d9bd",
+      "text": "Return"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/requirements/4/title",
+      "source_sha256": "69c06eadd27db8207f7a0da2221b9cf63d0da617c9967a48f2335c63a209c471",
+      "text": "Query"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/0/title",
+      "source_sha256": "5736f28b57ece4046dcd4226e6557f174a5bd114aeaa5f573822a0c6bb4f5600",
+      "text": "Reject a duplicate loan of a book on loan with AlreadyLoaned"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/1/title",
+      "source_sha256": "ad06c6fa6de8c5c2a7efc0fba9d568b30b24d8202641e969d6532d67a32bb9cb",
+      "text": "The due date is the borrow date plus the period in days. The standard period changes by version"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/2/title",
+      "source_sha256": "627d9e3932a9aca28ef9998cb59467be3c0ede8e077b4a42d5995b6d9a928450",
+      "text": "Return a late fee based on the days past the due date. On or before the due date it is 0 yen"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/3/title",
+      "source_sha256": "231340e2d4585a9473126c7593c3f753880dd0a786dc06d0f6884d55730f30be",
+      "text": "Period errors. A negative value raises InvalidPeriod; 0 days is allowed or raises ZeroPeriod depending on the version"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/4/title",
+      "source_sha256": "1f1f792201899423c8a5d1fdfb37b929a2cad80b4959d50c2b11af6244b00dfa",
+      "text": "The active loans list is in ascending copy_id order"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/5/title",
+      "source_sha256": "2daa98d046b2573fbe8eb30d8f59c410a4c6b3e3dd8d95b6ba0c0402acf72048",
+      "text": "An unknown book or borrower raises UnknownCopy or UnknownBorrower"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/6/title",
+      "source_sha256": "d26aa8a00a0949ebbd81a84d33b31fdb1b26f31c6e8ad493afa7b72d37b6c0fb",
+      "text": "A second return raises AlreadyReturned; a return before the borrow date raises InvalidDate"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/7/title",
+      "source_sha256": "34553f7556c76d30e3220cb6286a27ba6401ae13fdd3a788b41239d4f3eb8f99",
+      "text": "A due date query returns the due date fixed at borrowing"
+    },
+    {
+      "asset": "ledger/teacher-ledger.json",
+      "pointer": "/acceptance_criteria/8/title",
+      "source_sha256": "6655c58757e6f1461601a7d41abf141e38db4ac7a9bceeabe88ab0f13e9f90c1",
+      "text": "Each initialization creates an independent state and reflects the initial loans"
+    },
+    {
+      "asset": "mutation/templates/MUT-C1-A3-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "8dd20b3228dcf7dd2c9782b9d8a5aae55eb7011b380966d85a1688a262fe1182",
+      "text": "The condition for charging a fee changed from overdue days > 0 to > 1."
+    },
+    {
+      "asset": "mutation/templates/MUT-C1-A3-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "95a118d7d607ee42b6cde5fb0f6da0200568eaaf4e5c3eb300a75517cc676c94",
+      "text": "A return that is only 1 day late (due 12/15, returned 12/16) becomes free, and the original 100 yen becomes 0 yen."
+    },
+    {
+      "asset": "mutation/templates/MUT-C1-A3-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "463f7958e825962d4f9f2c3022ae5910e26d88e3c24f77c11ab8d07b21fb354e",
+      "text": "A return on the due date has 0 overdue days, so it does not enter the paid branch with either > 0 or > 1."
+    },
+    {
+      "asset": "mutation/templates/MUT-C1-A3-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "c64cf4d014a100bd74eb2530e48f9fd38569333eccaf64313c86fa4e5f66c021",
+      "text": "Returning on 12/16 gives 100 yen originally and 0 yen in the mutant, so the output differs."
+    },
+    {
+      "asset": "mutation/templates/MUT-C2-A2-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "fdde50887e7e1e859bf18c97d039c1e16895075b3991f4ae3521cd7471b671b6",
+      "text": "The standard-days constant changed from 21 to 14."
+    },
+    {
+      "asset": "mutation/templates/MUT-C2-A2-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "3cd3ea0f2ca8a0333168ee647823e879b2aced1b1187022254c8662ad425d5c8",
+      "text": "A standard-period book is now due 14 days after the borrow date, so a 12/01 loan is due 12/15."
+    },
+    {
+      "asset": "mutation/templates/MUT-C2-A2-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "fa190845d40f2331726768ef691bc15c7d894d7e566bb1b820a90aaa839de7d2",
+      "text": "This book has an explicit 7-day period and does not use the standard-days constant."
+    },
+    {
+      "asset": "mutation/templates/MUT-C2-A2-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "fae0eac1efbb8f2392fd0d367b00ec637f091619847dea25c7a9db2b35a2c5a7",
+      "text": "Lending a book with no explicit period on 12/01 gives 12/22 originally and 12/15 in the mutant, so the output differs."
+    },
+    {
+      "asset": "mutation/templates/MUT-C6-A4-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "0c44658634e458ffae75029ff65be3fe45f90c875c15d7112ed6c6f74904887e",
+      "text": "The step in the 0-day check that raises ZeroPeriod was changed to do nothing."
+    },
+    {
+      "asset": "mutation/templates/MUT-C6-A4-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "38a89bb72aad86a63741e1116a01965b7e166e95b4b35a8e8f4c38e517411a6a",
+      "text": "Borrowing a 0-day book is not rejected; it succeeds and 1 loan is registered."
+    },
+    {
+      "asset": "mutation/templates/MUT-C6-A4-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "87db881e0553424a38fa0a13e4938abaa7060ce3b27b1b3c739b160ea79c3c48",
+      "text": "The period is 1 day, so the 0-day check does not apply, and the loan succeeds whether or not the exception is raised."
+    },
+    {
+      "asset": "mutation/templates/MUT-C6-A4-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "93d9ee83241d799520358e0e5959eaf7bf8a87672ebb0646d70335a8c9dcbe93",
+      "text": "Lending a 0-day book gives ZeroPeriod and 0 loans originally, but success and 1 loan in the mutant, so the output differs."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A1-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "b732da54c7443e9fdbacbf50b114e18b00fdb6f625bf506e68b7cbd7d82e8f80",
+      "text": "The step in the on-loan check that raises AlreadyLoaned was changed to do nothing."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A1-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "37d65b50e4bdc5bcb176f9c40619e77be200769dae55b0c1309114ae38cd904c",
+      "text": "Another borrower can now borrow a book that is on loan, and the 2nd loan succeeds."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A1-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "1a474210b441643cdc9d5e921db6e329cb9864b5c1d5704afed7b2485dc44b0a",
+      "text": "The 2nd loan is for a different book, so the duplicate check does not apply."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A1-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "ec370b1a8aeb63e2e413e3024d0aa52a36302d2152c435e60918838eb445e7e1",
+      "text": "Lending the same book again gives AlreadyLoaned originally but success in the mutant, so the output differs."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A5-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "4e0e18f8f7e85ef4fd9b40ff29a8995ae0f354cf342f33aeba6f761dca1a3141",
+      "text": "The sort direction changed from ascending to descending."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A5-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "94e221bb81d995acfb3a11bc4b9301d286028de9d46699f50080436e2857d95d",
+      "text": "Even when B02 and then B01 are registered, the list is now B02, B01, the reverse of the original B01, B02."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A5-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "69780aaf6bfdf93bfa0ab0f3a183258adddb69e3ad7975b441f57499a11faa87",
+      "text": "Only 1 loan is active, so the order is the same ascending or descending."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A5-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "dfe5c0333028d4ba0cf5acc088985ddb1e7ed40dcfab4ea748bcab4319d8aa9d",
+      "text": "With 2 or more loans, the original is in ascending copy_id order and the mutant is in descending order, so the output differs."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A7-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/mechanism",
+      "source_sha256": "4d1f37714d61f98815edea40df3be8f512083d9d10e718e6866738027b1ebe40",
+      "text": "The check for 'before the borrow date' changed from < to <=."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A7-01.v3.json",
+      "pointer": "/q4_scale/keys/yes/effect",
+      "source_sha256": "e547da0d94202f13ae70004b5689c3f7706fd1d5f885d513250cda945183efa3",
+      "text": "A return on the borrow date itself is rejected with InvalidDate, and the loan stays unreturned."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A7-01.v3.json",
+      "pointer": "/q4_scale/keys/no/invariance",
+      "source_sha256": "525e14dee879cb7c5e5a0d5768157f6bdadd86ca10ca9221c673f16cbf1e0471",
+      "text": "The return date is the day after the borrow date, so it is not judged earlier than the borrow date with either < or <=."
+    },
+    {
+      "asset": "mutation/templates/MUT-SH-A7-01.v3.json",
+      "pointer": "/q4_scale/keys/no/contrast",
+      "source_sha256": "7424db7a6a6a5966c8fc99a7899c88977f14ada3d030b59839e98b3f9a586c59",
+      "text": "Returning on the borrow date succeeds originally but raises InvalidDate in the mutant, so the output differs."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q1_variants/0/text",
+      "source_sha256": "1e4844eff787c7fc529275bf1d969dfd3b448fb62f08f9d5e10c4f34e8b1f2fc",
+      "text": "When you changed the standard period to 21 days, where in your implementation did you make the change? Why is that place enough?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q1_variants/1/text",
+      "source_sha256": "442ffe35db474d5ae7f05c40139647080bfc28c7febd944a86efa3f78b30b599",
+      "text": "Where in your implementation do you guarantee that the due dates of books already on loan do not change?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q1_variants/2/text",
+      "source_sha256": "52408d10d933dc57ac9935ab61147765f63b7e148d435b38bc69373acbf57e68",
+      "text": "Using the relevant part of your code, explain why a book with an explicit period is not affected by the 21 days."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q1_variants/3/text",
+      "source_sha256": "8c4964190e46109a789fcf6bf675cf0ab21b9fce3def9971abfcb720bbb31f3a",
+      "text": "Which responsibilities did you leave untouched in this change? Also say why you left them alone."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q2_variants/0/text",
+      "source_sha256": "bd8703c71012802b47b3765f4545b27bed3f6bd88ff955f7b30f8bbeb0e8c896",
+      "text": "If a standard-period book is borrowed on 12/01, what is the due date? Where in your implementation does that calculation go through?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q2_variants/1/text",
+      "source_sha256": "b1c5776a9ceafd33700fccb5cbe51bbedb650f152a2bda6520f557446082ab2c",
+      "text": "If a standard-period book is borrowed on 12/10 and returned on 12/10, what date does due_date return?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C2/q2_variants/2/text",
+      "source_sha256": "4e8de0a5c061addd9c17fa3264e5fbb0ac18103e0e2bfc9fdf219f61db82110e",
+      "text": "If the standard-days constant had stayed at 14, which tests would fail?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q1_variants/0/text",
+      "source_sha256": "6f6fd155b54aa5a00029303ab3cf5247b26fdffb8f2c4165945e572d92e2cf78",
+      "text": "When you set the late fee to 100 yen, where did you make the change? Why there rather than in the return logic itself?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q1_variants/1/text",
+      "source_sha256": "751d979a4e84e150ad51637428af3ec86db9436b0f6aad696543644d6e963ac1",
+      "text": "Show in your code the condition that makes a return on the due date cost 0 yen."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q1_variants/2/text",
+      "source_sha256": "a4215ff0a5568ada401e3e70722c16d881fac8d6da1fdf5b712e077bd5622f67",
+      "text": "Where is the boundary in the expression that counts overdue days? How is a return 1 day late handled?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q1_variants/3/text",
+      "source_sha256": "62ede94b09c97d19f7b5a8fb79f95f8be9bd8594675e0adfc7a5d5dcee8ccea3",
+      "text": "Where do you guarantee that a second return and a return before the borrow date do not enter the late fee calculation?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q2_variants/0/text",
+      "source_sha256": "f670123ab3631b3d3fe9bba64dee253a069649eece0e9f99bb65dbb28184f32b",
+      "text": "If a loan due 12/15 is returned on 12/17, what is the late fee? State the formula."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q2_variants/1/text",
+      "source_sha256": "8a761124e9ca5a9cce5c19e83d61faedcd9d58c974c989179f644b32db36b2c1",
+      "text": "If a loan due 12/15 is returned on 12/16, what is the late fee?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q2_variants/2/text",
+      "source_sha256": "ad6f2310a4cf6d93f02267258a3b3ecc4117d6041c3649ce410a365f1029a6d5",
+      "text": "If the unit-price constant is set back from 100 to 0, which results change?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C1/q2_variants/3/text",
+      "source_sha256": "ac2493e6b4e10e92ca1caeb15c7ba974d8417b9d5817ecef775e8e171ec054de",
+      "text": "If the due date is 12/15 and the return is on 12/25, what is the late fee?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q1_variants/0/text",
+      "source_sha256": "ffc5e811c6d8a1cf3a8d865c02b331cfaad86e668d4c5d867c94dd00dd44c4fb",
+      "text": "Where did you put the check that rejects a book with a 0-day period? Why there?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q1_variants/1/text",
+      "source_sha256": "1f2f4b39865cfa162185d5b98d4b7b7b0d5d8f0c40bb9babe4dd4e41fec65462",
+      "text": "When a book on loan has a 0-day period, which exception is raised first? Show the order in your code."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q1_variants/2/text",
+      "source_sha256": "5ca989adc6a429c54576ecf22d6c2335a65d02a9d91d0141e66042a43d66d7fc",
+      "text": "How did you confirm that the state does not change after the rejection?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q1_variants/3/text",
+      "source_sha256": "e59687b4a7eef645b018ada97026ea06edf9fbd82aed15e5f32d9bd3c69ac0e8",
+      "text": "Explain why a negative period and a 0-day period raise different kinds of exception."
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q1_variants/4/text",
+      "source_sha256": "6f5be3bf5f45aa55c82e6c95311d8d21da17364e83f6e9156863a33a78dbfce7",
+      "text": "Why were you able to make this change without changing the public API?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q2_variants/0/text",
+      "source_sha256": "067520b19785371a962228c199c1b42d0ff3710fc96097d2163cdd118bed411c",
+      "text": "What happens when a book with a 0-day period is borrowed? How many loans are registered?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q2_variants/1/text",
+      "source_sha256": "2e29084f464ec08a87f5550b852ce2f6d4a9610613d514a85858e2283cb86f5d",
+      "text": "If a book with a 1-day period is borrowed on 12/01, what is the due date?"
+    },
+    {
+      "asset": "oral/oral-bank.v2.json",
+      "pointer": "/cards/C6/q2_variants/2/text",
+      "source_sha256": "c1aee3135fd26c41cc92946c98710b9ac66868f064ef74ffcff9260dc1ecc646",
+      "text": "If book A with a 0-day period and book B with a 7-day period are borrowed one after the other, what appears in the active loans list?"
+    }
+  ]
+}

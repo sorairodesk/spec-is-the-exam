@@ -1,0 +1,624 @@
+{
+  "schema": "n1.display-en/v1",
+  "audience": "student",
+  "entries": [
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/title",
+      "source_sha256": "f6d551bcfa5a7c509a949ed4cc578acca451f376d352b316e51710a357c45f4f",
+      "text": "Introducing a late fee"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/variant",
+      "source_sha256": "2895d9c47abe001c97a39e040e8224b5da8f64d9d21d461fe6bb968d63fa4d08",
+      "text": "For every 1 day past the due date, return a late fee of 100 yen when the book is returned."
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/invariant",
+      "source_sha256": "02ac5ecf3941f533a0174bc3c85b639dae2b128a5709bcf787556ebb478ff5dc",
+      "text": "A return on or before the due date still costs 0 yen. Do not change how the due date is calculated at borrowing, or the rejection of a second return and of a return before the borrow date. Do not change the public API or the data types."
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/examples/0/input",
+      "source_sha256": "67c7b2d9f0f31e9ca5df22ee5d8a99903ba9d168c3eb1c1587eee65ae8a21b28",
+      "text": "Loan due 12/15, returned on 12/17"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/examples/1/input",
+      "source_sha256": "bf5c9307313d3da06c4f80911030519ce7a868e8e3769171e1713919621c4d01",
+      "text": "Loan due 12/15, returned on 12/15"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/0/title",
+      "source_sha256": "b5465cc56ffe3bbcd4a41f00cdcbecc376eb84d0b0bccb4295492f58d3268810",
+      "text": "Set the unit price in the policy class that calculates the late fee to 100 yen"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/0/cost",
+      "source_sha256": "337f64739cc98933f6539d723837d5107c0a6f5c8805ae5e1a6acf6bf587a0cc",
+      "text": "The fee rule lives in 1 place, so that policy class is the single point for future fee changes"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/1/title",
+      "source_sha256": "0c887353c2206e18c7ecb2bea8c6caf7199bd2d022b9eea249bf06e3489e13e5",
+      "text": "Add the formula directly to the return logic"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/1/cost",
+      "source_sha256": "792b24a2a6d93068cfe7e887a3acb02b70597bf6e358f717c25fc5b73b9d040d",
+      "text": "Borrow and return logic grow heavier, and the next fee change means editing several places"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/2/title",
+      "source_sha256": "eab7640f03c5e5ad8c3c408ebfe5d403e7e892d35be88c1c0ea07d07527e1487",
+      "text": "Do not return the fee; keep it on the loan record as unpaid"
+    },
+    {
+      "asset": "cards/C1.json",
+      "pointer": "/options/2/cost",
+      "source_sha256": "e122cf2f3dbbc33f53f596f14d87d57236d9291ee8af9766dd8212dfe27d5cb3",
+      "text": "This changes what ReturnReceipt means and breaks the public contract"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/title",
+      "source_sha256": "f8b1a23af355e9bf6eca3a068421759f110da915ef69a4651ddb3d589b202115",
+      "text": "Changing the standard loan period"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/variant",
+      "source_sha256": "24b7348e163981f80875b08e446579550cf78722f65a27fa77f3c1168e7b20c3",
+      "text": "Change the standard period for new loans from 14 days to 21 days."
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/invariant",
+      "source_sha256": "e8142f54a252c35bd66cbc859df917c0459d9aa830e805ce468342d5279eca85",
+      "text": "Do not change the fixed due dates of books already on loan (such as the initial loan due 12/15). A book with an explicit period keeps that value. Do not change the public API or the data types."
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/examples/0/input",
+      "source_sha256": "c45871f6efd4a048612290adbef3857b8376191fa773e8f0dc19ece0b1a46e06",
+      "text": "New loan on 12/01 (standard period)"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/0/title",
+      "source_sha256": "01e6b4a8a98c18ce2f3acf6ea6246c83dc679ca5c7ed667c3c7361676c199587",
+      "text": "Change the standard-days constant to 21 in 1 place"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/0/cost",
+      "source_sha256": "5792e212b358bab57729a1e06defccf83d40d0686c00866d3b356cff73855f00",
+      "text": "Existing loans' due dates do not change automatically, so this relies on fixed due dates being stored"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/1/title",
+      "source_sha256": "9bf74170f4e1b706e9d0f86a97c425bbbe7832ca0092ed688fd35028f09cc81b",
+      "text": "Recalculate the due date from the current standard days every time a book is returned or queried"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/1/cost",
+      "source_sha256": "83801041c4a87d002b7c9654f16e47a42521cdf32f358d0a1057e3e328927606",
+      "text": "Existing loans' due dates would move too, which violates the invariant"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/2/title",
+      "source_sha256": "4f0086c220f3c0c6d99faef84c6487d2fd9b5a1ab87fb573c74d32118f8cb51a",
+      "text": "Change the public API so each loan takes its period as an argument"
+    },
+    {
+      "asset": "cards/C2.json",
+      "pointer": "/options/2/cost",
+      "source_sha256": "f96565490b183bcc80658772d45dacf6ef6d6de049c22396e3c39384dc47937b",
+      "text": "This breaks the fixed public API, and every caller must be fixed"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/title",
+      "source_sha256": "87464238cf1187fca2503748247592c0e226c50abb43339e16900ecfcbacb700",
+      "text": "Rejecting a 0-day period"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/variant",
+      "source_sha256": "77115f37f6bfbf0fbc8697bba77540185f08d4aa99b1507b5103c1aa52efb637",
+      "text": "Reject borrowing a book with a 0-day period with ZeroPeriod, and do not add a registration. A 1-day period can be borrowed. A negative value still raises InvalidPeriod."
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/invariant",
+      "source_sha256": "7177257f6be7217403ad5ce8e98ae77a68b68d07f829045c8a12f726b3b6509b",
+      "text": "Do not change the rejection of duplicate loans or the due date calculation. If a book already on loan also has a 0-day period, AlreadyLoaned is still raised first. Do not change the public API or the data types."
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/0/input",
+      "source_sha256": "0492563de5b768dc007590472fa342cb9f77440d91b27efbec3f946fecf915a6",
+      "text": "Borrow a book with a 0-day period on 12/01"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/0/before",
+      "source_sha256": "4056a22739a1bda092db3234f5cd3aa6064d07ab5f88287dc2aeb8e41b9a59eb",
+      "text": "Succeeds, 1 loan registered"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/0/after",
+      "source_sha256": "5e105fe2dc464ac3e84cf3edbf6f45283e75a8a85d646470a4dc8aa323bc9434",
+      "text": "ZeroPeriod, 0 loans registered"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/1/input",
+      "source_sha256": "b01d3ec90e2c7ba57a3c170feb1ab0f1dc7f2729df026697b6701377391c7eb4",
+      "text": "Borrow a book with a 1-day period on 12/01"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/1/before",
+      "source_sha256": "778d88d5691c7bd6a506f35136b6cf930d0d4615cfd4d42615bd05805e910d19",
+      "text": "Due 12/02"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/examples/1/after",
+      "source_sha256": "778d88d5691c7bd6a506f35136b6cf930d0d4615cfd4d42615bd05805e910d19",
+      "text": "Due 12/02"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/0/title",
+      "source_sha256": "483b0a5330544412a36e30440ab806aad5b9407342bae72711ed155c48b05bf6",
+      "text": "Put the period check in the loan policy and call it partway through borrowing"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/0/cost",
+      "source_sha256": "df824fc8ec6345c014fae18fb199e8ac78ec8fc8aeb6c1cf3a0def6cc20dbc99",
+      "text": "Borrowing gets 1 more check call, and the check's position decides the order against other exceptions"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/1/title",
+      "source_sha256": "6db721ca168e6aa71872b79b6d14998c1cc4939d1606aa68bfa59c338f63c0f5",
+      "text": "Reject 0 days at initialization"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/1/cost",
+      "source_sha256": "04e942b0db1cba15349ee801793cb43df5b1e03f589b1ec377f470051fa4f54a",
+      "text": "This changes the initialization contract, and existing initializations that include a 0-day book fail"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/2/title",
+      "source_sha256": "22d72773d9219c73d4639c0970f3b20d46e2d961363a2caf291653bcb45bb5b8",
+      "text": "Round 0 days up to 1 day and lend the book"
+    },
+    {
+      "asset": "cards/C6.json",
+      "pointer": "/options/2/cost",
+      "source_sha256": "8d8049f08fd296f6ed221e77dbba44a1e31fcebbb86fadca57fcce9f6fd98be0",
+      "text": "This departs from the requirement to reject, and the due date silently changes"
+    },
+    {
+      "asset": "fixtures/demo/decision-demo.json",
+      "pointer": "/decision/reason",
+      "source_sha256": "a4cb880bedbfd59f85cffa47759a3e8cdaedbe92cd8b397e82dec684cc68a0b2",
+      "text": "The due date for R3 is fixed and stored at borrow time"
+    },
+    {
+      "asset": "fixtures/demo/decision-demo.json",
+      "pointer": "/decision/rejected_alternative",
+      "source_sha256": "768c5d3d21e004346a1f79f50c55f71b55c8f76b7f75e1b9593d24b133c9730d",
+      "text": "Recompute the due date at return time with the current rules"
+    },
+    {
+      "asset": "fixtures/demo/decision-demo.json",
+      "pointer": "/decision/cost",
+      "source_sha256": "cb421e579587023f20694d2e95a77d4db42861935434ad2efdc7eef26d705d19",
+      "text": "The due date of an existing loan cannot be fixed later"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/fields/purpose",
+      "source_sha256": "beea4b24e6942a76378591794692b8f4894777ef7bff701beddd291cd214cfbb",
+      "text": "Build a small service that manages library loans. It handles 4 operations in memory without keeping history: borrow a book, return it, query a due date, and list active loans."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/fields/io",
+      "source_sha256": "61ae29fb908ff09a2d30b4da1826cc10cf9d9ccbabe6eea98012d261577e30f8",
+      "text": "Initialization takes book and borrower IDs and returns a new state. Borrow takes a book ID, a borrower ID, and a borrow date, and returns a loan record. Return takes a loan ID and a return date, and returns the late fee as an integer in yen. A due date query takes a loan ID and returns the fixed due date. The active loans list optionally takes a borrower ID and returns unreturned loans in ascending copy_id order."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/fields/classes",
+      "source_sha256": "03aff1f579dec56afef73cbe72f3b3c3266cf5ec7f9b4b8bbd718cadf0ef80b4",
+      "text": "The loan policy decides the period and the late fee policy decides the fee. The loan register holds loan registration and lookup, and the service coordinates the 4 operations."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/fields/acceptance",
+      "source_sha256": "7342eecc22a1c12f1dafe87af6b0493fb01fd9cf6a2878d43080b5825d557775",
+      "text": "The acceptance criteria below are written in the form that starts with WHEN or IF and joins the result with SHALL."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/fields/tradeoffs",
+      "source_sha256": "b6ba1f9bffe1c3fa97432e56d2a436450a64323c54bde6c1f72fa7c8258890f8",
+      "text": "The due date is fixed and stored at borrow time. We do not adopt the idea of keeping the rule version for each loan, because it increases the stored information."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/out_of_scope/0",
+      "source_sha256": "779c326890d9a724696c67fc561c9fa7363df0c8279b09d4435fef69d5ae7f99",
+      "text": "Reservations"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/out_of_scope/1",
+      "source_sha256": "58ab7ede7dfa4e443cfcf4d06bb590722561544c2a04634552786d308fd138da",
+      "text": "Searching the catalog"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/out_of_scope/2",
+      "source_sha256": "51d85d686c469bff683367078a96e326f12709120231e65d0f1f1dcf0ff1ac14",
+      "text": "Payment processing"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/requirements/0/text",
+      "source_sha256": "1ff6e8bba691b343994ba4f27a69db723612a673585529eb3af647b7ed7bbbae",
+      "text": "Register a book that is not on loan as a loan."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/requirements/1/text",
+      "source_sha256": "9dd4e8e2f090ff87e1b03c1b9539d496a7a4600b732e47acd0fa5c39fa19ae76",
+      "text": "Create an independent state for each initialization."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/requirements/2/text",
+      "source_sha256": "970f9960c54e5e46ce0995483df302a08732b69b8243bddc52421e4f974a4113",
+      "text": "The due date of a new loan is set from the standard number of loan days (21 days). Fixed due dates do not change."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/requirements/3/text",
+      "source_sha256": "98920ffd93816ae2b19aea1793a82b458ab2922be0fc1057302d66b6b62fe727",
+      "text": "Record the return date and return the late fee."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/requirements/4/text",
+      "source_sha256": "e3aeacfee08edb95623c71afd9e04448aa4c43e3dddc360266d71d1d7a26cfea",
+      "text": "The due date and the active loans list can be queried."
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/0/text",
+      "source_sha256": "d518e299b4f1791b9c2218d321da1af49ce7fc93edee10c9f872b0e4a27d95da",
+      "text": "WHEN a book already on loan is borrowed THE SYSTEM SHALL raise AlreadyLoaned and leave the state unchanged"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/1/text",
+      "source_sha256": "8853a58f156e179090ddf8a2d31a60282b4e7d81331431adaa9bf4eec1a277dc",
+      "text": "WHEN a book is newly borrowed THE SYSTEM SHALL set the due date to the borrow date + 21 days"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/2/text",
+      "source_sha256": "b01ced65044ec07e99dd8de4626970523eb5290033766ac59f05110d35e90578",
+      "text": "WHEN a book is returned on the due date THE SYSTEM SHALL set the late fee to 0 yen"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/3/text",
+      "source_sha256": "33b2cea3690e6676f1f08ef0d272e1e0587c3695498683fb12cf62d6f427d3f7",
+      "text": "IF a negative value is given as the period THE SYSTEM SHALL raise InvalidPeriod"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/4/text",
+      "source_sha256": "29bacc1f4bd45aab628b6806fc541b0d51972a9d0cda76a7ac712d394aca0fec",
+      "text": "WHEN the active loans list is queried THE SYSTEM SHALL return it in ascending copy_id order"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/5/text",
+      "source_sha256": "f7f8643d4a04156c5005c8e1535a877b630cfa83c6148bed9a7ceb69f2f0cc86",
+      "text": "WHEN initializing THE SYSTEM SHALL return a new independent state"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/acceptance_criteria/6/text",
+      "source_sha256": "3e00296c5d75420cdf310fb4e0221e1b141cc6eeff9cb24862cb25c157ffe260",
+      "text": "WHEN the due date of a loan received at initialization is queried THE SYSTEM SHALL return the due date fixed at borrowing"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/0/range",
+      "source_sha256": "629328d408b528bb165684bb29951259811cd7d0d5475b33077bf68dbceed948",
+      "text": "period_days is None or an integer of 0 or more"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/1/range",
+      "source_sha256": "c3730a2489e0eab504b6911b4e10934261b19724eeb9ae859bb0d57a8cfb18d8",
+      "text": "A known book not on loan and a known borrower"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/1/boundary_examples/0",
+      "source_sha256": "87a8c61d740fdbea7e58bc48e1f966878d768258692309056434a3559e4e7da2",
+      "text": "Borrow date 2026-12-01"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/1/boundary_examples/1",
+      "source_sha256": "5df83f717303ae1b004647780bb0a9e12734e0b060cfe701114ce3c56b06a992",
+      "text": "A book on loan"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/2/range",
+      "source_sha256": "f08963fc40f2789595b782d99113e206ea30313e9367ae560cf6f8e4ab26378e",
+      "text": "A known loan ID that is not yet returned"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/2/boundary_examples/0",
+      "source_sha256": "451f8266ae58d0c2b092f8de84bf43e4b0fcb31abc094e7ba2a52923dd84f978",
+      "text": "A return on the due date"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/2/boundary_examples/1",
+      "source_sha256": "d99ae17a34aa261be59217d3c29c1cd0e2c307a3060a852aa02424b3f7dfeb9d",
+      "text": "A return before the borrow date"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/3/range",
+      "source_sha256": "1508ea84e31b9e5f5cd65eb2e97951653d44f34d2b84bd184f63159fba5aabb4",
+      "text": "A known loan ID"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/3/boundary_examples/0",
+      "source_sha256": "789f72e636b586088bb214ecd784e328a409407c8e9e20cde0732e926721b189",
+      "text": "An already returned loan"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/3/boundary_examples/1",
+      "source_sha256": "aa6e888aaf8e98001ebdce20f8ae9680c08dece9606c5950adbaba3acd58c248",
+      "text": "An unknown loan ID"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/4/types",
+      "source_sha256": "89d3db9a12f7c234d598c7b865f6e6a4a7e9d4ff007677485b8817a72366693e",
+      "text": "state, str or None"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/4/range",
+      "source_sha256": "bf4ecc61011098d7b7aa23a335c6e029cc87758fcda9cf7d32f7d0808fec42bd",
+      "text": "None or a known borrower ID"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/4/boundary_examples/0",
+      "source_sha256": "f9485f43e3e1f1d0e1d29674cda3bfbb4a73267cc50170a0e0407e74035720af",
+      "text": "A borrower with 0 loans"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/io_defs/4/boundary_examples/1",
+      "source_sha256": "698d6ad1a5091f82db7df900c7585cd536e846955397b8e42626ca5706a3fa7a",
+      "text": "An unknown borrower"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/terms/0/name",
+      "source_sha256": "52d8e94ec75c0c19134719d3cc29e6014142b4dea7717d1ffd637fefd3f9f006",
+      "text": "Loan"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/terms/1/name",
+      "source_sha256": "c053b1f0b43161b508ad9405ffb65ef58fde69dfe4173f57627d39ca63632e74",
+      "text": "Book copy"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/classes_def/0/responsibility",
+      "source_sha256": "f407d619b36f16aa825f70be7e25ebb9ded6e3ffa3ad3ff052f5aaba1fce9148",
+      "text": "Loan period and due date calculation"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/classes_def/1/responsibility",
+      "source_sha256": "2361c4c77f24bc257f3848e279e9b052f9a360dc52a849f15874a882f39961d4",
+      "text": "Late fee calculation"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/classes_def/2/responsibility",
+      "source_sha256": "c41732743708728101fef3842e9e7f5c95f1dd79d6295ea71cabf1848db2d872",
+      "text": "Loan registration and lookup"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/classes_def/3/responsibility",
+      "source_sha256": "411b0bc8d47c76036f5de946328d086ccec78f99576a1fa3fba5e2469a64f755",
+      "text": "Coordination of the 4 operations"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/0/choice",
+      "source_sha256": "e9ba1c2e51e959b593713a0d53b65f6c2f78f1b160db2cdd4214081907f38f08",
+      "text": "Fix and store the due date at borrow time"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/0/alternatives/0",
+      "source_sha256": "03237ff0c37aa3a0b463118e05d3d8f1df8c67ed31de47014e06b587209dcf89",
+      "text": "Recompute the due date at return time with the current rules"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/0/cost",
+      "source_sha256": "5933295c8645b2c22d261722e1cebf93201300a6e6c6812c1a892229f474ac07",
+      "text": "The due date of an existing loan cannot be corrected later to match the rules"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/1/choice",
+      "source_sha256": "407657648e57ee608f4477d6dfd0afc7044d87fa1551e41f05b97b5e1c9e9bfd",
+      "text": "Put the late fee calculation in a dedicated policy class"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/1/alternatives/0",
+      "source_sha256": "5f21572237fcee909100da5d259ae93674d4309f9b900379b428be753bc89b3c",
+      "text": "Write the formula directly in the return logic"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/tradeoff_items/1/cost",
+      "source_sha256": "d0065c50b7eec9510ba5872d6518dd85a8076b22ab1dd2b164c05308b2173ce5",
+      "text": "1 more class, and the call path gets 1 level deeper"
+    },
+    {
+      "asset": "fixtures/demo/spec-c2-p2.json",
+      "pointer": "/revision/note",
+      "source_sha256": "854691b5bb644c9c153613ee0eca07e877098254b372279676460c1654200b39",
+      "text": "To match C2, the standard period for new loans was changed from 14 days to 21 days, and acceptance criterion A8 was added so that fixed due dates do not change"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/0/text",
+      "source_sha256": "dea29a4fd8a10a98176b16adb9a7d14fa85f798f0b20bf8947818faf66d609c4",
+      "text": "Borrow: standard days when no period is given"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/1/text",
+      "source_sha256": "484cb0fb54421f6402846cf68118bd18015677aebe81d9a94ae5a71ff563a12f",
+      "text": "Borrow: use of the period set on the book"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/2/text",
+      "source_sha256": "eddf9da8392025cb9d36e9a0d7ec2b5eb30bd5ef6b79b73f09be158c74ff0dc5",
+      "text": "Borrow: duplicate check for a book already on loan"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/3/text",
+      "source_sha256": "ec80449d9121df2872c41e93f801cc276dbe925eee8cd6545103b69bbd4b4c38",
+      "text": "Borrow: check for a 0-day period"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/4/text",
+      "source_sha256": "a303a310a9ab92ffac1e8abfa07590e457a8da82bc9be19f09331ec4edaec107",
+      "text": "Return: condition for a late fee"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/5/text",
+      "source_sha256": "2da39a792676b92057ff8400cc8c892a7e842c7d91f032718b8e6711b1dbd31e",
+      "text": "Return: check for a return before the borrow date"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/6/text",
+      "source_sha256": "c8b25c782bad837417ca2b7907eda6397aea61ef21ac9af66ff45e1c82c1e647",
+      "text": "Active loans: sorting by copy_id"
+    },
+    {
+      "asset": "mutation/q3-pool.json",
+      "pointer": "/options/7/text",
+      "source_sha256": "1b7873d1d87cbeb29bae40710f55aac4c7df6be234caa1395b22354d6f573a96",
+      "text": "Active loans: filtering by borrower"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/0/text",
+      "source_sha256": "dea29a4fd8a10a98176b16adb9a7d14fa85f798f0b20bf8947818faf66d609c4",
+      "text": "Borrow: standard days when no period is given"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/1/text",
+      "source_sha256": "484cb0fb54421f6402846cf68118bd18015677aebe81d9a94ae5a71ff563a12f",
+      "text": "Borrow: use of the period set on the book"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/2/text",
+      "source_sha256": "eddf9da8392025cb9d36e9a0d7ec2b5eb30bd5ef6b79b73f09be158c74ff0dc5",
+      "text": "Borrow: duplicate check for a book already on loan"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/3/text",
+      "source_sha256": "ec80449d9121df2872c41e93f801cc276dbe925eee8cd6545103b69bbd4b4c38",
+      "text": "Borrow: check for a 0-day period"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/4/text",
+      "source_sha256": "a303a310a9ab92ffac1e8abfa07590e457a8da82bc9be19f09331ec4edaec107",
+      "text": "Return: condition for a late fee"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/5/text",
+      "source_sha256": "2da39a792676b92057ff8400cc8c892a7e842c7d91f032718b8e6711b1dbd31e",
+      "text": "Return: check for a return before the borrow date"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/6/text",
+      "source_sha256": "c8b25c782bad837417ca2b7907eda6397aea61ef21ac9af66ff45e1c82c1e647",
+      "text": "Active loans: sorting by copy_id"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/7/text",
+      "source_sha256": "1b7873d1d87cbeb29bae40710f55aac4c7df6be234caa1395b22354d6f573a96",
+      "text": "Active loans: filtering by borrower"
+    },
+    {
+      "asset": "mutation/q3-pool.v2.json",
+      "pointer": "/options/8/text",
+      "source_sha256": "eef59eed710cc84a2b33cf07408c7ca002b42df684c8b23afb377a78d8c285de",
+      "text": "Active loans: number of entries (with 1 or fewer, the order is already fixed)"
+    }
+  ]
+}

@@ -2,6 +2,12 @@
 
 鍵の版（`answer_key_version`）ごとに、足したファイル、置き換えた旧版、理由を書く。旧版のファイルは消さず、内容も変えない。旧版の sha256（ファイルのバイト列）は `MANIFEST-ASSETS.json` の `x_superseded` と、各訂正版の `x_supersedes` に記録している。
 
+## 表示用の英訳の追加（2026-12-22、鍵の版は変えない）
+
+- 追加：`display/en-student.json`（103件）、`display/en-staff.json`（61件）、`tools/build_display.py`（検査用）。
+- 原文は変えない。訳は原文の SHA-256 で引く表示専用で、採点と記録には使わない。
+- 既存の教材、期待値、`MANIFEST-ASSETS.json` は変えていない。
+
 ## K-2026.12.22-3（2026-12-22）
 
 Day 3 の追補である。生成器は `tools/build_v3.py` で、実行するとまず `tools/build_v2.py` を走らせ、K-2026.12.22-1 と K-2026.12.22-2 の資産が1バイトも変わらずに再現できることを確かめてから、新しいファイルを足す。`expected/` には何も足さず、何も変えていない。
