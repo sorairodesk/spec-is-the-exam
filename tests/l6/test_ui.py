@@ -1,0 +1,417 @@
+"""L6 最小 UI の受け入れテスト（Day 2）。"""
+
+import contextlib
+import json
+
+from n1.api import deps
+from n1.api.testing import Client
+from n1.core import canonical
+from n1.web import services as svc
+from l6_helpers import (
+    SECRET_MARKER,
+    StubChange,
+    StubGate,
+    StubProvider,
+    UiTest,
+    form_post,
+    hidden_value,
+    stub_freeze,
+)
+
+
+def is_html(resp) -> bool:
+    return (resp.header("Content-Type") or "").startswith("text/html")
+
+
+class LoginAndListTest(UiTest):
+    def test_root_and_anonymous_home_show_two_entrances(self):
+        root = Client(self.app).get("/")
+        self.assertEqual((root.status, root.header("Location")), (303, "/ui/"))
+        page = Client(self.app).get("/ui/")
+        self.assertEqual(page.status, 200)
+        self.assertTrue(is_html(page))
+        self.assertIn("学生としてログイン", page.text)
+        self.assertIn("教授としてログイン", page.text)
+
+    def test_student_login_and_attempt_list(self):
+        student = self.login("student")
+        self.assertIn(deps.COOKIE_NAME, student.cookies)
+        page = student.get("/ui/")
+        self.assertEqual(page.status, 200)
+        self.assertIn("学生の画面", page.text)
+        aid = self.student_attempt(student)
+        self.assertIn(f'href="/ui/attempts/{aid}"', page.text)
+        self.assertIn("DRAFT", page.text)
+
+    def test_professor_login_lists_course_attempts_and_release_slot(self):
+        prof = self.login("professor")
+        page = prof.get("/ui/").text
+        self.assertIn("教授の画面", page)
+        self.assertIn("デモ学生", page)
+        self.assertIn("変更カードの公開（L4）：未接続", page)
+
+    def test_switch_roles_inside_own_course(self):
+        client = self.login("student")
+        aid = self.student_attempt(client)
+        r = form_post(client, "/ui/switch", {"role": "professor"})
+        self.assertEqual(r.status, 303)
+        page = client.get("/ui/").text
+        self.assertIn("教授の画面", page)
+        self.assertIn(aid, page)
+        form_post(client, "/ui/switch", {"role": "student"})
+        self.assertIn("学生の画面", client.get("/ui/").text)
+
+    def test_switch_without_login_is_401_page(self):
+        r = form_post(Client(self.app), "/ui/switch", {"role": "professor"})
+        self.assertEqual(r.status, 401)
+        self.assertTrue(is_html(r))
+        self.assertIn('href="/ui/login"', r.text)
+
+    def test_bad_role_is_422_page(self):
+        r = form_post(Client(self.app), "/ui/login", {"role": "admin"})
+        self.assertEqual(r.status, 422)
+        self.assertTrue(is_html(r))
+
+    def test_logout_clears_cookie(self):
+        client = self.login("student")
+        r = form_post(client, "/ui/logout", {})
+        self.assertEqual(r.status, 303)
+        self.assertIn("Max-Age=0", r.header("Set-Cookie"))
+        self.assertIn("学生としてログイン", client.get("/ui/").text)
+
+    def test_static_css_and_no_external_resources(self):
+        css = Client(self.app).get("/ui/static/app.css")
+        self.assertEqual(css.status, 200)
+        self.assertTrue(css.header("Content-Type").startswith("text/css"))
+        client = self.login("student")
+        aid = self.student_attempt(client)
+        for path in ("/ui/", f"/ui/attempts/{aid}", "/ui/login"):
+            text = client.get(path).text
+            self.assertNotIn("<script", text)
+            self.assertNotIn("http://", text)
+            self.assertNotIn("https://", text)
+
+
+class DraftTest(UiTest):
+    def setUp(self):
+        super().setUp()
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+
+    def test_draft_page_has_form_with_revision_and_request_id(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn("初稿（DRAFT0）を書く", page)
+        self.assertEqual(hidden_value(page, "revision"), "0")
+        self.assertTrue(hidden_value(page, "request_id").startswith("ui-"))
+        self.assertIn('aria-current="step"', page)
+        self.assertIn("DRAFT（現在）", page)
+
+    def test_save_draft_moves_to_authoring_and_shows_snapshot(self):
+        r = self.save_draft(self.student, self.aid)
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual(r.header("Location"), f"/ui/attempts/{self.aid}")
+        api = self.student.get(f"/attempts/{self.aid}").json()
+        self.assertEqual(api["attempt"]["state"], "AUTHORING")
+        expected_doc = {"schema": "n1.spec/v1", "fields": {"purpose": "貸出期間を管理する", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}}
+        self.assertEqual(api["snapshots"][0]["spec_sha"], canonical.sha256(expected_doc))
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn("AUTHORING（現在）", page)
+        self.assertIn("DRAFT0", page)
+        self.assertIn(api["snapshots"][0]["spec_sha"][:12], page)
+        self.assertIn("貸出期間を管理する", page)  # 初稿の本文が編集欄・並列表示に出る
+
+    def test_double_submit_is_idempotent_and_new_request_is_409(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        fields = {"request_id": hidden_value(page, "request_id"), "revision": "0", "purpose": "目的", "io": "", "classes": "", "acceptance": "", "tradeoffs": ""}
+        self.assertEqual(form_post(self.student, f"/ui/attempts/{self.aid}/draft", fields).status, 303)
+        self.assertEqual(form_post(self.student, f"/ui/attempts/{self.aid}/draft", fields).status, 303)
+        again = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {**fields, "request_id": "ui-other"})
+        self.assertEqual(again.status, 409)
+        self.assertTrue(is_html(again))
+        self.assertIn("今の状態ではこの操作はできません", again.text)
+        stale = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {**fields, "request_id": "ui-third", "revision": "1"})
+        self.assertEqual(stale.status, 409)
+
+    def test_empty_draft_is_422_page(self):
+        r = self.save_draft(self.student, self.aid, purpose="   ")
+        self.assertEqual(r.status, 422)
+        self.assertTrue(is_html(r))
+        self.assertIn("入力を受け付けられません", r.text)
+
+    def test_missing_request_id_is_422(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {"revision": "0", "purpose": "x"})
+        self.assertEqual(r.status, 422)
+
+    def test_html_is_escaped(self):
+        self.save_draft(self.student, self.aid, purpose='<script>alert(1)</script>"&')
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertNotIn("<script>alert(1)</script>", page)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
+
+    def test_unauthenticated_403_404_pages(self):
+        anon = Client(self.app).get(f"/ui/attempts/{self.aid}")
+        self.assertEqual(anon.status, 401)
+        self.assertTrue(is_html(anon))
+        self.assertIn("ログインが必要です", anon.text)
+        other = self.login("student")
+        denied = other.get(f"/ui/attempts/{self.aid}")
+        self.assertEqual(denied.status, 403)
+        self.assertTrue(is_html(denied))
+        self.assertIn("この操作の権限がありません", denied.text)
+        other_draft = self.save_draft(self.student, self.aid)  # 本人は保存できる
+        self.assertEqual(other_draft.status, 303)
+        post_denied = form_post(other, f"/ui/attempts/{self.aid}/draft", {"request_id": "ui-x", "revision": "1", "purpose": "乗っ取り"})
+        self.assertEqual(post_denied.status, 403)
+        other_prof = self.login("professor")  # 別の合成コースの教授
+        self.assertEqual(other_prof.get(f"/ui/attempts/{self.aid}").status, 403)
+        missing = self.student.get("/ui/attempts/a_nope")
+        self.assertEqual(missing.status, 404)
+        self.assertTrue(is_html(missing))
+
+    def test_professor_sees_draft_but_cannot_save_it(self):
+        form_post(self.student, "/ui/switch", {"role": "professor"})
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn("学生がまだ初稿を保存していません", page)
+        self.assertNotIn("初稿を保存する", page)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/draft", {"request_id": "ui-p", "revision": "0", "purpose": "教授が書く"})
+        self.assertEqual(r.status, 403)
+
+
+class NotConnectedTest(UiTest):
+    def setUp(self):
+        super().setUp()
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+
+    def test_authoring_page_shows_not_connected_slots(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        for label in ("形式ゲート（L3）：未接続", "仕様の保存（L3）：未接続", "コード生成（L3）：未接続", "Part 1 提出（凍結、L3）：未接続"):
+            self.assertIn(label, page)
+        self.assertIn("保存済み生成物の再生", page)  # 生成方式の表示欄は未接続でも出す
+
+    def test_posting_to_unconnected_service_is_503_page(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        fields = {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"), "purpose": "目的"}
+        for action in ("gate", "spec", "generate", "freeze"):
+            r = form_post(self.student, f"/ui/attempts/{self.aid}/{action}", fields)
+            self.assertEqual(r.status, 503, action)
+            self.assertTrue(is_html(r))
+            self.assertIn("未接続", r.text)
+
+    def test_auto_detect_without_modules_is_not_connected(self):
+        detected = svc.Services.detect()
+        self.assertFalse(detected.spec.gate_connected)
+        self.assertFalse(detected.generation.connected)
+        self.assertIsNone(detected.change.release)
+
+
+class FlowWithStubsTest(UiTest):
+    """DRAFT〜REVISING を、L3・L4 のスタブをつないで画面から通す。"""
+
+    def setUp(self):
+        super().setUp()
+        self.gate = StubGate()
+        self.provider = StubProvider()
+        self.change = StubChange()
+        self.saved_specs = []
+        svc.install(self.app.ctx, svc.Services(
+            spec=svc.SpecGateSlot(parse=self.gate.parse, run_gate=self.gate.run_gate, save_spec=self._save_spec, freeze=stub_freeze),
+            generation=svc.GenerationSlot(provider=self.provider),
+            change=svc.ChangeSlot(release=self.change.release, record_view=self.change.record_view,
+                                  card_for_attempt=self.change.card_for_attempt, submit_prediction=self.change.submit_prediction),
+        ))
+        self.student = self.login("student")
+        self.aid = self.student_attempt(self.student)
+        self.assertEqual(self.save_draft(self.student, self.aid).status, 303)
+
+    def _save_spec(self, conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision):
+        self.saved_specs.append(spec_json)
+
+    def editor_fields(self, **over):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        fields = {
+            "request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+            "purpose": "R3 の期限を管理する", "io": "borrow(state, copy_id, borrower_id, on)", "classes": "LoanPolicy",
+            "acceptance": "", "tradeoffs": "画面に直書きしない",
+            "requirements": json.dumps([{"id": "R3", "text": "期限", "stability": "volatile", "ops": ["borrow"]}]),
+            "acceptance_criteria": "", "io_defs": "", "terms": "", "classes_def": "", "trace": "",
+            "out_of_scope": json.dumps(["予約"]), "tradeoff_items": "", "revision_note": "", "parent_spec_sha": "",
+        }
+        fields.update(over)
+        return fields
+
+    def test_gate_result_is_format_not_grade_and_filtered(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/gate", self.editor_fields())
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(self.gate.calls, [{"phase": "P1", "ruleset_version": "F-2026.12.22-1", "dictionary_version": "D-2026.12.22-1"}])
+        self.assertIn("Format gate, not a grade.", r.text)
+        for text in ("F01", "F06", "△ flag", "－ N/A", "fields.purpose", "曖昧語「適切」", "観測できる値にする"):
+            self.assertIn(text, r.text)
+        self.assertNotIn(SECRET_MARKER, r.text)
+        self.assertNotIn("形式充足率", r.text)  # 学生には率を出さない（総合評点に見えるため）
+        self.assertIn("R3 の期限を管理する", r.text)  # 送った内容が編集欄に残る
+        api = self.student.get(f"/attempts/{self.aid}").json()
+        self.assertEqual(api["attempt"]["revision"], 1)  # 照会では状態を変えない
+
+    def test_bad_table_json_is_422(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/gate", self.editor_fields(requirements="{not json"))
+        self.assertEqual(r.status, 422)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/gate", self.editor_fields(requirements='{"id": "R1"}'))
+        self.assertEqual(r.status, 422)
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/gate", self.editor_fields(requirements='[{"w": 1.5}]'))
+        self.assertEqual(r.status, 422)
+
+    def test_save_spec_passes_structured_spec(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/spec", self.editor_fields())
+        self.assertEqual(r.status, 303, r.text)
+        spec = self.saved_specs[0]
+        self.assertEqual(spec["schema"], "n1.spec/v1")
+        self.assertEqual(set(spec["fields"]), {"purpose", "io", "classes", "acceptance", "tradeoffs"})
+        self.assertEqual(spec["requirements"][0]["id"], "R3")
+        self.assertEqual(spec["out_of_scope"], ["予約"])
+        self.assertEqual(spec["acceptance_criteria"], [])
+
+    def test_generation_is_shown_as_replay(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", self.editor_fields())
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(self.provider.calls[0]["phase"], "P1")
+        self.assertIn("⟲ 保存済み生成物の再生", r.text)
+        self.assertIn("a" * 64, r.text)
+        self.assertIn("library_submission.py", r.text)
+
+    def test_generation_guard_state_and_owner(self):
+        other = self.login("student")
+        other_aid = self.student_attempt(other)
+        page = other.get(f"/ui/attempts/{other_aid}").text
+        r = form_post(other, f"/ui/attempts/{other_aid}/generate", {"request_id": hidden_value(page, "request_id"), "revision": "0", "purpose": "x"})
+        self.assertEqual(r.status, 409)  # DRAFT では生成できない（M2）
+        form_post(self.student, "/ui/switch", {"role": "professor"})
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/generate", {"request_id": "ui-prof", "revision": "1", "purpose": "x"})
+        self.assertEqual(r.status, 403)
+        self.assertEqual(self.provider.calls, [])
+
+    def test_full_flow_draft_to_revising(self):
+        # AUTHORING -> FROZEN（L3 スタブ）
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze",
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+        self.assertEqual(r.status, 303, r.text)
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn("FROZEN（現在）", page)
+        self.assertIn("教授が変更カードを公開するまで待ってください", page)
+        self.assertNotIn("C2", page)  # 公開前に選定カードを学生に出さない
+        self.assertEqual(self.student.get(f"/ui/attempts/{self.aid}/change").status, 409)
+
+        # 学生は公開できない
+        prof_home = None
+        ev = self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 403)
+
+        # 教授が公開（L4 スタブ）
+        form_post(self.student, "/ui/switch", {"role": "professor"})
+        prof_home = self.student.get("/ui/").text
+        self.assertIn("変更カード C2 をクラスに公開する", prof_home)
+        self.assertEqual(form_post(self.student, f"/ui/exam_versions/{ev}/release", {}).status, 303)
+        self.assertIn("公開済み", self.student.get("/ui/").text)
+        prof_change = self.student.get(f"/ui/attempts/{self.aid}/change")
+        self.assertEqual(prof_change.status, 200)
+        self.assertEqual(self.change.views, [])  # 教授の閲覧は学生の初回閲覧に数えない
+
+        # 学生がカードを読み、予測を出す
+        form_post(self.student, "/ui/switch", {"role": "student"})
+        card = self.student.get(f"/ui/attempts/{self.aid}/change")
+        self.assertEqual(card.status, 200)
+        self.assertEqual(self.change.views, [self.aid])
+        for text in ("標準貸出期間の変更", "14日から21日", "2026-12-22", "A2", "A8", "A9"):
+            self.assertIn(text, card.text)
+        for hidden in (SECRET_MARKER, "affected_acs", "keep_acs", "recommended", "eligibility", "定数を変える", "staff_until_release"):
+            self.assertNotIn(hidden, card.text)
+
+        rid = hidden_value(card.text, "request_id")
+        rev = hidden_value(card.text, "revision")
+        missing_none = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
+                                 {"request_id": rid, "revision": rev, "choice_A2": "change"})
+        self.assertEqual(missing_none.status, 422)  # 維持が空で「なし」を明示していない
+        unknown = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
+                            {"request_id": rid, "revision": rev, "choice_A2": "change", "choice_A99": "keep"})
+        self.assertEqual(unknown.status, 422)
+        both = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
+                         [("request_id", rid), ("revision", rev), ("choice_A2", "change"), ("choice_A2", "keep")])
+        self.assertEqual(both.status, 422)
+        self.assertEqual(self.change.predictions, [])
+
+        ok = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", {
+            "request_id": rid, "revision": rev, "choice_A2": "change", "choice_A8": "keep", "choice_A9": "keep",
+            "reason_A2": "R3 の期間が変わる",
+        })
+        self.assertEqual(ok.status, 303, ok.text)
+        self.assertEqual(self.change.predictions[0], {"change_set": ["A2"], "keep_set": ["A8", "A9"], "reasons": {"A2": "R3 の期間が変わる"}})
+
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        self.assertIn("REVISING（現在）", page)
+        self.assertIn("提出した影響予測", page)
+        self.assertIn("仕様の改訂（Part 2）", page)
+        self.assertIn("改訂の提出（L4）：未接続", page)
+        self.assertIn("F13", page)  # 記録済みのゲート結果（P1）
+        self.assertNotIn(SECRET_MARKER, page)
+
+        # REVISING のゲートは P2 で走る
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/gate", self.editor_fields())
+        self.assertEqual(r.status, 200, r.text)
+        self.assertEqual(self.gate.calls[-1]["phase"], "P2")
+
+        # CHANGE_OPEN を過ぎたら予測は 409
+        again = form_post(self.student, f"/ui/attempts/{self.aid}/prediction",
+                          {"request_id": "ui-late", "revision": "4", "choice_A2": "change", "none_keep": "1"})
+        self.assertEqual(again.status, 409)
+
+
+class StaffAssetsTest(UiTest):
+    """マニフェストの職員用資産・選定カード・配慮情報を学生向け HTML に出さない。"""
+
+    def setUp(self):
+        super().setUp()
+        manifest = {
+            "manifest_schema": "n1.manifest/v1",
+            "entries": [
+                {"item_id": "staff/rubric-internal.json", "version": "1", "immutable_ref": "git:abc:materials/staff/rubric-internal.json",
+                 "sha256": "e" * 64, "visibility": "staff"},
+                {"item_id": "public/library_contract.py", "version": "2", "immutable_ref": "git:abc:materials/public/library_contract.py",
+                 "sha256": "f" * 64, "visibility": "public"},
+            ],
+            "rules": {"ruleset_version": "F-2026.12.22-1", "dictionary_version": "D-2026.12.22-1"},
+        }
+        with contextlib.closing(self.app.ctx.connect()) as conn:
+            conn.execute("INSERT INTO users(user_id, display_name, role, auth_kind) VALUES ('stu','学生S','student','demo')")
+            conn.execute("INSERT INTO users(user_id, display_name, role, auth_kind) VALUES ('pro','教授P','professor','demo')")
+            conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES ('crs','講義',1)")
+            conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES ('crs','stu','student')")
+            conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES ('crs','pro','professor')")
+            conn.execute(
+                "INSERT INTO exam_versions(exam_version_id, course_id, manifest_schema, manifest_sha256, manifest_json, selected_card)"
+                " VALUES ('evs','crs','n1.manifest/v1',?,?,'C6')",
+                ("9" * 64, json.dumps(manifest)),
+            )
+            conn.execute(
+                "INSERT INTO attempts(attempt_id, course_id, exam_version_id, student_id, state, revision, accommodation_json)"
+                " VALUES ('att','crs','evs','stu','DRAFT',0,?)",
+                (json.dumps({"extra_minutes": 30, "note": "配慮-非公開-メモ"}, ensure_ascii=False),),
+            )
+        self.client = Client(self.app)
+        self.client.cookies[deps.COOKIE_NAME] = deps.sign_session(self.app.ctx.secret, "stu")
+
+    def test_student_pages_do_not_leak(self):
+        for path in ("/ui/", "/ui/attempts/att"):
+            r = self.client.get(path)
+            self.assertEqual(r.status, 200, path)
+            for secret in ("rubric-internal", "staff/", "e" * 64, "9" * 64, "C6", "配慮-非公開-メモ", "extra_minutes"):
+                self.assertNotIn(secret, r.text, (path, secret))
+
+    def test_professor_sees_selected_card_but_not_manifest_entries(self):
+        prof = Client(self.app)
+        prof.cookies[deps.COOKIE_NAME] = deps.sign_session(self.app.ctx.secret, "pro")
+        home = prof.get("/ui/").text
+        self.assertIn("C6", home)
+        self.assertNotIn("rubric-internal", home)
+        self.assertNotIn("配慮-非公開-メモ", prof.get("/ui/attempts/att").text)
