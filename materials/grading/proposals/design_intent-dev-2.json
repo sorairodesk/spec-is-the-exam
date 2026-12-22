@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "design_intent",
+  "answer_sha256": "43430ce2b55d4b3acdd18197118f29d0927096f10764f91be3142f92a5c8a372",
+  "suggestion": "partly",
+  "rationale": "A decision is stated (the late fee is calculated at return), but the reason only repeats it and does not connect to a requirement. The rejected alternative is only \"another calculation method\", which is not concrete. The cost (the return step gets a little longer) is minor and does not name a consequence or a responsibility.",
+  "correct_example": "The late fee is calculated at return because the return date is only known then; rejected: charging a fee at lookup time from an estimated return date; cost: the fee cannot be shown before the book is returned.",
+  "wrong_example": "The fee is calculated at return. Another method exists. It is a bit slower.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/decision-2.json"
+}

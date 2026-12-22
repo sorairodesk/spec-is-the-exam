@@ -1,0 +1,1 @@
+I used Flask because it is lightweight and easy to learn. It is also very popular, so there are many tutorials. It was a good fit for a small project like this one.

@@ -1,0 +1,9 @@
+{
+  "schema": "n1.decision-fixture/v1",
+  "note": "開発用の判断ログ（誤りの例）。design_intent の本文の作り方は staff/rubric-internal-v2.json の design_intent_body。",
+  "decision": {
+    "reason": "仕様書のとおりに作った。",
+    "rejected_alternative": "なし",
+    "cost": "特になし"
+  }
+}
