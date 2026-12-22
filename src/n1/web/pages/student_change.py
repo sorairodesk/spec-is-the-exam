@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from n1.api.render import Raw, escape as e, join_raw
@@ -20,8 +21,33 @@ OPTION_PUBLIC_KEYS = ("id", "title", "recommended", "cost")
 MAX_REASON_CHARS = 4000  # L4 の上限と同じ
 
 
+RULE_STAGE = 4
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
+def change_numbers(variant: Any) -> tuple[str, str] | None:
+    """変更カードの variant から「前→後」の数字を取る。数字がちょうど 2 つあるときだけ（教材の文から読み、値は持たない）。"""
+    found = NUMBER.findall(variant) if isinstance(variant, str) else []
+    return (found[0], found[1]) if len(found) == 2 else None
+
+
+def rule_headline(card: Any) -> Raw:
+    """3→4 画面目の主役。数字の変化を 72px で出し、その下に変更の文を置く。数字が取れなければ文だけ。"""
+    variant = get(card, "variant")
+    numbers = change_numbers(variant)
+    big = ""
+    if numbers:
+        before, after = numbers
+        big = (f'<p class="rule-numbers" aria-label="{e(t("student_rule_before"))} {e(before)}, '
+               f'{e(t("student_rule_after"))} {e(after)}">'
+               f'<span class="rule-before">{e(before)}</span><span class="rule-arrow" aria-hidden="true">→</span>'
+               f'<span class="rule-after">{e(after)}</span></p>')
+    return Raw(f'<div class="rule-headline">{big}<p class="rule-variant">{e(variant)}</p></div>')
+
+
 def change_card(card: Any) -> Raw:
-    parts = [f'<h3><span class="mono">{e(get(card, "card_id") or "")}</span> {e(get(card, "title"))}</h3>', "<table>"]
+    parts = [str(rule_headline(card)),
+             f'<h3><span class="mono">{e(get(card, "card_id") or "")}</span> {e(get(card, "title"))}</h3>', "<table>"]
     for key, label_key in (("variant", "change_variant"), ("invariant", "change_invariant")):
         parts.append(f'<tr><th>{e(t(label_key))}</th><td>{e(get(card, key))}</td></tr>')
     parts.append("</table>")

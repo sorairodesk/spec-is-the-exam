@@ -118,7 +118,7 @@ def change_view(req: Request) -> Response:
             parts.append(views.panel(t("change_prediction_panel"), views.prediction_form(
                 att, choices, common.new_request_id(), connected=connected)))
         parts.append(f'<p><a href="/ui/attempts/{e(att.attempt_id)}">{e(t("change_back"))}</a></p>')
-        return common.html_response(card_title, join_raw(parts), user=user)
+        return common.html_response(card_title, join_raw(parts), user=user, stage=views.RULE_STAGE)
 
 
 @router.post("/ui/attempts/{attempt_id}/prediction")
