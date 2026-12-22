@@ -263,7 +263,8 @@ def attempt_detail(req: Request) -> Response:
 
 
 def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: bool, gate_live: Any = None,
-            spec_override: dict | None = None, generated: Any = None, notice: str | None = None) -> Response:
+            spec_override: dict | None = None, generated: Any = None, notice: str | None = None,
+            intake: tuple[str, Any] | None = None) -> Response:
     services = svc.for_ctx(req.ctx)
     viewer_role = "student" if is_owner else "professor"
     snaps = conn.execute(
@@ -274,6 +275,9 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
     stored_specs = {s["phase"]: _read_spec(req, s["git_ref"]) for s in snaps}
 
     parts: list[str] = [str(views.attempt_summary(att, viewer_role=viewer_role))]
+    if intake is not None:
+        phase_label, submission = intake
+        parts.append(views.panel(f"取り込みの結果（{phase_label}）", views.intake_result(phase_label, submission)))
     request_id = _new_request_id()
     state = att.state
 
@@ -312,13 +316,17 @@ def _detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: 
             artifacts=_artifacts(conn, att.attempt_id), generated=generated,
             connected=services.spec.generate is not None, allowed=True,
         )))
+        intake_flags = {"upload_connected": services.intake.upload_connected,
+                        "github_connected": services.intake.github_connected}
         if state == AttemptState.AUTHORING and is_owner:
-            parts.append(views.panel("Part 1 提出（凍結）", views.freeze_form(att, request_id, connected=services.spec.freeze is not None)))
+            parts.append(views.panel("Part 1 提出（凍結）", views.freeze_form(
+                att, request_id, connected=services.spec.freeze is not None, **intake_flags)))
         if state == AttemptState.REVISING and any(s["phase"] == "P2" for s in snaps):
             # P2 は凍結済みだが REVISING のまま＝L3 が出題の準備を保留にした（audit に quiz.pending）
             parts.append(views.panel("出題準備保留", Raw(f"<p>{e(QUIZ_PENDING_NOTICE)}</p>")))
         if state == AttemptState.REVISING and is_owner:
-            parts.append(views.panel("Part 2 提出（凍結）", views.freeze_p2_form(att, request_id, connected=services.spec.freeze_p2 is not None)))
+            parts.append(views.panel("Part 2 提出（凍結）", views.freeze_p2_form(
+                att, request_id, connected=services.spec.freeze_p2 is not None, **intake_flags)))
 
     # FROZEN：公開待ち
     if state == AttemptState.FROZEN:
@@ -657,7 +665,8 @@ def save_spec(req: Request) -> Response:
 @router.post("/ui/attempts/{attempt_id}/freeze")
 @page
 def freeze(req: Request) -> Response:
-    form = _form(req)
+    services = svc.for_ctx(req.ctx)
+    form, uploads = _submission_body(req, services.intake)
     request_id, revision = _mutation(form)
     with open_db(req) as conn:
         user = require_user(req, conn)
@@ -665,12 +674,102 @@ def freeze(req: Request) -> Response:
         _require_owner(is_owner)
         if att.state != AttemptState.AUTHORING:
             raise StateConflict(f"凍結できるのは AUTHORING だけ（今は {att.state.value}）")
-        do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze, "Part 1 提出（L3）")
-        code_files, test_files = _submission_from_form(form)
-        files = {} if code_files is None else {"code_files": code_files, "test_files": test_files}
+        do_freeze = svc.require(services.spec.freeze, "Part 1 提出（L3）")
+        files, submission = _collect_submission(form, uploads, services.intake)
         do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
                   **files)
+        if submission is not None:
+            current = attempts.get_attempt(conn, att.attempt_id)
+            return _detail(req, conn, user, current, is_owner=True, is_prof=False, intake=("Part 1", submission))
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+
+
+# ---- 提出の本文（§9.8）：貼り付け、フォルダか ZIP、GitHub のどれか 1 つ
+
+SUBMISSION_FILE_FIELDS = ("folder", "zip")
+MULTIPART = "multipart/form-data"
+
+
+def _submission_body(req: Request, intake: svc.IntakeSlot) -> tuple[dict[str, list[str]], list[Any]]:
+    """提出フォームの本文を (form, ファイルの part の一覧) にする。
+
+    multipart/form-data は L1 の multipart で読み、ファイルでない part を form にする。
+    urlencoded は今までどおり _form で読む（ファイルはない）。
+    """
+    content_type = (req.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if content_type != MULTIPART:
+        return _form(req), []
+    read = svc.require(intake.multipart, "アップロードの本文の読み取り（L1 multipart）")
+    form: dict[str, list[str]] = {}
+    uploads: list[Any] = []
+    fields = 0
+    for part in read(req):
+        if svc.get(part, "filename") is not None:
+            uploads.append(part)
+            continue
+        fields += 1
+        if fields > MAX_FORM_FIELDS:
+            raise InvalidRequest("フォームの項目が多すぎる")
+        try:
+            value = bytes(svc.get(part, "data") or b"").decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise InvalidRequest("フォームが UTF-8 ではない") from exc
+        form.setdefault(str(svc.get(part, "name") or ""), []).append(value)
+    return form, uploads
+
+
+def _collect_submission(form: dict[str, list[str]], uploads: list[Any],
+                        intake: svc.IntakeSlot) -> tuple[dict[str, Any], Any]:
+    """凍結に渡す引数（code_files・test_files・source）と、取り込みの結果（intake を使ったときだけ）を返す。
+
+    使った方法が 2 つ以上なら 422。どれも使わなければ引数なし（L3 が保存済みの生成物で補う）。
+    取り込みの拒否（IntakeError）は 422 にし、理由をそのまま見せる。学生コードは読み込みも実行もしない。
+    """
+    chosen: dict[str, list[Any]] = {name: [] for name in SUBMISSION_FILE_FIELDS}
+    for part in uploads:
+        name = svc.get(part, "name")
+        if name not in chosen:
+            raise InvalidRequest(f"想定していないファイルの欄（{str(name)[:32]}）")
+        if svc.get(part, "filename"):  # ファイルを選ばない欄も、空の filename の part として届く
+            chosen[name].append(part)
+    github_url = _one(form, "github_url").strip()
+    github_ref = _one(form, "github_ref").strip()
+    pasted = bool(_one(form, "code").strip()) or any(
+        _one(form, f"test_body_{i}").strip() for i in range(1, views.SUBMISSION_TEST_SLOTS + 1))
+    methods = [label for label, used in (("貼り付け", pasted), ("フォルダ", bool(chosen["folder"])),
+                                         ("ZIP", bool(chosen["zip"])), ("GitHub", bool(github_url or github_ref)))
+               if used]
+    if len(methods) > 1:
+        raise InvalidRequest(f"同時に使える提出方法は 1 つだけ（今は {'・'.join(methods)}）")
+    if not methods or methods == ["貼り付け"]:
+        code_files, test_files = _submission_from_form(form)
+        return ({} if code_files is None else {"code_files": code_files, "test_files": test_files}), None
+
+    method = methods[0]
+    try:
+        if method == "フォルダ":
+            read = svc.require(intake.from_entries, "フォルダの取り込み（L3 intake）")
+            entries = [(str(svc.get(p, "filename")), bytes(svc.get(p, "data") or b"")) for p in chosen["folder"]]
+            submission = read(entries, source={"kind": "folder"})
+        elif method == "ZIP":
+            if len(chosen["zip"]) > 1:
+                raise InvalidRequest("ZIP は 1 つだけ選ぶ")
+            read = svc.require(intake.from_zip, "ZIP の取り込み（L3 intake）")
+            submission = read(bytes(svc.get(chosen["zip"][0], "data") or b""))
+        else:
+            if not github_url:
+                raise InvalidRequest("GitHub のリポジトリの URL がない")
+            if not github_ref:
+                raise InvalidRequest("GitHub のブランチ・タグ・コミットがない")
+            read = svc.require(intake.from_github, "GitHub からの取り込み（L3 intake）")
+            submission = read(github_url, github_ref)
+    except (intake.error or ()) as exc:  # 未検出なら何も捕まえない
+        raise InvalidRequest(str(getattr(exc, "reason", None) or exc)) from exc
+    files = {"code_files": svc.get(submission, "code_files"), "test_files": svc.get(submission, "test_files")}
+    source = svc.get(submission, "source")
+    if source is not None:
+        files["source"] = source
+    return files, submission
 
 
 TEST_FILE_NAME = re.compile(r"test_[A-Za-z0-9_]{1,59}\.py")
@@ -899,7 +998,8 @@ def _prediction_from_form(form: dict[str, list[str]], choices: list[str]) -> Pre
 @router.post("/ui/attempts/{attempt_id}/freeze_p2")
 @page
 def freeze_p2(req: Request) -> Response:
-    form = _form(req)
+    services = svc.for_ctx(req.ctx)
+    form, uploads = _submission_body(req, services.intake)
     request_id, revision = _mutation(form)
     with open_db(req) as conn:
         user = require_user(req, conn)
@@ -907,13 +1007,18 @@ def freeze_p2(req: Request) -> Response:
         _require_owner(is_owner)
         if att.state != AttemptState.REVISING:
             raise StateConflict(f"Part 2 を凍結できるのは REVISING だけ（今は {att.state.value}）")
-        do_freeze = svc.require(svc.for_ctx(req.ctx).spec.freeze_p2, "Part 2 提出（L3 freeze_p2）")
-        after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+        do_freeze = svc.require(services.spec.freeze_p2, "Part 2 提出（L3 freeze_p2）")
+        files, submission = _collect_submission(form, uploads, services.intake)
+        after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
+                          **files)
         # L3 は出題の準備が保留になると、P2 を凍結したまま REVISING の Attempt を返す
         state_after = svc.get(after, "state")
-        if state_after is not None and AttemptState(state_after) == AttemptState.REVISING:
+        pending = state_after is not None and AttemptState(state_after) == AttemptState.REVISING
+        if pending or submission is not None:
             current = attempts.get_attempt(conn, att.attempt_id)
-            return _detail(req, conn, user, current, is_owner=True, is_prof=False, notice=QUIZ_PENDING_NOTICE)
+            return _detail(req, conn, user, current, is_owner=True, is_prof=False,
+                           notice=QUIZ_PENDING_NOTICE if pending else None,
+                           intake=("Part 2", submission) if submission is not None else None)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}")
 
 

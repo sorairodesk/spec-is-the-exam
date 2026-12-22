@@ -36,7 +36,7 @@ import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, Sequence
 
 from n1.contracts import (RUN_PHASES, RUN_PURPOSES, RUNNER_MODES, CaseResult, InvalidRequest, NotFound, RunResult,
                           StateConflict, StepObservation)
@@ -52,8 +52,9 @@ PURPOSES = RUN_PURPOSES
 CODE_ROLES = ("original", "mutant")
 CONTRACT_ITEM = "public/library_contract.py"
 INDEX_ITEM = "cases/index.json"
-# worker が受け取れるファイル名（runner/harness/main.py の FILE_RE と同じ）
-_CODE_FILE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
+# worker が受け取れるパス（runner/harness/main.py の FILE_RE と同じ）。/ 区切りの相対パスで、
+# フォルダもファイルも import できる名前。フォルダは 8 段まで（interfaces §9.8）
+_CODE_FILE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]{0,63}/){0,8}[A-Za-z_][A-Za-z0-9_]{0,63}\.py$")
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _HEX64 = re.compile(r"^(sha256:)?([0-9a-f]{64})$")
 
@@ -256,19 +257,31 @@ def get_run(conn: sqlite3.Connection, run_id: str) -> RunRecord:
 
 
 _KEY_WHERE = "snapshot_id=? AND purpose=? AND json_extract(result_json, '$.code_sha')=?"
+# ケースを絞った Run は、絞った集合ごとに別の Run にする。全件の Run（この欄がない古い行も）は ""
+_CASE_SET_WHERE = " AND coalesce(json_extract(result_json, '$.case_set_sha256'), '')=?"
 
 
-def _ok_row(conn: sqlite3.Connection, snapshot_id: str, purpose: str, code_sha: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM runs WHERE " + _KEY_WHERE + " AND status='ok' ORDER BY rowid LIMIT 1",
-                        (snapshot_id, purpose, code_sha)).fetchone()
+def _key(snapshot_id: str, purpose: str, code_sha: str, case_set: str | None) -> tuple[str, tuple]:
+    if case_set is None:
+        return _KEY_WHERE, (snapshot_id, purpose, code_sha)
+    return _KEY_WHERE + _CASE_SET_WHERE, (snapshot_id, purpose, code_sha, case_set)
 
 
-def _last_row(conn: sqlite3.Connection, snapshot_id: str, purpose: str, code_sha: str | None) -> sqlite3.Row | None:
+def _ok_row(conn: sqlite3.Connection, snapshot_id: str, purpose: str, code_sha: str,
+            case_set: str | None = None) -> sqlite3.Row | None:
+    """case_set を省くと、ケースの集合を問わない（latest_run 用）。"""
+    where, args = _key(snapshot_id, purpose, code_sha, case_set)
+    return conn.execute("SELECT * FROM runs WHERE " + where + " AND status='ok' ORDER BY rowid LIMIT 1",
+                        args).fetchone()
+
+
+def _last_row(conn: sqlite3.Connection, snapshot_id: str, purpose: str, code_sha: str | None,
+              case_set: str | None = None) -> sqlite3.Row | None:
     if code_sha is None:
         return conn.execute("SELECT * FROM runs WHERE snapshot_id=? AND purpose=? ORDER BY rowid DESC LIMIT 1",
                             (snapshot_id, purpose)).fetchone()
-    return conn.execute("SELECT * FROM runs WHERE " + _KEY_WHERE + " ORDER BY rowid DESC LIMIT 1",
-                        (snapshot_id, purpose, code_sha)).fetchone()
+    where, args = _key(snapshot_id, purpose, code_sha, case_set)
+    return conn.execute("SELECT * FROM runs WHERE " + where + " ORDER BY rowid DESC LIMIT 1", args).fetchone()
 
 
 def latest_run(conn: sqlite3.Connection, snapshot_id: str, purpose: str, code_sha: str | None = None
@@ -381,7 +394,9 @@ class _Assets:
         return json.loads(self.read(item_id).decode("utf-8"))
 
 
-def _cases_for(assets: _Assets, index: Mapping, purpose: str, card: str) -> tuple[str, list[SuiteCase]]:
+def _cases_for(assets: _Assets, index: Mapping, purpose: str, card: str,
+               only: frozenset[str] | None = None) -> tuple[str, list[SuiteCase]]:
+    """スイートのケースを索引の順で返す。only を渡すと、その case_id だけ（索引にないものは InvalidRequest）。"""
     if purpose in ("p1_contract", "mutation"):
         suite_name = purpose
     else:
@@ -389,10 +404,16 @@ def _cases_for(assets: _Assets, index: Mapping, purpose: str, card: str) -> tupl
     entries = index.get("suites", {}).get(suite_name)
     if not isinstance(entries, list) or not entries:
         raise InvalidRequest("ケース索引にスイートがない: %s" % suite_name)
+    if only is not None:
+        outside = sorted(only - {e.get("case_id") for e in entries})
+        if outside:
+            raise InvalidRequest("ケース索引の %s スイートにないケース: %s" % (suite_name, ", ".join(outside)))
     want = {"f2p": "F2P", "p2p": "P2P"}.get(purpose)
     out = []
     for e in entries:
         if want is not None and e.get("purpose") != want:
+            continue
+        if only is not None and e.get("case_id") not in only:
             continue
         cid = e["case_id"]
         script = assets.read_json("cases/%s/%s.case.json" % (suite_name, cid))
@@ -427,7 +448,11 @@ def _git(store: EvidenceStore, *args: str, data: bytes | None = None) -> bytes:
 
 
 def read_code_tree(store: EvidenceStore, tree_sha: str) -> tuple[dict[str, bytes], list[str]]:
-    """code の tree の最上位の .py を読む。worker が受け取れない名前は渡さず、名前を返す。"""
+    """code の tree の .py を、サブフォルダのものも相対パスのまま読む（interfaces §9.8）。
+
+    worker が受け取れないパス（import できない名前、.py 以外）と、最上位の library_contract.py
+    （公式の契約で置き換えるもの）は渡さず、skipped に返す。
+    """
     if not isinstance(tree_sha, str) or not _HEX40.match(tree_sha):
         raise InvalidRequest("snapshot の code_sha が tree の SHA ではない")
     if _git(store, "cat-file", "-t", tree_sha).strip() != b"tree":
@@ -440,7 +465,7 @@ def read_code_tree(store: EvidenceStore, tree_sha: str) -> tuple[dict[str, bytes
         meta, raw = rec.split(b"\t", 1)
         _mode, kind, oid = meta.split()
         path = raw.decode("utf-8", "surrogateescape")
-        if kind != b"blob" or "/" in path or not _CODE_FILE.match(path) or path == supervisor.CONTRACT_NAME:
+        if kind != b"blob" or not _CODE_FILE.match(path) or path == supervisor.CONTRACT_NAME:
             skipped.append(path)
             continue
         files[path] = _git(store, "cat-file", "blob", oid.decode("ascii"))
@@ -449,13 +474,25 @@ def read_code_tree(store: EvidenceStore, tree_sha: str) -> tuple[dict[str, bytes
 
 # ---------------------------------------------------------------- 本体
 
-_inflight: dict[tuple[str, str, str], threading.Lock] = {}
+_inflight: dict[tuple[str, str, str, str], threading.Lock] = {}
 _inflight_lock = threading.Lock()
 
 
-def _key_lock(snapshot_id: str, purpose: str, code_sha: str) -> threading.Lock:
+def _key_lock(snapshot_id: str, purpose: str, code_sha: str, case_set: str) -> threading.Lock:
     with _inflight_lock:
-        return _inflight.setdefault((snapshot_id, purpose, code_sha), threading.Lock())
+        return _inflight.setdefault((snapshot_id, purpose, code_sha, case_set), threading.Lock())
+
+
+def _normalize_case_ids(case_ids: Any) -> tuple[frozenset[str] | None, str]:
+    """case_ids を集合にし、冪等のキーに使う SHA と返す。None（全件）は (None, "")。"""
+    if case_ids is None:
+        return None, ""
+    if isinstance(case_ids, (str, bytes)) or not isinstance(case_ids, (list, tuple, set, frozenset)):
+        raise InvalidRequest("case_ids は case_id の list")
+    if not case_ids or not all(isinstance(c, str) and c for c in case_ids):
+        raise InvalidRequest("case_ids は空でない case_id の list")
+    only = frozenset(case_ids)
+    return only, canonical.sha256(sorted(only))
 
 
 def _answer_key_version(cases: list[SuiteCase]) -> str | None:
@@ -525,7 +562,7 @@ def _observation(cr, verdict: CaseVerdict | None) -> dict:
 def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str, purpose: str,
                  runner: Any = None, code_files: Mapping[str, bytes] | None = None,
                  store: EvidenceStore | None = None, materials_repo: str | Path | None = None,
-                 code_role: str | None = None) -> RunRecord:
+                 code_role: str | None = None, case_ids: Sequence[str] | None = None) -> RunRecord:
     """snapshot のコードで契約ケースを走らせ、runs・run_cases に記録する（interfaces §9.6）。
 
     - runner：None なら configure() した方式（Config.runner_mode）、"podman"・"fake"、または実行器。
@@ -534,6 +571,9 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
       ほかの purpose で渡すと InvalidRequest。
     - code_role：purpose='mutation' で、コードが原版（"original"）か変異版（"mutant"）か。RunMeta に入れて
       実行器へ渡し、result_json にも残す。podman は使わず、fake が返す観測を選ぶのに使う。
+    - case_ids：purpose='mutation' で、実行するケースを索引の mutation スイートの中から絞る（索引の順で
+      実行する）。索引にない ID は InvalidRequest。None ならスイート全件。冪等のキーは
+      (snapshot_id, purpose, code_sha, ケースの集合)。同じ集合なら順序や重複が違っても同じ Run を返す。
     - store：証拠の Git。None なら DB と同じディレクトリの evidence.git（なければ evidence.configure の既定）。
     - materials_repo：マニフェストの git:<commit>:materials/... を読むリポジトリ。None ならこの checkout。
     取引の中から呼ぶと RuntimeError（コンテナの実行中に書き込み取引を持たないため）。
@@ -548,6 +588,9 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
         raise InvalidRequest("code_files を渡せるのは purpose=mutation だけ（ほかは snapshot のコードを使う）")
     if code_role is not None and (purpose != "mutation" or code_role not in CODE_ROLES):
         raise InvalidRequest("code_role は purpose=mutation で %s のどれか" % (CODE_ROLES,))
+    if case_ids is not None and purpose != "mutation":
+        raise InvalidRequest("case_ids を渡せるのは purpose=mutation だけ（ほかは点の分母が索引の全件）")
+    only, case_set = _normalize_case_ids(case_ids)
 
     snap = conn.execute("SELECT * FROM snapshots WHERE snapshot_id=?", (snapshot_id,)).fetchone()
     if snap is None or snap["attempt_id"] != attempt_id:
@@ -562,11 +605,11 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
     store = store or evidence_store_for(conn)
     code_sha = snap["code_sha"] if code_files is None else _put_code(store, code_files)
 
-    with _key_lock(snapshot_id, purpose, code_sha):
-        existing = _ok_row(conn, snapshot_id, purpose, code_sha)
+    with _key_lock(snapshot_id, purpose, code_sha, case_set):
+        existing = _ok_row(conn, snapshot_id, purpose, code_sha, case_set)
         if existing is not None:
             return _record_from_row(conn, existing)
-        previous = _last_row(conn, snapshot_id, purpose, code_sha)
+        previous = _last_row(conn, snapshot_id, purpose, code_sha, case_set)
 
         man = json.loads(ev["manifest_json"])
         if manifest_mod.manifest_sha(man) != ev["manifest_sha256"]:
@@ -579,7 +622,7 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
         assets = _Assets(man, Path(materials_repo) if materials_repo else supervisor.REPO_ROOT)
         contract = assets.read(CONTRACT_ITEM)
         index = assets.read_json(INDEX_ITEM)
-        suite_name, cases = _cases_for(assets, index, purpose, ev["selected_card"])
+        suite_name, cases = _cases_for(assets, index, purpose, ev["selected_card"], only)
         contract_tests_sha = canonical.sha256({
             "contract": assets.used[CONTRACT_ITEM],
             "index": assets.used[INDEX_ITEM],
@@ -624,6 +667,7 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
             "code_role": code_role,
             "contract_sha256": assets.used[CONTRACT_ITEM],
             "case_ids": [c.case_id for c in cases],
+            "case_set_sha256": case_set or None,
             "script_sha256": {c.case_id: canonical.sha256(c.script) for c in cases},
             "summary": None if mutation else _summary(verdicts),
             "scoring": _scoring(index, purpose, cases, verdicts) if ok and not mutation else None,
@@ -639,7 +683,7 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
 
         conn.execute("BEGIN IMMEDIATE")
         try:
-            raced = _ok_row(conn, snapshot_id, purpose, code_sha)
+            raced = _ok_row(conn, snapshot_id, purpose, code_sha, case_set)
             if raced is not None:
                 conn.execute("ROLLBACK")
                 return _record_from_row(conn, raced)
@@ -695,9 +739,10 @@ def mutation_runner(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: s
         run = mutation_runner(conn, attempt_id=a, snapshot_id=p2_snapshot_id)
         pair = build_quiz_pair(p2_code_files, template, runner=run)
 
-    - 実行するケースはマニフェストの mutation スイート全件。渡された case_scripts は、その中にあり、
-      台本がマニフェストのものと同じであること（違えば InvalidRequest）。返す RunResult は、渡された
-      case_scripts の分だけを、その順で持つ。
+    - 実行するのは渡された case_scripts のケースだけ（contract_run の case_ids に渡す。設計 §5.1 は
+      採用するペアの YES・NO・witness を再現すればよく、ほかのケースで Run の上限を使わないため）。
+      case_scripts はマニフェストの mutation スイートの中にあり、台本がマニフェストのものと同じであること
+      （違えば InvalidRequest）。返す RunResult は、渡された case_scripts の分だけを、その順で持つ。
     - limits_id はマニフェストの runner.limits_id と同じであること（違えば InvalidRequest）。
     - run_meta.run_id は記録に使わない。返す RunResult.run_id は runs に記録した run_id。
       末尾が "-orig"・"-mut"（L4 の build_quiz_pair の付け方）なら、原版・変異版として contract_run の
@@ -718,7 +763,7 @@ def mutation_runner(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: s
         try:
             rec = contract_run(own, attempt_id=attempt_id, snapshot_id=snapshot_id, purpose="mutation",
                                runner=runner, code_files=code_files, store=store, materials_repo=materials_repo,
-                               code_role=role)
+                               code_role=role, case_ids=[cid for cid, _ in wanted])
         finally:
             if own is not conn:
                 own.close()

@@ -32,7 +32,8 @@ from n1.contracts import CaseResult, RunResult, StepObservation
 
 from . import limits as limits_mod
 
-IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d2b")
+# d3：サブフォルダとパッケージの提出を import できるハーネス（interfaces §9.8）。ハーネスはイメージに焼き込む
+IMAGE = os.environ.get("N1_WORKER_IMAGE", "localhost/n1-worker:d3")
 # 公式の契約モジュール（interfaces §9.2）。run_cases は学生が出した library_contract.py を必ずこれで置き換える。
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT_PATH = REPO_ROOT / "materials" / "public" / "library_contract.py"

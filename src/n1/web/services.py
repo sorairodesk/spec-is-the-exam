@@ -11,11 +11,16 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.parse | parse(spec_json: dict) -> SpecDoc | §7 L3 |
 | spec.run_gate | run_gate(spec: SpecDoc, *, phase, ruleset_version, dictionary_version) -> GateResult | §7 L3 |
 | spec.save_spec | save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision) | 提案（作業中の仕様の一時保存） |
-| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None) -> Attempt | L3（AUTHORING -> FROZEN）。UI はコードとテストを貼り付けたときだけ code_files・test_files（パス→本文）を渡す。省けば L3 が保存済みの生成物で補う |
+| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None) -> Attempt | L3（AUTHORING -> FROZEN）。UI はコードとテストを出したときだけ code_files・test_files（パス→本文）を渡し、取り込み（intake）を使ったときだけ source を渡す（§9.8）。省けば L3 が保存済みの生成物で補う |
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
 | spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
-| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision) -> Attempt | L3（REVISING -> PREDICTING。出題の準備が保留なら REVISING のまま返す。HTTP 向けの service.freeze_p2 は使わない） |
+| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None) -> Attempt | L3（REVISING -> PREDICTING。出題の準備が保留なら REVISING のまま返す。HTTP 向けの service.freeze_p2 は使わない）。code_files・test_files・source の渡し方は spec.freeze と同じ |
+| intake.multipart | multipart(req) -> list[Part]（Part は name・filename・content_type・data: bytes） | §9.8 L1（Request.multipart()） |
+| intake.from_entries | from_entries(entries: list[tuple[str, bytes]], *, source=None) -> Submission | §9.8 L3 n1.specgate.intake（フォルダのアップロード） |
+| intake.from_zip | from_zip(data: bytes) -> Submission | §9.8 L3 n1.specgate.intake |
+| intake.from_github | from_github(url, ref) -> Submission | §9.8 L3 n1.specgate.intake |
+| intake.error | IntakeError（例外のクラス。reason を持つ） | §9.8 L3 n1.specgate.intake。UI は 422 にして理由を見せる |
 | change.release | release(conn, exam_version_id, actor, *, resolver=None, expected_release_count=None, idempotency=None) -> ChangeRelease | §7・§9.4 L4 |
 | change.record_view | record_view(conn, attempt_id) | §7 L4 |
 | change.card_for_attempt | card_for_attempt(conn, attempt_id) -> dict or None（card_id・title・variant・invariant・examples・choice_ids・prediction_fixed、確定後だけ options） | L4（PR #6）。interfaces 未記載 |
@@ -40,7 +45,8 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | grading.p1_trace | p1_trace(conn, attempt_id) -> dict（confirmed・required・pending・items） | L3 n1.specgate（成績の P1-TRACE の内訳） |
 
 自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade,m9}` の
-モジュールがあれば、上の名前の属性を拾う。
+モジュールがあれば、上の名前の属性を拾う。取り込みは `n1.specgate.intake` の関数と IntakeError を拾い、
+`Request` に `multipart` があれば `req.multipart()` をつなぐ。
 生成は `n1.specgate.generate` が接続の条件で、provider には `n1.generation.default_provider()` が返すものを
 渡す（None なら L3 が既定の provider を使う）。モジュールがなければ未接続。
 モジュールの中の import 失敗は隠さない（L1 の load_routers と同じ扱い）。
@@ -130,6 +136,26 @@ class GradingSlot:
         return self.current_grade is not None and self.grade_view is not None
 
 
+@dataclass
+class IntakeSlot:
+    """学生のプロジェクトの取り込み（§9.8）。multipart は L1、ほかは L3 の n1.specgate.intake。"""
+
+    multipart: Callable[..., Any] | None = None
+    from_entries: Callable[..., Any] | None = None
+    from_zip: Callable[..., Any] | None = None
+    from_github: Callable[..., Any] | None = None
+    error: type[BaseException] | None = None
+
+    @property
+    def upload_connected(self) -> bool:
+        """フォルダと ZIP のアップロードを受けられるか（multipart の本文を読めて、取り込みの関数がある）。"""
+        return self.multipart is not None and self.from_entries is not None and self.from_zip is not None
+
+    @property
+    def github_connected(self) -> bool:
+        return self.from_github is not None
+
+
 SPEC_NAMES = ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate", "freeze_p2")
 CHANGE_NAMES = ("release", "record_view", "card_for_attempt", "submit_prediction")
 QUIZ_NAMES = ("student_quiz", "submit_answers")
@@ -150,10 +176,13 @@ class Services:
     change: ChangeSlot = field(default_factory=ChangeSlot)
     quiz: QuizSlot = field(default_factory=QuizSlot)
     grading: GradingSlot = field(default_factory=GradingSlot)
+    intake: IntakeSlot = field(default_factory=IntakeSlot)
 
     @classmethod
     def detect(cls) -> "Services":
         spec_mod = _optional_module("n1.specgate")
+        intake_mod = _optional_module("n1.specgate.intake")
+        router_mod = _optional_module("n1.api.router")
         gen_mod = _optional_module("n1.generation")
         change_mod = _optional_module("n1.change")
         mutation_mod = _optional_module("n1.mutation")
@@ -171,7 +200,23 @@ class Services:
             change=ChangeSlot(**{name: _callable(change_mod, name) for name in CHANGE_NAMES}),
             quiz=QuizSlot(**{name: _callable(mutation_mod, name) for name in QUIZ_NAMES}),
             grading=GradingSlot(**grading),
+            intake=_detect_intake(intake_mod, router_mod),
         )
+
+
+INTAKE_NAMES = ("from_entries", "from_zip", "from_github")
+
+
+def _detect_intake(intake_mod, router_mod) -> IntakeSlot:
+    request_cls = getattr(router_mod, "Request", None) if router_mod is not None else None
+    multipart = None
+    if callable(getattr(request_cls, "multipart", None)):
+        multipart = lambda req: req.multipart()  # noqa: E731  Request のメソッドをそのまま呼ぶ
+    error = getattr(intake_mod, "IntakeError", None) if intake_mod is not None else None
+    if not (isinstance(error, type) and issubclass(error, BaseException)):
+        error = None
+    return IntakeSlot(multipart=multipart, error=error,
+                      **{name: _callable(intake_mod, name) for name in INTAKE_NAMES})
 
 
 def _optional_module(name: str):
