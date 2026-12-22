@@ -30,6 +30,7 @@ label.field { display: block; font-weight: 600; margin-top: 8px; }
 .hint { color: var(--muted); font-size: 0.85em; }
 .notice { border: 1px solid var(--line); background: #f4f4f4; padding: 8px 12px; border-radius: 4px; }
 .not-connected { color: var(--na); font-weight: 600; }
+.pending-notice { border: 2px solid var(--warn); padding: 6px 10px; font-weight: 600; }
 .replay { border: 2px solid var(--warn); padding: 6px 10px; display: inline-block; font-weight: 600; }
 .status-pass { color: var(--ok); }
 .status-flag { color: var(--warn); }
