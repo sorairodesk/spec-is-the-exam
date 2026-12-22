@@ -34,4 +34,4 @@ def run_m9_batch(req: Request) -> Response:
             raise InvalidRequest(t("msg_cutoff_required"))
         do_batch(conn, ev_id, cutoff, actor_id=user.user_id, request_id=request_id, expected_count=revision)
     back = common.one(form, "back")
-    return Response.redirect(back if back.startswith("/ui/attempts/") else "/ui/")
+    return Response.redirect(back if back.startswith(("/ui/attempts/", "/ui/roster/")) else "/ui/")

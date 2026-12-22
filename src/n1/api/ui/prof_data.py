@@ -11,7 +11,7 @@ from typing import Any
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, N1Error
 from n1.grading.m9 import FLAG as M9_FLAG  # 区分の名前（値だけ。呼び出しは差し込み口を通す）
-from n1.grading.score import Pending, score_json
+from n1.grading.score import Pending, Q4_PART_LEVELS, display_half_up, score_json
 from n1.web import services as svc
 from n1.web.strings import t
 
@@ -139,4 +139,70 @@ def student_grade(req, conn, attempt_id: str) -> dict | None:
                     earned += value
             items.append({"item": item, "earned": score_json(earned), "max": score_json(maximum)})
     factors = rubric.factors(state["points"]) if rubric.has_items else {}
-    return {"view": view, "items": items, "rubric": rubric, "factors": factors, "pending": view.get("pending") or []}
+    return {"view": view, "items": items, "rubric": rubric, "factors": factors, "pending": view.get("pending") or [],
+            "state": state}
+
+
+def input_fields(rubric, professor_inputs: dict) -> list[dict]:
+    """1 人分の画面で教授が段階を選ぶ枠（スライドと記述は別の欄で扱う）。段階は rubric の sub から読む。"""
+    slide_keys = set(PRESENTATION.values())
+    out = []
+    for key, levels in rubric.professor_fields().items():
+        if key in slide_keys or key not in INPUT_LABELS:
+            continue
+        current = professor_inputs.get(key)
+        out.append({"key": key, "label": INPUT_LABELS[key], "options": level_options(levels),
+                    "current": None if current is None else str(current)})
+    return out
+
+
+def level_options(levels) -> list[tuple[str, str]]:
+    """段階（Fraction）を、フォームの値（"5/2"）と表示（"2.5"）の組にする。"""
+    return [(str(x), display_half_up(x).rstrip("0").rstrip(".")) for x in levels]
+
+
+Q4_OPTIONS = level_options(Q4_PART_LEVELS)
+
+
+INPUT_LABELS = {
+    "p2_revision.spec_revision": "prof_input_spec_revision",
+    "p2_turn_decision": "prof_input_turn_decision",
+    "p1_judgment.reason_alternative": "pf_reason_alternative",
+    "p1_judgment.cost_responsibility": "pf_cost_responsibility",
+}
+
+
+def quick_check_rows(conn, attempt_id: str, quiz_state: dict) -> list[dict]:
+    """Quick check（Quiz）ごとの最新の答えと、Q4 の記録済みの点。L5 の quiz_status の結果を並べるだけ。"""
+    rows = []
+    for slot in sorted(quiz_state):
+        info = quiz_state[slot] or {}
+        quiz_id = info.get("quiz_id")
+        if not quiz_id:
+            continue
+        answer = conn.execute(
+            "SELECT answer_id, q4_text FROM quiz_answers WHERE quiz_id=? ORDER BY submitted_at_utc DESC, rowid DESC LIMIT 1",
+            (quiz_id,)).fetchone()
+        if answer is None:
+            continue
+        rows.append({"slot": slot, "quiz_id": quiz_id, "answer_id": answer["answer_id"], "q4_text": answer["q4_text"],
+                     "record": info.get("record")})
+    return rows
+
+
+def rubric_of_current_request(att):
+    """今のリクエストの試験の rubric。読めなければ None（v1 として扱う）。旧画面のフォームが使う。"""
+    req = common._CURRENT_REQUEST.get()
+    if req is None:
+        return None
+    try:
+        from n1.api.deps import open_db
+        from n1.core.manifest import get_exam_version
+
+        load = svc.for_ctx(req.ctx).review.load_rubric
+        if load is None:
+            return None
+        with open_db(req) as conn:
+            return load(get_exam_version(conn, att.exam_version_id).manifest, common.resolver(req))
+    except Exception:  # 画面は v1 の形で出す
+        return None

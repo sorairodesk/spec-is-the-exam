@@ -7,9 +7,10 @@ from n1.api.render import escape
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import prof_data
-from n1.contracts import InvalidRequest, N1Error
+from n1.contracts import AttemptState, InvalidRequest, N1Error, NotFound
 from n1.core.manifest import get_exam_version
 from n1.web import services as svc
+from n1.web.pages import prof_m9 as m9_page
 from n1.web.pages import prof_review as page
 from n1.web.strings import t
 
@@ -18,6 +19,30 @@ router = Router()
 
 def _back(att) -> Response:
     return Response.redirect(f"/ui/roster/{att.attempt_id}")
+
+
+M9_STATES = (AttemptState.READY, AttemptState.FINAL)
+
+
+def _m9_section(conn, services, att, request_id: str) -> str:
+    """この答案の M9 の区分とバッチ。旧画面（/ui/attempts/{id}）に行かなくても、ここでバッチを走らせられる。"""
+    grading = services.grading
+    connected = grading.run_batch is not None and grading.batch_count is not None
+    back = f"/ui/roster/{att.attempt_id}"
+    count = grading.batch_count(conn, att.exam_version_id) if connected else 0
+    form = m9_page.m9_batch_form(att.exam_version_id, request_id, count, m9_page.default_cutoff_jst(batch_count=count),
+                                 connected=connected, back=back)
+    if grading.classification is None or grading.list_batches is None:
+        return page.m9_section(att, None, [], request_id, connected=False, batch_form=str(form))
+    try:
+        classification = grading.classification(conn, att.attempt_id)
+    except N1Error as exc:
+        return f'<p class="not-connected">{escape(exc.message)}</p>'
+    try:
+        batches = grading.list_batches(conn, att.exam_version_id)
+    except Exception:  # バッチ一覧が読めなくても、1 人分の画面全体は出す（M9 の区分とバッチを走らせる口は残す）
+        batches = []
+    return page.m9_section(att, classification, batches, request_id, connected=True, batch_form=str(form))
 
 
 def _rubric(req: Request, conn, att):
@@ -51,16 +76,21 @@ def student(req: Request) -> Response:
             if rubric.sub(prof_data.PRESENTATION[field]) is not None:
                 slide_levels[field] = {"current": prof_data.slide_current(
                     rubric, grade["factors"], field, review["presentation"].get(field))}
+        grading = services.grading
         main = [back, head, page.scores_block(grade), str(page.items_table(grade)),
                 page.written_section(att, review, request_id),
-                page.slides_section(att, review, request_id, slide_levels)]
-        grading = services.grading
+                page.slides_section(att, review, request_id, slide_levels),
+                page.inputs_section(att, prof_data.input_fields(rubric, grade["state"]["professor_inputs"]), request_id),
+                page.quick_check_section(att, prof_data.quick_check_rows(conn, att.attempt_id, grade["state"]["quiz"]),
+                                         prof_data.Q4_OPTIONS, request_id)]
         if att.state in common.ORAL_STATES and grading.oral_card_view is not None:
             try:
                 card_data = grading.oral_card_view(conn, att.attempt_id, common.resolver(req))
                 main.append(page.oral_section(att, card_data, dict(rubric.oral_parts), request_id))
             except N1Error as exc:
                 main.append(f'<p class="not-connected">{escape(exc.message)}</p>')
+        if att.state in M9_STATES:
+            main.append(_m9_section(conn, services, att, request_id))
         main.append(page.action_section(att, review, request_id))
         main.append(f'<p><a class="btn" href="/ui/attempts/{att.attempt_id}">{t("prof_open_record")}</a></p>')
         return common.html_response(title, "".join(main), user=user)
@@ -99,6 +129,46 @@ def presentation(req: Request) -> Response:
         record = svc.require(svc.for_ctx(req.ctx).review.record_presentation, t("nc_review"))
         record(conn, att.attempt_id, {field: level}, actor_id=user.user_id,
                request_id=request_id, expected_revision=revision, resolver=common.resolver(req))
+    return _back(att)
+
+
+@router.post("/ui/roster/{attempt_id}/inputs")
+@common.page
+def inputs(req: Request) -> Response:
+    """Spec revision・Turn decision などの教授の枠。選べる枠は rubric が決め、段階の確かめは L5 に任せる。"""
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = common.professor_attempt(req, conn, user)
+        form = common.read_form(req)
+        request_id, revision = common.mutation(form)
+        fields = {f["key"] for f in prof_data.input_fields(_rubric(req, conn, att), {})}
+        body = {key: common.one(form, key) for key in fields if common.one(form, key)}
+        if not body:
+            raise InvalidRequest(t("prof_input_none_chosen"))
+        record = svc.require(svc.for_ctx(req.ctx).grading.record_professor_inputs, t("nc_prof_inputs"))
+        record(conn, att.attempt_id, body, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
+    return _back(att)
+
+
+@router.post("/ui/roster/{attempt_id}/quizzes/{quiz_id}/q4")
+@common.page
+def quick_check_q4(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = common.professor_attempt(req, conn, user)
+        quiz_id = req.path_params["quiz_id"]
+        owner = conn.execute("SELECT attempt_id FROM quizzes WHERE quiz_id=?", (quiz_id,)).fetchone()
+        if owner is None or owner["attempt_id"] != att.attempt_id:
+            raise NotFound(t("msg_quiz_not_of_attempt"))
+        form = common.read_form(req)
+        request_id, revision = common.mutation(form)
+        services = svc.for_ctx(req.ctx)
+        record = svc.require(services.grading.record_q4, t("nc_record_q4"))
+        body = {"q4_a": common.one(form, "q4_a"), "q4_b": common.one(form, "q4_b")}
+        if common.one(form, "answer_id"):
+            body["answer_id"] = common.one(form, "answer_id")
+        record(conn, quiz_id, body, scored_by=user.user_id, request_id=request_id, expected_revision=revision,
+               machine_scorer=common.machine_scorer(req, services))
     return _back(att)
 
 

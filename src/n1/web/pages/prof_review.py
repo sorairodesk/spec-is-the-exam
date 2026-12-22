@@ -11,7 +11,7 @@ from typing import Any
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, button, card, hidden, hint, panel, select, text_input
 from n1.web.pages.prof_grade import ORAL_LEVELS, ORAL_MODES, MAX_ORAL_MEMO, professor_grade
-from n1.web.pages.student_quiz import score_text
+from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.services import get
 from n1.web.strings import t
 
@@ -128,13 +128,89 @@ def oral_section(att: Any, card_data: dict, parts_by_q: dict, request_id: str) -
     return panel(t("prof_oral_head"), "".join(out))
 
 
+def _selected_options(options: list[tuple[str, str]], current: str | None, blank: str) -> str:
+    opts = [f'<option value=""{" selected" if current is None else ""}>{e(blank)}</option>']
+    opts += [f'<option value="{e(v)}"{" selected" if v == current else ""}>{e(label)}</option>' for v, label in options]
+    return "".join(opts)
+
+
+def inputs_section(att: Any, fields: list[dict], request_id: str) -> str:
+    """Spec revision・Turn decision などの教授の枠。選べる段階と今の値は L5 の rubric から来る。"""
+    if not fields:
+        return ""
+    enabled = att.state.value in DECIDE_STATES
+    rows = []
+    for f in fields:
+        select_html = (f'<select class="input" name="{e(f["key"])}"{"" if enabled else " disabled"}>'
+                       + _selected_options(f["options"], f["current"], t("prof_input_unchanged")) + "</select>")
+        rows.append(f'<tr><th>{e(t(f["label"]))}</th><td>{select_html}</td></tr>')
+    form = (f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/inputs">{hidden("request_id", request_id)}'
+            f'{hidden("revision", att.revision)}<table>' + "".join(rows) + "</table>"
+            + advance_button(t("prof_input_save"), disabled=not enabled) + "</form>")
+    note = "" if enabled else hint(t("prof_input_locked"))
+    return panel(t("prof_inputs_head"), note + form)
+
+
+def quick_check_section(att: Any, rows: list[dict], q4_options: list[tuple[str, str]], request_id: str) -> str:
+    """Quick check の答え（Q4）と、教授の採点。Q4 を採点できるのは ORAL_PENDING の間だけ（L5）。"""
+    if not rows:
+        return panel(t("prof_quick_head"), hint(t("prof_quick_none")))
+    open_ = att.state.value == "ORAL_PENDING"
+    parts = []
+    for r in rows:
+        record = r["record"] if isinstance(r["record"], dict) else None
+        parts.append(f'<h3>{e(t("prof_quick_slot", n=r["slot"]))}</h3>'
+                     f'<h4>{e(t("prof_quick_answer"))}</h4><pre class="answer">{e(r["q4_text"])}</pre>')
+        if record is not None:
+            parts.append(hint(t("prof_quick_scored", a=record.get("q4_a"), b=record.get("q4_b"))))
+        if not open_:
+            continue
+        current_a = None if record is None else _q4_value(record.get("q4_a"))
+        current_b = None if record is None else _q4_value(record.get("q4_b"))
+        parts.append(
+            f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/quizzes/{e(r["quiz_id"])}/q4">'
+            f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("answer_id", r["answer_id"])}'
+            f'<label>{e(t("prof_quick_a"))} <select class="input" name="q4_a">'
+            + _selected_options(q4_options, current_a, "—") + "</select></label> "
+            f'<label>{e(t("prof_quick_b"))} <select class="input" name="q4_b">'
+            + _selected_options(q4_options, current_b, "—") + "</select></label> "
+            + advance_button(t("prof_quick_save")) + "</form>")
+    if not open_:
+        parts.append(hint(t("prof_quick_oral_only")))
+    return panel(t("prof_quick_head"), "".join(parts))
+
+
+def _q4_value(stored: Any) -> str | None:
+    """DB の "0.5" をフォームの値 "1/2" に戻す。それ以外は 0・1 のまま。"""
+    if stored is None:
+        return None
+    text = str(stored)
+    return "1/2" if text in ("0.5", "1/2") else text
+
+
+def m9_section(att: Any, classification: Any, batches: list, request_id: str, *, connected: bool,
+               batch_form: Any) -> str:
+    """M9 の区分と、バッチを走らせる口。Finalize の前に、この答案が M9 のバッチに入っている必要がある（L5）。"""
+    from n1.web.pages.prof_m9 import m9_batches, m9_classification
+
+    if not connected:
+        return panel(t("prof_m9_head"), batch_form)
+    body = [m9_classification(classification)]
+    if not isinstance(classification, dict) and att.state.value == "READY":
+        body.append(hint(t("prof_m9_needed")))
+    body.append(f'<h3>{e(t("prof_m9_batches"))}</h3>')
+    body += [m9_batches(batches), batch_form]
+    return panel(t("prof_m9_head"), "".join(str(b) for b in body))
+
+
 def action_section(att: Any, review: dict, request_id: str) -> str:
     base = f"/ui/roster/{att.attempt_id}"
     state = att.state.value
     missing = review.get("missing") or []
     body = []
     if missing:
-        body.append(f'<p class="hint">{e(t("prof_missing_head"))}</p><ul>' + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul>")
+        body.append(f'<p class="hint">{e(t("prof_missing_head"))}</p><ul>'
+                    + "".join(f"<li>{e(reason_text(m))}</li>" for m in missing) + "</ul>")
     if state == "FINAL":
         body.append(f'<p>{e(t("prof_finalized"))}</p>')
     elif state == "READY":
