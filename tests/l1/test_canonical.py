@@ -23,6 +23,14 @@ class CanonicalTest(unittest.TestCase):
         self.assertEqual(out, b'{"t":"a\\nb"}')
         self.assertFalse(out.endswith(b"\n"))
 
+    def test_crlf_and_cr_become_lf_before_serialization(self):
+        # interfaces.md §9.1・§9.2：CRLF・CR は直列化の前に LF へ直す
+        self.assertEqual(canonical.dumps({"t": "a\r\nb\rc"}), b'{"t":"a\\nb\\nc"}')
+        self.assertEqual(canonical.sha256({"t": "a\r\nb"}), canonical.sha256({"t": "a\nb"}))
+        self.assertEqual(canonical.dumps({"k\r\n": ["x\r"]}), b'{"k\\n":["x\\n"]}')
+        with self.assertRaises(ValueError):
+            canonical.dumps({"k\r\n": 1, "k\n": 2})
+
     def test_fraction_is_num_den(self):
         self.assertEqual(canonical.dumps({"r": Fraction(2, 4)}), b'{"r":{"den":2,"num":1}}')
         self.assertEqual(canonical.dumps(Fraction(3)), b'{"den":1,"num":3}')

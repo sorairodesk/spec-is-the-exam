@@ -2,6 +2,7 @@
 
 UTF-8、キーはコードポイント順、区切りは , と :、末尾改行なし。
 float は ValueError、Fraction は {"num","den"}、date は YYYY-MM-DD の文字列。
+文字列（キーを含む）の CRLF・CR は直列化の前に LF へ直す（§9.1・§9.2）。
 """
 
 from __future__ import annotations
@@ -14,10 +15,17 @@ from fractions import Fraction
 from typing import Any
 
 
+def _lf(text: str) -> str:
+    """文字列中の CRLF と CR を LF へ直す（interfaces.md §9.1・§9.2。直列化の前に行う）。"""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def normalize(obj: Any) -> Any:
     if isinstance(obj, Enum):
         return normalize(obj.value)
-    if obj is None or isinstance(obj, (bool, str)):
+    if isinstance(obj, str):
+        return _lf(obj)
+    if obj is None or isinstance(obj, bool):
         return obj
     if isinstance(obj, int):
         return int(obj)
@@ -34,6 +42,9 @@ def normalize(obj: Any) -> Any:
         for key, value in obj.items():
             if not isinstance(key, str):
                 raise ValueError(f"キーは文字列だけ: {key!r}")
+            key = _lf(key)
+            if key in out:
+                raise ValueError(f"改行の正規化でキーが重複: {key!r}")
             out[key] = normalize(value)
         return out
     if isinstance(obj, (list, tuple)):
