@@ -69,8 +69,11 @@ class StubQuizFlow:
         )]
         for slot in (1, 2):
             qid = f"quiz-{attempt_id}-{slot}"
-            effects.append(("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id) VALUES (?,?,?,?,?,?,?)",
-                            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2")))
+            # problem_json は schema で NOT NULL（学生に見せる問題の本体。鍵は入れない）
+            effects.append(("INSERT INTO quizzes(quiz_id, attempt_id, p2_snapshot_id, slot, source, template_id, ac_id, problem_json)"
+                            " VALUES (?,?,?,?,?,?,?,?)",
+                            (qid, attempt_id, p2, slot, "student_revision", "MUT-C2-A2-01", "A2",
+                             json.dumps({"slot": slot, "stub": True}, sort_keys=True))))
             effects.append(("INSERT INTO quiz_keys(quiz_id, answer_key_json) VALUES (?,?)", (qid, json.dumps({"kind": "YES"}))))
         return attempts.transition(conn, attempt_id, to_state=AttemptState.PREDICTING, expected_revision=expected_revision,
                                    request_id=request_id, body_sha="freeze_p2", actor_id=actor_id, effects=effects)
@@ -99,15 +102,18 @@ class StubQuizFlow:
             })
         return out
 
-    def submit_answers(self, conn, attempt_id, answers, *, actor_id, request_id, expected_revision):
-        self.submissions.append({"answers": answers, "request_id": request_id, "expected_revision": expected_revision})
+    def submit_answers(self, conn, attempt_id, body, *, actor_id, request_id, expected_revision):
+        """L4 の n1.mutation.submit_answers と同じ形：body は {"answers": [...]}、戻り値は (応答, 再送か)。"""
+        self.submissions.append({"body": body, "request_id": request_id, "expected_revision": expected_revision})
         effects = [
             ("INSERT INTO quiz_answers(answer_id, quiz_id, q1, q2_json, q3_json, q4_text, submitted_at_utc) VALUES (?,?,?,?,?,?,?)",
-             (new_id("ans_"), quiz_id, a["q1"], json.dumps(a["q2"], ensure_ascii=False), json.dumps(a["q3"]), a["q4"], "2026-12-24T01:00:00Z"))
-            for quiz_id, a in answers.items()
+             (new_id("ans_"), a["quiz_id"], a["q1"], json.dumps(a["q2"], ensure_ascii=False), json.dumps(a["q3"]), a["q4"],
+              "2026-12-24T01:00:00Z"))
+            for a in body["answers"]
         ]
-        return attempts.transition(conn, attempt_id, to_state=AttemptState.ORAL_PENDING, expected_revision=expected_revision,
-                                   request_id=request_id, body_sha="answers", actor_id=actor_id, effects=effects)
+        attempts.transition(conn, attempt_id, to_state=AttemptState.ORAL_PENDING, expected_revision=expected_revision,
+                            request_id=request_id, body_sha="answers", actor_id=actor_id, effects=effects)
+        return {"attempt_id": attempt_id, "state": AttemptState.ORAL_PENDING.value}, False
 
 
 class StubDay3FlowTest(UiTest):
@@ -185,9 +191,14 @@ class StubDay3FlowTest(UiTest):
         self.assertEqual(r.status, 303, r.text)
         sub = self.flow.submissions[0]
         self.assertEqual(sub["expected_revision"], 5)
-        self.assertEqual(sub["answers"][f"quiz-{self.aid}-1"],
-                         {"q1": "YES", "q2": ["success", "2"], "q3": "O1", "q4": "問題 1 の理由"})
-        self.assertEqual(set(sub["answers"]), {f"quiz-{self.aid}-1", f"quiz-{self.aid}-2"})
+        # L4 の本文の形：{"answers": [...]}、slot 順に 2 件
+        self.assertEqual(set(sub["body"]), {"answers"})
+        self.assertEqual([a["quiz_id"] for a in sub["body"]["answers"]], [f"quiz-{self.aid}-1", f"quiz-{self.aid}-2"])
+        self.assertEqual(sub["body"]["answers"][0],
+                         {"quiz_id": f"quiz-{self.aid}-1", "q1": "YES", "q2": ["success", "2"], "q3": "O1", "q4": "問題 1 の理由"})
+        # 本物の L4 の検査も通る形であること
+        from n1.mutation.answers import validate_answers
+        self.assertEqual(len(validate_answers(sub["body"])), 2)
 
         # ORAL_PENDING：学生には提出済みと成績の待ちだけ（点・正誤・答えの中身は出さない）
         page = self.page()
