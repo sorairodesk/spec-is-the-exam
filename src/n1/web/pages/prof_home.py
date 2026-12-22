@@ -31,6 +31,8 @@ def exam_version_rows(rows: Iterable[dict], *, release_connected: bool, request_
                 f'{hidden("request_id", request_id)}{hidden("revision", 0)}'
                 f'{note}{advance_button(t("ev_release_button", card=r["selected_card"]))}</form>'
             )
+        action += (f' <a class="btn" href="/ui/roster?exam={e(r["exam_version_id"])}">{e(t("prof_nav_roster"))}</a>'
+                   f' <a class="btn" href="/ui/points/{e(r["exam_version_id"])}">{e(t("prof_nav_points"))}</a>')
         body.append(
             f'<tr><td class="mono">{e(r["exam_version_id"])}</td><td>{e(r["selected_card"])}</td>'
             f'<td>{status}</td><td>{e(r["frozen_count"])} / {e(r["total"])}</td><td>{action}</td></tr>'

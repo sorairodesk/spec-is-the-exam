@@ -1,0 +1,14 @@
+/* 教授の画面（一覧・1人分・Points） */
+.prof-nav { display: flex; gap: var(--space-3); justify-content: flex-end; margin-bottom: var(--space-4); }
+.prof-scores { display: flex; gap: var(--space-6); align-items: baseline; }
+.prof-score { font-size: var(--text-2xl); font-weight: var(--weight-strong); }
+.prof-score-label { color: var(--ink-muted); font-size: var(--text-sm); }
+.prof-items td.num, .prof-items th.num { text-align: right; white-space: nowrap; }
+.prof-answer { white-space: pre-wrap; background: var(--surface-sunken); border: var(--border-hair) solid var(--line); border-radius: var(--radius-control); padding: var(--space-3); }
+.prof-example { border-left: 3px solid var(--line-strong); padding-left: var(--space-4); margin: var(--space-3) 0; white-space: pre-wrap; }
+.prof-example.right { border-left-color: var(--ok); }
+.prof-example.wrong { border-left-color: var(--danger); }
+.prof-decide { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
+.prof-decide form { margin: 0; }
+.prof-decide .btn.is-chosen { border-color: var(--accent); font-weight: var(--weight-strong); }
+.prof-points-grid input.input { width: 6em; text-align: right; }

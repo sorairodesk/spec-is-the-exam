@@ -1,0 +1,32 @@
+"""GET /ui/roster：教授の一覧（学生 1 人 1 行）。"""
+
+from __future__ import annotations
+
+from n1.api.deps import open_db, require_user
+from n1.api.router import Request, Response, Router
+from n1.api.ui import _common as common
+from n1.api.ui import prof_data
+from n1.contracts import Forbidden
+from n1.web.pages import prof_roster as page
+from n1.web.strings import t
+
+router = Router()
+
+
+@router.get("/ui/roster")
+@common.page
+def roster(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        if user.role != "professor":
+            raise Forbidden(t("msg_professor_only"))
+        exam = req.query_one("exam") or None
+        sort = req.query_one("sort") or "no"
+        if sort not in prof_data.SORTS:
+            sort = "no"
+        descending = req.query_one("dir") == "desc"
+        rows = [prof_data.summarize(req, conn, r) for r in prof_data.professor_rows(conn, user.user_id, exam)]
+        rows = prof_data.sort_rows(rows, sort, descending)
+        versions = prof_data.exam_versions_of(conn, user.user_id)
+        main = page.nav(exam_version_id=exam or (versions[0] if versions else None)) + str(page.roster_table(rows, sort=sort, descending=descending, exam=exam))
+        return common.html_response(t("prof_roster_title"), main, user=user)

@@ -1,0 +1,139 @@
+"""教授の画面（一覧・1人分・Points）が使う読み取りの道具。ルーターは持たない（登録されない）。
+
+値の判定は L5 に任せる。ここは L5 の結果を並べ直すだけで、点の計算や AI の提案の採用はしない。
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from typing import Any
+
+from n1.api.ui import _common as common
+from n1.contracts import AttemptState, InvalidRequest, N1Error
+from n1.grading import grade as grade_mod
+from n1.grading import m9 as m9_mod
+from n1.grading.score import Pending, score_json
+
+CHOICES = ("right", "partly", "wrong")
+FLAG_STATES = ("ORAL_PENDING", "READY")
+
+
+def professor_rows(conn, user_id: str, exam_version_id: str | None = None) -> list[dict]:
+    sql = ("SELECT a.attempt_id, a.state, a.revision, a.student_id, a.exam_version_id, u.display_name AS name"
+           " FROM attempts a JOIN enrollments e ON e.course_id=a.course_id AND e.user_id=? AND e.role='professor'"
+           " JOIN users u ON u.user_id=a.student_id")
+    args: list[Any] = [user_id]
+    if exam_version_id:
+        sql += " WHERE a.exam_version_id=?"
+        args.append(exam_version_id)
+    sql += " ORDER BY a.attempt_id"
+    return [dict(r) for r in conn.execute(sql, args)]
+
+
+def exam_versions_of(conn, user_id: str) -> list[str]:
+    return [r["exam_version_id"] for r in conn.execute(
+        "SELECT v.exam_version_id FROM exam_versions v JOIN enrollments e ON e.course_id=v.course_id"
+        " AND e.user_id=? AND e.role='professor' ORDER BY v.exam_version_id", (user_id,))]
+
+
+def _num(score: Any) -> Fraction | None:
+    if isinstance(score, dict) and not score.get("pending") and "num" in score:
+        return Fraction(score["num"], score["den"])
+    return None
+
+
+def summarize(req, conn, row: dict) -> dict:
+    """一覧の 1 行分。FROZEN 以降だけ成績を読み、読めなければ空欄にする。"""
+    out = {**row, "before": None, "after": None, "total": None, "flagged": False}
+    if AttemptState(row["state"]) not in common.GRADING_STATES:
+        return out
+    try:
+        state = grade_mod.current_grade(conn, row["attempt_id"], resolver=common.resolver(req),
+                                        machine_inputs=common.machine_inputs(req))
+        view = grade_mod.grade_view(state)
+    except (N1Error, RuntimeError, ValueError):
+        return out
+    out["before"], out["after"], out["total"] = view.get("p1"), view.get("p2"), view.get("total")
+    pending = bool(view.get("pending")) and row["state"] in FLAG_STATES
+    try:
+        cls = m9_mod.classification(conn, row["attempt_id"])
+    except Exception:  # M9 の表がない環境でも一覧は出す
+        cls = None
+    out["flagged"] = pending or bool(cls and cls.get("category") == m9_mod.FLAG)
+    return out
+
+
+SORTS = ("no", "name", "id", "before", "after", "total")
+
+
+def sort_rows(rows: list[dict], key: str, descending: bool) -> list[dict]:
+    def k(r: dict):
+        if key == "name":
+            return (0, r["name"] or "")
+        if key == "id":
+            return (0, r["student_id"])
+        if key in ("before", "after", "total"):
+            n = _num(r[key])
+            return (1, Fraction(0)) if n is None else (0, n)
+        return (0, r["attempt_id"])
+
+    pending = [r for r in rows if key in ("before", "after", "total") and _num(r[key]) is None]
+    rest = [r for r in rows if r not in pending]
+    rest.sort(key=k, reverse=descending)
+    return rest + pending
+
+
+PRESENTATION = {"craft": "p2_presentation.craft", "delivery": "p2_presentation.delivery"}
+
+
+def slide_level(rubric, field: str, choice: str) -> str:
+    """Right/Partly/Wrong を、その枠の段階（0・半分・満点）の文字にする。値の扱いは L5 に任せる。"""
+    sub = rubric.sub(PRESENTATION[field])
+    if sub is None or choice not in CHOICES:
+        raise InvalidRequest("invalid presentation choice")
+    zero, half, full = sub.levels()
+    return str({"wrong": zero, "partly": half, "right": full}[choice])
+
+
+def slide_current(rubric, factors: dict, field: str, score: Any) -> str | None:
+    """教授が選んだ判定を、保存された点から読み戻す。"""
+    sub = rubric.sub(PRESENTATION[field])
+    value = _num(score)
+    if sub is None or value is None:
+        return None
+    zero, half, full = sub.levels()
+    for choice, level in (("wrong", zero), ("partly", half), ("right", full)):
+        if level * factors[sub.key] == value:
+            return choice
+    return None
+
+
+def student_grade(req, conn, attempt_id: str) -> dict | None:
+    """1 人分：p1・p2・total と、v2 なら項目ごとの点と満点。FROZEN より前は None。"""
+    state = grade_mod.current_grade(conn, attempt_id, resolver=common.resolver(req),
+                                    machine_inputs=common.machine_inputs(req))
+    view = grade_mod.grade_view(state)
+    rubric = state["rubric"]
+    items = []
+    if rubric.has_items:
+        factors = rubric.factors(state["points"])
+        for item in rubric.items:
+            earned: Fraction | Pending = Fraction(0)
+            maximum = Fraction(0)
+            for sub in rubric.subs():
+                if sub.item != item:
+                    continue
+                maximum += sub.points * factors[sub.key]
+                value = None
+                for slot in state["grade"]["slots"].values():
+                    if sub.key in slot["sub"]:
+                        value = slot["sub"][sub.key]
+                if value is None:
+                    value = Pending(f"{sub.key}")
+                if isinstance(earned, Pending) or isinstance(value, Pending):
+                    earned = earned if isinstance(earned, Pending) else value
+                else:
+                    earned += value
+            items.append({"item": item, "earned": score_json(earned), "max": score_json(maximum)})
+    factors = rubric.factors(state["points"]) if rubric.has_items else {}
+    return {"view": view, "items": items, "rubric": rubric, "factors": factors, "pending": view.get("pending") or []}
