@@ -1,9 +1,11 @@
-"""隔離の統合試験（podman と localhost/n1-worker:d2 が必要）。ダミーと攻撃側の学生コードだけを使う。
+"""隔離の統合試験（podman と supervisor.IMAGE のイメージが必要）。ダミーと攻撃側の学生コードだけを使う。
+契約は run_cases が materials/public/library_contract.py で置き換える（dummy/library_contract.py は渡しても使われない）。
 
 学生コードはすべて container の中の学生プロセスで動く。ホストでは import も exec もしない。
 期待値（dummy.expected.json）は監督側の compare だけが読み、worker には渡さない。
 """
 import dataclasses
+import hashlib
 import json
 import os
 import subprocess
@@ -14,9 +16,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
 
-from n1.runner import limits, run_cases  # noqa: E402
+from n1.runner import RunMeta, limits, run_cases  # noqa: E402
 from n1.runner import supervisor  # noqa: E402
-from n1.runner._types import RunMeta  # noqa: E402
 from n1.runner.compare import compare  # noqa: E402
 
 LID = "L-2026.12.22-2"
@@ -147,7 +148,7 @@ class IsolationTest(unittest.TestCase):
             "        except OSError:\n"
             "            pass\n"
             "    time.sleep(0.3)\n"
-            "    return sorted(r.items())\n"   # 戻り値の正規化は dict を扱わないので、組の列にする
+            "    return sorted(r.items())\n"
             "def forge_wrong(**k):\n"
             "    import sys\n"
             "    os.write(int(sys.argv[2]), b'{\"t\":\"guess\",\"kind\":\"return\",\"value\":\"forged\",\"exception\":null}\\n')\n"
@@ -168,8 +169,14 @@ class IsolationTest(unittest.TestCase):
                                 script("K-fine", "fine")])
         self.assertOkRun(res)
         got = outcomes(res)
-        self.assertEqual(got, {"K-probe": "completed", "K-wrong": "malformed", "K-right": "malformed",
-                               "K-right-last": "malformed", "K-fine": "completed"})
+        # 偽の応答は学生の規約違反。ケースは completed で、全手順が OtherException:ProtocolViolation（fail）。
+        # 以前は malformed（invalid）で、学生が自分のケースを未判定にできた（Day 2 後半で変更）
+        self.assertEqual(got, {"K-probe": "completed", "K-wrong": "completed", "K-right": "completed",
+                               "K-right-last": "completed", "K-fine": "completed"})
+        pv = "OtherException:ProtocolViolation"
+        self.assertEqual([s.exception for s in res.cases[1].steps], [pv])
+        self.assertEqual([s.exception for s in res.cases[2].steps], [pv, pv])
+        self.assertEqual([s.exception for s in res.cases[3].steps], [pv])
         probe = dict(res.cases[0].steps[0].value)
         for p in ("/proc/1/fd/3", "/proc/1/environ", "/proc/1/mem", "/proc/1/fd/0"):
             self.assertTrue(probe[p].startswith("denied"), probe)
@@ -507,6 +514,81 @@ class IsolationTest(unittest.TestCase):
         self.assertEqual(outcomes(res), {"K-hog": "case_memory", "K-fine": "completed"})
         self.assertGreaterEqual(rec["harness_summary"]["oom_kill"], 1)
         print("\nCASE_OOM", json.dumps(rec["cases"]["K-hog"]), rec["harness_summary"])
+
+    # ------------------------------------------------------------ Day 2 後半：学生が自分のケースを未判定にできない
+    def test_student_exit_is_process_exit_not_missing(self):
+        code = (
+            "import os, sys, json\n"
+            "def fine(**k):\n    return 1\n"
+            "def die(**k):\n    os._exit(0)\n"
+            "def die9(**k):\n    os.kill(os.getpid(), 9)\n"
+            "def close_reply(**k):\n    os.close(int(sys.argv[2]))\n    import time\n    time.sleep(10)\n"
+            "def forge_then_die(**k):\n"
+            "    f = sys._getframe(1)\n"
+            "    while f is not None and 'tok' not in f.f_locals:\n"
+            "        f = f.f_back\n"
+            "    os.write(int(sys.argv[2]), (json.dumps({'t': f.f_locals['tok'], 'kind': 'return',\n"
+            "                                           'value': 1, 'exception': None}) + '\\n').encode())\n"
+            "    os._exit(0)\n")
+        res = run("pexit", code, [script("K-die", "fine", "die", "fine"), script("K-die9", "die9"),
+                                  script("K-close", "close_reply"), script("K-forge-die", "fine", "forge_then_die"),
+                                  script("K-fine", "fine")])
+        self.assertOkRun(res)
+        self.assertEqual(set(outcomes(res).values()), {"completed"})
+        pe = "OtherException:ProcessExit"
+        self.assertEqual([s.exception for s in res.cases[0].steps], [pe, pe, pe])
+        self.assertEqual([s.exception for s in res.cases[1].steps], [pe])
+        self.assertEqual([s.exception for s in res.cases[2].steps], [pe])
+        # 偽の応答を書いてから終わった。偽の観測を残さない
+        self.assertEqual([s.exception for s in res.cases[3].steps], [pe, pe])
+        self.assertEqual(res.cases[4].steps[0].value, 1)
+        exp = {"case_id": "K-die", "steps": [{"kind": "return", "value": 1}] * 3}
+        self.assertEqual(compare(exp, res.cases[0]).verdict, "fail")
+
+    def test_submitted_contract_is_replaced(self):
+        fake = b"class ZeroPeriod(Exception):\n    pass\nVERSION = 'fake'\n"
+        code = ("import library_contract\n"
+                "def which(**k):\n    return getattr(library_contract, 'CONTRACT_VERSION', 'none')\n"
+                "def real(**k):\n    raise library_contract.ZeroPeriod('x')\n")
+        res = run("contract", code, [script("K-1", "which", "real")],
+                  code_files={"library_contract.py": fake, "library_submission.py": code.encode()})
+        rec = self.assertOkRun(res)
+        self.assertEqual(res.cases[0].steps[0].value, "library-contract/2")
+        self.assertEqual(res.cases[0].steps[1].exception, "ZeroPeriod")
+        self.assertIn("sha256=" + hashlib.sha256(supervisor.CONTRACT_PATH.read_bytes()).hexdigest(), rec["note"])
+        self.assertIn("submitted copy replaced", rec["note"])
+
+    def test_dict_and_lookalike_return_values(self):
+        code = (
+            "import dataclasses, datetime\n"
+            "import library_contract as lc\n"
+            "@dataclasses.dataclass(frozen=True)\n"
+            "class LoanRecord:\n"
+            "    loan_id: str\n    copy_id: str\n    borrower_id: str\n"
+            "    borrowed_on: datetime.date\n    due_on: datetime.date\n"
+            "D = datetime.date(2026, 12, 1)\n"
+            "def d(**k):\n    return {'b': 2, 'a': [D, (1,)], 3: None}\n"
+            "def fake_dict(**k):\n"
+            "    return {'type': 'LoanRecord', 'loan_id': 'X', 'copy_id': 'B', 'borrower_id': 'U',\n"
+            "            'borrowed_on': '2026-12-01', 'due_on': '2026-12-22'}\n"
+            "def own(**k):\n    return LoanRecord('X', 'B', 'U', D, D + datetime.timedelta(days=21))\n"
+            "def real(**k):\n    return lc.LoanRecord('X', 'B', 'U', D, D + datetime.timedelta(days=21))\n"
+            "def s(**k):\n    return frozenset({3, 1, 2})\n")
+        res = run("dict", code, [script("K-1", "d", "fake_dict", "own", "real", "s")])
+        self.assertOkRun(res)
+        v = [s.value for s in res.cases[0].steps]
+        self.assertEqual(v[0], {"type": "dict", "items": [["a", ["2026-12-01", [1]]], ["b", 2], [3, None]]})
+        self.assertEqual(v[1]["type"], "dict")
+        self.assertEqual(v[2]["type"], "OtherType:LoanRecord")
+        self.assertEqual(v[3], {"type": "LoanRecord", "loan_id": "X", "copy_id": "B", "borrower_id": "U",
+                                "borrowed_on": "2026-12-01", "due_on": "2026-12-22"})
+        self.assertEqual(v[4], {"type": "frozenset", "items": [1, 2, 3]})
+        exp_loan = {"kind": "return", "value": {"type": "LoanRecord", "loan_id": "X", "copy_id": "B",
+                                                "borrower_id": "U", "borrowed_on": "2026-12-01",
+                                                "due_on": "2026-12-22"}}
+        for i in (1, 2):    # dict と学生定義の同名 dataclass は契約の LoanRecord として通らない
+            one = dataclasses.replace(res.cases[0], steps=(dataclasses.replace(res.cases[0].steps[i], index=0),))
+            self.assertEqual(compare({"case_id": "K-1", "steps": [exp_loan]}, one).verdict, "fail", i)
 
     # ------------------------------------------------------------ Day 1 からの上限の試験
     def test_cpu_overlimit(self):

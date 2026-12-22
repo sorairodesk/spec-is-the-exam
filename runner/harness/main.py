@@ -305,6 +305,21 @@ class CaseStop(Exception):
         self.outcome, self.note = outcome, note
 
 
+class StudentFault(Exception):
+    """学生プロセス側の規約違反か、応答の前の終了。ケースは completed にし、全手順を
+    raise "OtherException:<kind>" にする（fail になる）。
+
+    以前は malformed・missing（invalid、分類は undetermined）にしていたが、それでは学生が自分のケースを
+    わざと未判定にできた（例：回帰する手順で os._exit する、応答パイプに偽の応答を書く）。学生プロセスの
+    中で起きたことは学生の観測値として扱う。途中までの観測も、偽の応答が混じっていないと言えないので使わない。
+    kind は ProtocolViolation（トークン不一致・JSON でない・形が違う・余分な応答）か ProcessExit。
+    """
+
+    def __init__(self, kind, note=""):
+        super().__init__(kind)
+        self.kind, self.note = kind, note
+
+
 class _Channel:
     """学生プロセスとの要求・応答と、stdout/stderr の読み取り、資源の監視。"""
 
@@ -332,14 +347,17 @@ class _Channel:
                 try:
                     obj = json.loads(line.decode())
                 except (ValueError, UnicodeDecodeError):
-                    raise CaseStop("malformed", "reply is not JSON") from None
+                    raise StudentFault("ProtocolViolation", "reply is not JSON") from None
                 if not isinstance(obj, dict) or obj.get("t") != tok:
-                    raise CaseStop("malformed", "reply token mismatch")
+                    raise StudentFault("ProtocolViolation", "reply token mismatch")
                 if obj.get("fatal") == "memory":
                     raise CaseStop("case_memory", "MemoryError")
                 return obj
             if self.resp_eof:
-                raise CaseStop(*self._death())
+                outcome, note = self._death()
+                if outcome is None:
+                    raise StudentFault("ProcessExit", note)
+                raise CaseStop(outcome, note)
             self.pump()
 
     def leftover(self):
@@ -417,7 +435,8 @@ class _Channel:
         return self.oom0 is not None and now is not None and now > self.oom0
 
     def _death(self):
-        """学生プロセスが応答の前に応答パイプを閉じた（終了した）ときの outcome。"""
+        """学生プロセスが応答の前に応答パイプを閉じた（終了した）ときの outcome。
+        資源の上限に当たったのでなければ (None, 説明) を返す（呼び出し側が ProcessExit にする）。"""
         try:
             rc = self.proc.wait(timeout=max(0.05, min(0.5, self.deadline - time.monotonic())))
         except subprocess.TimeoutExpired:
@@ -428,7 +447,7 @@ class _Channel:
             return "case_memory", "MemoryError"
         if rc == -signal.SIGXCPU:
             return "case_timeout", "RLIMIT_CPU"
-        return "missing", "student process ended without reply rc=%s" % rc
+        return None, "student process ended without reply rc=%s" % rc
 
 
 def run_case(script, files_b64, limits, idx):
@@ -452,6 +471,7 @@ def run_case(script, files_b64, limits, idx):
     chan = None
     steps = []
     outcome, note = None, ""
+    script_steps = script.get("steps") if isinstance(script, dict) else None
     try:
         env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": casedir, "TMPDIR": casedir,
                "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
@@ -469,7 +489,6 @@ def run_case(script, files_b64, limits, idx):
         tok = secrets.token_hex(16)
         chan.send({"t": tok, "op": "load", "files": files_b64})
         first = chan.frame(tok)
-        script_steps = script.get("steps") if isinstance(script, dict) else None
         if not isinstance(script_steps, list):
             raise ScriptError("steps is not a list")
         if set(first) == {"t", "import_error"} and isinstance(first["import_error"], str) \
@@ -478,7 +497,7 @@ def run_case(script, files_b64, limits, idx):
             steps = [{"index": i, "kind": "raise", "value": None, "exception": first["import_error"]}
                      for i in range(len(script_steps))]
         elif first != {"t": tok, "ready": True}:
-            raise CaseStop("malformed", "bad load reply")
+            raise StudentFault("ProtocolViolation", "bad load reply")
         else:
             binds = {}
             for i, step in enumerate(script_steps):
@@ -490,21 +509,30 @@ def run_case(script, files_b64, limits, idx):
                 try:
                     obs = observation(i, reply)
                 except ProtocolError as e:
-                    raise CaseStop("malformed", str(e)) from None
+                    raise StudentFault("ProtocolViolation", str(e)) from None
                 if bind and obs["kind"] != "raise":
                     binds[bind] = handle
                 elif bind:
                     binds.pop(bind, None)  # 例外になった手順の bind は参照させない（§9.2）
                 steps.append(obs)
             # 終わりの往復。学生コードが応答を先回りして書いていれば、ここで古いトークンの応答が
-            # 先に届いて malformed になる（応答の数のずれを、読み取りの時機に関係なく検出する）
+            # 先に届いて ProtocolViolation になる（応答の数のずれを、読み取りの時機に関係なく検出する）。
+            # ここで学生プロセスが終わっていても ProcessExit にする（偽の応答を書いてから終われば、
+            # 本物の応答が届かないまま偽の観測が残るため）
             tok = secrets.token_hex(16)
             chan.send({"t": tok, "op": "end"})
             if chan.frame(tok) != {"t": tok, "end": True}:
-                raise CaseStop("malformed", "bad end reply")
+                raise StudentFault("ProtocolViolation", "bad end reply")
         if chan.leftover():
-            raise CaseStop("malformed", "unexpected extra reply")
+            raise StudentFault("ProtocolViolation", "unexpected extra reply")
         outcome = "completed"
+    except StudentFault as e:
+        if isinstance(script_steps, list):
+            outcome, note = "completed", "student fault %s at step %d: %s" % (e.kind, len(steps), e.note)
+            steps = [{"index": i, "kind": "raise", "value": None, "exception": "OtherException:" + e.kind}
+                     for i in range(len(script_steps))]
+        else:
+            outcome, note = "malformed", "script: steps is not a list"
     except CaseStop as e:
         outcome, note = e.outcome, e.note
     except ScriptError as e:
