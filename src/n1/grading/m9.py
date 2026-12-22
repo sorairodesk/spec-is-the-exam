@@ -4,6 +4,7 @@
     m9_draw(conn, batch_id) -> dict        保存した母集団と seed から抽選を再生し、保存結果と照合する
     batch_view(conn, batch_id) -> dict
     classification(conn, attempt_id) -> dict | None   ①か②に入った区分（無ければ最新の③）
+    ready_at_utc(conn, attempt_id) -> str | None       READY の時刻（遷移の監査のサーバー時刻、P3-7）
 
 分類（優先順）：
 - ① flag：READY（か FINAL）で、M8 の②が算出でき、M8 の①か②が「要確認」。全件精読。
@@ -11,8 +12,11 @@
 - ③ excluded：それ以外（採点待ち・②が算出できない・M8 が無い）。理由を残し、後のバッチで①②へ移れる。
 
 バッチ：初回は授業共通の集計締切（任意の時刻、JST）。以降は毎日 00:00 JST。Attempt は、適格になった時刻
-（②を算出できた M8 の記録の時刻＝READY の時刻）以降（同時刻を含む）の最初のバッチに一度だけ入る（P3-2）。
-バッチは追記のみで、同じ締切で呼び直しても引き直さず、保存したものを返す。
+（②を算出できた最初の M8 の記録の時刻＝ふつうは READY の時刻）以降（同時刻を含む）の最初のバッチに一度だけ
+入る（P3-2）。時刻はどれもサーバーが書き、利用者は指定できない。取り直し（refresh_ready）や RubricAmendment の
+再計算で M8 を書き足しても、適格になった時刻は後ろへずれない（P3-7）。
+バッチは追記のみで、同じ締切で呼び直しても引き直さず、保存したものを返す。RubricAmendment の再計算でも
+引き直さない（P3-4。区分が変わる答案は amend が教授の確認に回す）。
 
 抽選：seed はサーバーが初回のバッチを作るときに自動で作り、ExamVersion ごとに一度だけ保存する。
 - 初回の抽選（②が1件以上ある最初のバッチ）：正規 JSON {"cutoff_jst", "seed"} の SHA-256 を整数にして
@@ -112,27 +116,58 @@ def draw_later(seed: str, cutoff_jst: str, pool: list[str], p0: Fraction) -> lis
 
 # ---------------------------------------------------------------- 分類
 
+READY_ACTION = "attempt.transition:ORAL_PENDING->READY"
+
+
+def ready_at_utc(conn: sqlite3.Connection, attempt_id: str) -> str | None:
+    """READY になった時刻（P3-7）。遷移の取引が書いた監査の server_time_utc（サーバー時刻）で、利用者は指定できない。"""
+    row = conn.execute(
+        "SELECT server_time_utc FROM audit_events WHERE target=? AND action=? ORDER BY rowid LIMIT 1",
+        (attempt_id, READY_ACTION),
+    ).fetchone()
+    return None if row is None else row["server_time_utc"]
+
+
+def _ready_m8_rows(conn: sqlite3.Connection, attempt_id: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT m.* FROM m8_results m JOIN grades g ON g.grade_id=m.grade_id"
+        " WHERE m.attempt_id=? AND g.state='ready' ORDER BY m.rowid", (attempt_id,),
+    ).fetchall()
+
+
 def _classify(conn: sqlite3.Connection, att: sqlite3.Row, cutoff: datetime.datetime) -> tuple[str, str, str | None]:
-    """(区分, 理由, 適格になった時刻)。M8 は最新の READY の成績に対するものを使う。"""
+    """(区分, 理由, 適格になった時刻)。
+
+    区分は最新の READY の成績に対する M8 で決める。適格になった時刻は、②を算出できた最初の M8 の記録の
+    時刻（サーバー時刻。ふつうは READY の時刻）。取り直しや RubricAmendment の再計算で M8 を書き足しても
+    後ろへずれない（P3-7）。
+    """
     if att["state"] not in ("READY", "FINAL"):
         return EXCLUDED, f"採点待ち（{att['state']}）", None
-    row = conn.execute(
-        "SELECT m.* FROM m8_results m JOIN grades g ON g.grade_id=m.grade_id"
-        " WHERE m.attempt_id=? AND g.state='ready' ORDER BY m.rowid DESC LIMIT 1", (att["attempt_id"],),
-    ).fetchone()
-    if row is None:
+    rows = _ready_m8_rows(conn, att["attempt_id"])
+    if not rows:
         return EXCLUDED, "M8 の記録がない", None
+    row = rows[-1]
     delta = json.loads(row["delta_json"] or "{}")
     if not m8_mod.delta_available({"delta": delta}):
         return EXCLUDED, f"M8 の②を算出できない（{delta.get('na') or '理由なし'}）", None
-    if _utc(row["created_at_utc"]) > cutoff:
-        return EXCLUDED, "締切より後に READY になった（次のバッチ）", row["created_at_utc"]
+    eligible_at = next(r["created_at_utc"] for r in rows
+                       if m8_mod.delta_available({"delta": json.loads(r["delta_json"] or "{}")}))
+    if _utc(eligible_at) > cutoff:
+        return EXCLUDED, "締切より後に READY になった（次のバッチ）", eligible_at
     result = {"format_gap": json.loads(row["format_gap_json"] or "{}"), "delta": json.loads(row["delta_json"])}
     if m8_mod.needs_review(result):
         which = [name for key, name in (("format_gap", "①"), ("delta", "②"))
                  if result[key].get("status") == m8_mod.FLAG]
-        return FLAG, "M8 " + "・".join(which) + " が要確認", row["created_at_utc"]
-    return SAMPLE, "要確認なし", row["created_at_utc"]
+        return FLAG, "M8 " + "・".join(which) + " が要確認", eligible_at
+    return SAMPLE, "要確認なし", eligible_at
+
+
+def category_for(m8_result: Mapping | None) -> str:
+    """M8 の結果だけから決まる区分（締切を考えない）。RubricAmendment の差分の表示に使い、M9 には書かない。"""
+    if not m8_result or not m8_mod.delta_available(m8_result):
+        return EXCLUDED
+    return FLAG if m8_mod.needs_review(m8_result) else SAMPLE
 
 
 def _placed(conn: sqlite3.Connection, exam_version_id: str) -> set[str]:
@@ -366,12 +401,15 @@ def classification(conn: sqlite3.Connection, attempt_id: str) -> dict | None:
         "SELECT c.*, b.cutoff_jst, b.selected_json FROM m9_classifications c JOIN m9_batches b ON b.batch_id=c.batch_id"
         " WHERE c.attempt_id=? ORDER BY c.rowid DESC", (attempt_id,),
     ).fetchall()
+    ready_at = ready_at_utc(conn, attempt_id)
     for row in rows:
         if row["category"] in (FLAG, SAMPLE):
             return {"batch_id": row["batch_id"], "category": row["category"], "reason": row["reason"],
-                    "cutoff_jst": row["cutoff_jst"], "selected": attempt_id in json.loads(row["selected_json"] or "[]")}
+                    "cutoff_jst": row["cutoff_jst"], "selected": attempt_id in json.loads(row["selected_json"] or "[]"),
+                    "eligible_at_utc": row["ready_at_utc"], "ready_at_utc": ready_at}
     if rows:
         r = rows[0]
         return {"batch_id": r["batch_id"], "category": r["category"], "reason": r["reason"],
-                "cutoff_jst": r["cutoff_jst"], "selected": False}
+                "cutoff_jst": r["cutoff_jst"], "selected": False,
+                "eligible_at_utc": r["ready_at_utc"], "ready_at_utc": ready_at}
     return None
