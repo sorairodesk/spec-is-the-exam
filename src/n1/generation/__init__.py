@@ -15,17 +15,19 @@ from .guard import (
 )
 from .provider import (
     DEFAULT_REPLAY_DIR,
+    REPLAY_DIR_ENV,
     REPLAY_SCHEMA,
     GenerationArtifact,
     GenerationProvider,
     GenerationUnavailable,
     ReplayProvider,
     default_provider,
+    resolve_replay_dir,
 )
 
 __all__ = [
     "ALLOWED_STATES", "PREDICTION_NOT_FIXED", "check_allowed", "check_allowed_in", "phase_for_state",
     "require_part2_open",
-    "DEFAULT_REPLAY_DIR", "REPLAY_SCHEMA", "GenerationArtifact", "GenerationProvider",
-    "GenerationUnavailable", "ReplayProvider", "default_provider",
+    "DEFAULT_REPLAY_DIR", "REPLAY_DIR_ENV", "REPLAY_SCHEMA", "GenerationArtifact", "GenerationProvider",
+    "GenerationUnavailable", "ReplayProvider", "default_provider", "resolve_replay_dir",
 ]

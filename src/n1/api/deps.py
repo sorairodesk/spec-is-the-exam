@@ -21,6 +21,7 @@ from n1.api.router import Request
 from n1.contracts import RUNNER_MODES, InvalidRequest, Unauthenticated
 from n1.core import db
 from n1.core.evidence import EvidenceStore
+from n1.runner import service as runner_service
 
 COOKIE_NAME = "n1_session"
 SESSION_TTL_SECONDS = 12 * 3600
@@ -71,6 +72,9 @@ class AppContext:
             self.secret = self._load_secret(config.data_dir / "secret.key")
         with contextlib.closing(db.connect(self.db_path)):
             pass  # スキーマを先に適用しておく
+        # contract_run(runner=None) の実行方式を決める（interfaces §9.6）。
+        # 呼ばなければ L2 の既定の fake のままになり、本番でも Podman を使わない。
+        runner_service.configure(config.runner_mode)
         # 教材を読めなければ DemoMaterialsError で起動を止める
         self.demo: DemoMaterials | None = None
         if config.demo_enabled:

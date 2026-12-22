@@ -4,7 +4,11 @@
 - latest_spec: 一時保存した最新の仕様を返す。
 - generate: 生成ガード（M2・§9.4）を通して生成物を返し、generation_artifacts に記録する（状態は変えない）。
 - freeze: AUTHORING -> FROZEN。仕様・コード・テストを証拠の Git に置き、P1 snapshot と形式ゲートの記録を
-  attempts.transition(effects=...) で同じ取引に書く。DB の確定後に refs/attempts/<id>/P1 を張る。
+  確定してから、取引の外で L2 の契約実行（p1_contract）を呼び、最後に attempts.transition で遷移する
+  （interfaces §9.6）。DB の確定後に refs/attempts/<id>/P1 を張る。
+- freeze_p2: REVISING -> PREDICTING。P2 snapshot と形式ゲートの記録を確定し、契約実行（p2_contract・f2p・p2p）と
+  L4 の出題の準備（prepare_quiz）を取引の外で行い、quizzes・quiz_keys を遷移の effects にして遷移する。
+  準備できなければ REVISING のまま凍結 P2 を残し、準備保留を返す（設計 §3.2）。
 
 schema に作業中の仕様を置く表がないため、一時保存は audit_events（action "spec.save"）の payload に
 仕様の正規 JSON を入れる。凍結した仕様の正本は Git の P1 commit。
@@ -35,6 +39,9 @@ OP_GENERATE = "spec.generate"
 SAVE_ACTION = "spec.save"
 SPEC_STATES = (AttemptState.AUTHORING, AttemptState.REVISING)
 FILE_LIMIT = 64
+CONTRACT_PURPOSE_P1 = "p1_contract"
+CONTRACT_PURPOSES_P2 = ("p2_contract", "f2p", "p2p")
+QUIZ_PENDING_ACTION = "quiz.pending"
 
 
 # ---------------------------------------------------------------- 共通
@@ -138,6 +145,7 @@ def save_spec(conn, attempt_id: str, spec_json, *, actor_id: str, request_id: st
         if current.state not in SPEC_STATES:
             raise StateConflict(f"仕様を保存できるのは AUTHORING・REVISING だけ（今は {current.state.value}）")
         require_part2_open(conn, current)  # REVISING（Part 2）の改訂は予測の確定後だけ
+        require_p2_editable(conn, current)
 
     def build(current: Attempt):
         now = utc_now()
@@ -182,6 +190,7 @@ def _artifact_from_response(response: dict, *, replayed: bool) -> GenerationArti
         provider=response["provider"],
         is_replay=bool(response["is_replay"]),
         files=dict(response["files"]),
+        test_files=dict(response.get("test_files") or {}),
         artifact_sha=response["artifact_sha"],
         replay_id=response.get("replay_id"),
         match=response.get("match"),
@@ -213,6 +222,7 @@ def generate(conn, attempt_id: str, *, actor_id: str, request_id: str, spec_json
     """
     att = attempts.get_attempt(conn, attempt_id)
     check_allowed_in(conn, att, actor_id)  # 仕様を読む前に 403／409
+    require_p2_editable(conn, att)
     if spec_json is None:
         spec_json = latest_spec(conn, attempt_id)
         if spec_json is None:
@@ -224,6 +234,7 @@ def generate(conn, attempt_id: str, *, actor_id: str, request_id: str, spec_json
 
     def check(current: Attempt) -> None:
         check_allowed_in(conn, current, actor_id)
+        require_p2_editable(conn, current)
 
     def build(current: Attempt):
         phase = phase_for_state(current.state)
@@ -279,14 +290,109 @@ def split_generated(files: dict) -> tuple[dict, dict]:
     return code, tests
 
 
+_FREEZE_FROM = {"P1": AttemptState.AUTHORING, "P2": AttemptState.REVISING}
+
+
+def _write_snapshot(conn, attempt_id: str, *, phase: str, expected_revision: int, spec_sha: str, code_sha: str,
+                    test_sha: str, parent_snapshot_id: str, commit: str, gate_result: dict) -> tuple[str, str, str]:
+    """P1・P2 の snapshot と形式ゲートの記録を1取引で確定する。戻り値は (snapshot_id, gate_run_id, git_ref)。
+
+    前回の凍結が契約実行・出題の準備・遷移の途中で止まると、凍結前の状態のまま snapshot が残る（表は追記のみで
+    消せない）。中身（spec・code・test の SHA）が同じならその行を使い直し、違えば 409 にする。
+    """
+    if conn.in_transaction:
+        raise RuntimeError("取引の外から呼ぶ")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        att = attempts.get_attempt(conn, attempt_id)
+        if att.revision != expected_revision:
+            raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
+        if att.state != _FREEZE_FROM[phase]:
+            raise StateConflict(f"{phase} を凍結できる状態ではない（{att.state.value}）")
+        row = conn.execute(
+            "SELECT snapshot_id, spec_sha, code_sha, student_test_sha, git_ref FROM snapshots"
+            " WHERE attempt_id=? AND phase=?",
+            (attempt_id, phase),
+        ).fetchone()
+        if row is not None:
+            if (row["spec_sha"], row["code_sha"], row["student_test_sha"]) != (spec_sha, code_sha, test_sha):
+                raise StateConflict(f"途中で止まった凍結の {phase} snapshot があり、中身が違う（同じ仕様・コード・テストで凍結し直す）")
+            snapshot_id, commit = row["snapshot_id"], row["git_ref"]
+            gate = conn.execute(
+                "SELECT gate_run_id FROM gate_runs WHERE snapshot_id=? ORDER BY created_at_utc, gate_run_id LIMIT 1",
+                (snapshot_id,),
+            ).fetchone()
+            if gate is None:  # snapshot と gate_run は同じ取引で書くので、ここには来ない
+                raise StateConflict(f"{phase} snapshot に形式ゲートの記録がない")
+            conn.execute("ROLLBACK")
+            return snapshot_id, gate["gate_run_id"], commit
+        snapshot_id = new_id("s_")
+        gate_sql, gate_params, gate_run_id = gate_run_effect(attempt_id, snapshot_id, gate_result)
+        conn.execute(
+            "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha,"
+            " parent_snapshot_id, git_ref) VALUES (?,?,?,?,?,?,?,?)",
+            (snapshot_id, attempt_id, phase, spec_sha, code_sha, test_sha, parent_snapshot_id, commit),
+        )
+        conn.execute(gate_sql, tuple(gate_params))
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return snapshot_id, gate_run_id, commit
+
+
+def _default_contract_run():
+    from n1.runner.service import contract_run  # L2。循環 import を避けるため呼ぶときに読む
+
+    return contract_run
+
+
+def _run_contract(conn, attempt_id: str, snapshot_id: str, purpose: str, *, contract_run=None, runner=None) -> dict:
+    """L2 の contract_run を取引の外で呼び、応答に載せる要約を返す。
+
+    status が infra_error でも例外にしない（凍結は進め、画面はその点を準備保留と表示する）。
+    contract_run が例外を投げたら、そのまま上げる（状態は凍結前のまま。再送で snapshot を使い直す）。
+    """
+    if conn.in_transaction:
+        raise RuntimeError("契約実行の間は DB の取引を持たない")
+    run = (contract_run or _default_contract_run())(
+        conn, attempt_id=attempt_id, snapshot_id=snapshot_id, purpose=purpose, runner=runner,
+    )
+    run_id = getattr(run, "run_id", None)
+    if run_id is None and isinstance(run, dict):
+        run_id = run.get("run_id")
+    row = conn.execute("SELECT status, result_json FROM runs WHERE run_id=?", (run_id,)).fetchone()
+    if row is None:
+        raise RuntimeError(f"契約実行の runs 行が見つからない: {run_id}")
+    try:
+        runner_kind = json.loads(row["result_json"]).get("runner")
+    except (TypeError, ValueError, AttributeError):
+        runner_kind = None
+    return {
+        "run_id": run_id,
+        "purpose": purpose,
+        "status": row["status"],
+        "runner": runner_kind,
+        "pending": row["status"] != "ok",
+    }
+
+
 def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore,
-              require_tests: bool = True) -> tuple[dict, bool]:
+              require_tests: bool = True, contract_run=None, runner=None) -> tuple[dict, bool]:
     """凍結の本体。戻り値は (応答, 再送かどうか)。
 
     判断ログ（P1）は先に確定しておく（足りなければ L1 の transition が 409）。
     曖昧語だけでは止めないが、重複 ID（F13 blocking）は 422 で凍結しない。
     コード・テストの SHA は証拠の Git に置いた tree の SHA、git_ref は実在する P1 commit。
+
+    取引は3つに分ける（interfaces §9.6。コンテナの実行中に書き込みの取引を持たないため）。
+    1. P1 snapshot と gate_run を確定する。
+    2. 取引の外で L2 の contract_run（purpose='p1_contract'）を呼ぶ。runs への書き込みは L2 が行う。
+    3. attempts.transition で FROZEN にする（証拠の確認・監査・冪等記録）。
+    2・3 で止まっても AUTHORING のままで、同じ中身の再送は 1 の行を使い直して続きから進む。
+    contract_run は L2 の関数の差し替え（テスト用）、runner は contract_run に渡す runner。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
@@ -315,6 +421,9 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     ).fetchone()
     if draft is None:
         raise StateConflict("初稿の snapshot がない")
+    # 遷移で必ず 409 になる凍結のために snapshot を残したり契約実行を走らせたりしない（判定は L1 の証拠要件と同じ）。
+    if conn.execute("SELECT 1 FROM decisions WHERE attempt_id=? AND phase='P1'", (att.attempt_id,)).fetchone() is None:
+        raise StateConflict("P1 の判断ログがない（先に判断を記録する）")
 
     try:
         code_sha = store.put_tree(_encode(code_files))
@@ -327,16 +436,17 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         raise InvalidRequest(f"ファイルのパスが不正: {exc}") from exc
     commit = store.make_commit(tree, draft["git_ref"], f"p1 {att.attempt_id}")
 
-    snapshot_id = new_id("s_")
-    gate_sql, gate_params, gate_run_id = gate_run_effect(att.attempt_id, snapshot_id, result)
-    effects = [
-        (
-            "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha,"
-            " parent_snapshot_id, git_ref) VALUES (?,?,?,?,?,?,?,?)",
-            (snapshot_id, att.attempt_id, "P1", spec.spec_sha, code_sha, test_sha, draft["snapshot_id"], commit),
-        ),
-        (gate_sql, gate_params),
-    ]
+    # 1. P1 snapshot と形式ゲートの記録を先に確定する（契約実行が snapshot_id を参照するため）。
+    snapshot_id, gate_run_id, commit = _write_snapshot(
+        conn, att.attempt_id, phase="P1", expected_revision=expected_revision, spec_sha=spec.spec_sha,
+        code_sha=code_sha, test_sha=test_sha, parent_snapshot_id=draft["snapshot_id"], commit=commit,
+        gate_result=result,
+    )
+    # 2. 取引の外で契約実行（P1）。infra_error でも凍結は進める（interfaces §9.6）。
+    contract = _run_contract(conn, att.attempt_id, snapshot_id, CONTRACT_PURPOSE_P1, contract_run=contract_run,
+                             runner=runner)
+
+    # 3. 遷移。証拠（snapshot・gate_run・runs）は 1・2 で書いてあるので effects はない。
     response = {
         "attempt_id": att.attempt_id,
         "state": AttemptState.FROZEN.value,
@@ -349,10 +459,11 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "git_commit": commit,
         "gate_run_id": gate_run_id,
         "gate": {"label": GATE_LABEL, **result},
+        "contract": contract,
     }
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
-        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=effects, response=response,
+        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=(), response=response,
     )
     stored = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
     final = stored["response"]
@@ -363,19 +474,231 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     return final, final["snapshot_id"] != snapshot_id
 
 
+# ---------------------------------------------------------------- P2 凍結と出題の準備
+
+def _quiz_runner_for(runner, quiz_runner):
+    """出題の準備（L4 の build_quiz_pair）に渡す run_cases の形の実行器。使えなければ None。
+
+    - quiz_runner を渡せばそれを使う（テスト用）。
+    - 方式（runner の文字列、なければ L2 の current_mode()）が podman なら、L4 の既定（n1.runner.run_cases）。
+    - fake では使えない（L2 の偽物は contract_run の形だけで、run_cases の形がない）。準備保留にする。
+    """
+    if quiz_runner is not None:
+        return quiz_runner, None
+    mode = runner
+    if mode is None:
+        from n1.runner.service import current_mode
+
+        mode = current_mode()
+    if mode == "podman":
+        return None, None  # L4 の既定
+    return None, "mutation_runner_unavailable"
+
+
+def _prepare_quiz_pair(conn, att: Attempt, store: EvidenceStore, code_sha: str, *, prepare=None,
+                       quiz_runner=None, runner=None, resolver=None):
+    """L4 の prepare_quiz で変異ペアを作り、(pair, template, order) を返す。
+
+    準備できなければ PreparationPending を送出する（L4 の UndecidedPolicy・TemplateInvalid も同じ扱い）。
+    学生の P2 コードはバイト列のまま L4 へ渡すだけで、ホストでは実行しない。
+    """
+    from n1.change.materials import ExamMaterials, default_resolver, load_json
+    from n1.core.manifest import get_exam_version
+    from n1.mutation import (PreparationPending, TemplateInvalid, UndecidedPolicy, candidate_order,
+                             load_template, manifest_reader, prepare_quiz, slot_order)
+    from n1.runner.service import read_code_tree
+
+    exec_runner, unavailable = _quiz_runner_for(runner, quiz_runner)
+    if unavailable and prepare is None:
+        raise PreparationPending(unavailable, "変異の Run を動かす実行器がない（runner_mode が fake）")
+    try:
+        ev = get_exam_version(conn, att.exam_version_id)
+        resolver = resolver or default_resolver()
+        read = manifest_reader(ev.manifest, resolver)
+        templates = {tid: load_template(doc, read)
+                     for tid, doc in ExamMaterials(ev.manifest, resolver).templates().items()}
+        candidates = candidate_order(list(templates.values()), ev.selected_card)
+        fixtures = [load_json(ev.manifest, e["item_id"], resolver) for e in ev.manifest.get("entries", []) or []
+                    if isinstance(e, dict) and str(e.get("item_id", "")).startswith("fixtures/quiz/")]
+    except (StateConflict, TemplateInvalid) as exc:
+        raise PreparationPending("materials_unavailable", str(exc)) from exc
+    files, _skipped = read_code_tree(store, code_sha)
+    try:
+        pair = (prepare or prepare_quiz)(conn, att.attempt_id, files, candidates, read, runner=exec_runner)
+        template = templates[pair.template_id]
+        order = slot_order(pair.template_id, fixtures)
+    except UndecidedPolicy as exc:
+        raise PreparationPending(exc.reason, exc.detail) from exc
+    return pair, template, order
+
+
+def _record_quiz_pending(conn, attempt_id: str, *, actor_id: str, snapshot_id: str, reason: str, detail) -> None:
+    """準備保留を audit_events に追記する（状態は REVISING のまま。再送で続きから準備し直す）。"""
+    payload = {"snapshot_id": snapshot_id, "reason": reason, "detail": detail}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc)"
+            " VALUES (?,?,?,?,?,?)",
+            (new_id("ev_"), actor_id, QUIZ_PENDING_ACTION, attempt_id,
+             json.dumps(payload, ensure_ascii=False, default=str, sort_keys=True), utc_now()),
+        )
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def p2_snapshot_exists(conn, attempt_id: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM snapshots WHERE attempt_id=? AND phase='P2'", (attempt_id,)
+    ).fetchone() is not None
+
+
+def require_p2_editable(conn, att: Attempt) -> None:
+    """凍結した P2 は変えない。REVISING で P2 snapshot があれば（準備保留中）、改訂と生成は 409。"""
+    if AttemptState(att.state) == AttemptState.REVISING and p2_snapshot_exists(conn, att.attempt_id):
+        raise StateConflict("P2 は凍結済み（出題の準備を待っている。同じ内容で凍結を再送する）")
+
+
+def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
+              spec_json, code_files, test_files, store: EvidenceStore, require_tests: bool = True,
+              contract_run=None, runner=None, quiz_runner=None, prepare=None,
+              materials_resolver=None) -> tuple[dict, bool]:
+    """REVISING -> PREDICTING（P2 の凍結）。戻り値は (応答, 再送かどうか)。
+
+    設計 §3.2「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」。手順は次のとおり。
+    1. P2 snapshot（親は P1）と gate_run を1取引で確定する。
+    2. 取引の外で L2 の contract_run を p2_contract・f2p・p2p の順に呼ぶ（infra_error でも先へ進む）。
+    3. L4 の prepare_quiz で変異ペアを作り、slot_order で表示順を決め、quiz_effects を遷移の effects にする。
+    4. attempts.transition で PREDICTING にする（quizzes・quiz_keys・監査・冪等記録を同じ取引で書く）。
+    3 で準備できなければ遷移せず、REVISING のまま凍結 P2 を残して準備保留を返す（応答の quiz.pending が
+    True、state は REVISING）。同じ中身の再送は 1 の行と ok の Run を使い直し、3 からやり直す。
+    quiz_runner は run_cases の形の実行器（テスト用）、prepare は L4 の prepare_quiz の差し替え。
+    """
+    from n1.mutation import PreparationPending, quiz_effects
+
+    att = attempts.get_attempt(conn, attempt_id)
+    _require_owner(att, actor_id)
+    code_files = _text_files(code_files, "code_files", allow_empty=False)
+    test_files = _text_files(test_files, "test_files", allow_empty=not require_tests)
+    body_sha = sha_of({"spec": spec_json, "code_files": code_files, "test_files": test_files})
+    operation = attempts.operation_name(AttemptState.PREDICTING)
+
+    replay = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
+    if replay is not None:
+        restore_refs_quietly(conn, store, att.attempt_id)
+        return replay["response"], True
+    if att.revision != expected_revision:
+        raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
+    if att.state != AttemptState.REVISING:
+        raise StateConflict(f"P2 を凍結できる状態ではない（{att.state.value}）")
+    require_part2_open(conn, att)
+
+    spec = parse(spec_json)
+    result = gate_for_snapshot(spec, phase="p2")
+    f13 = next(r for r in result["rules"] if r["rule_id"] == "F13")
+    if f13["evidence"].get("blocking"):
+        raise InvalidRequest("要件・AC の ID が重複しているので凍結できない（F13）")
+
+    p1 = conn.execute(
+        "SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (att.attempt_id,)
+    ).fetchone()
+    if p1 is None:
+        raise StateConflict("P1 の snapshot がない")
+
+    try:
+        code_sha = store.put_tree(_encode(code_files))
+        test_sha = store.put_tree(_encode(test_files))
+        tree_files = {"spec.json": canonical.dumps(spec_json)}
+        tree_files.update({"code/" + p: b for p, b in _encode(code_files).items()})
+        tree_files.update({"tests/" + p: b for p, b in _encode(test_files).items()})
+        tree = store.put_tree(tree_files)
+    except EvidenceError as exc:
+        raise InvalidRequest(f"ファイルのパスが不正: {exc}") from exc
+    commit = store.make_commit(tree, p1["git_ref"], f"p2 {att.attempt_id}")
+
+    # 1. P2 snapshot と形式ゲートの記録。
+    snapshot_id, gate_run_id, commit = _write_snapshot(
+        conn, att.attempt_id, phase="P2", expected_revision=expected_revision, spec_sha=spec.spec_sha,
+        code_sha=code_sha, test_sha=test_sha, parent_snapshot_id=p1["snapshot_id"], commit=commit,
+        gate_result=result,
+    )
+    # 2. 取引の外で契約実行（P2・F2P・P2P）。
+    contracts = {
+        purpose: _run_contract(conn, att.attempt_id, snapshot_id, purpose, contract_run=contract_run, runner=runner)
+        for purpose in CONTRACT_PURPOSES_P2
+    }
+    base = {
+        "attempt_id": att.attempt_id,
+        "snapshot_id": snapshot_id,
+        "parent_snapshot_id": p1["snapshot_id"],
+        "spec_sha": spec.spec_sha,
+        "code_sha": code_sha,
+        "student_test_sha": test_sha,
+        "git_commit": commit,
+        "gate_run_id": gate_run_id,
+        "gate": {"label": GATE_LABEL, **result},
+        "contracts": contracts,
+    }
+    # 3. 出題の準備（取引の外。変異の Run を動かす）。
+    try:
+        pair, template, order = _prepare_quiz_pair(
+            conn, att, store, code_sha, prepare=prepare, quiz_runner=quiz_runner, runner=runner,
+            resolver=materials_resolver,
+        )
+    except PreparationPending as exc:
+        _record_quiz_pending(conn, att.attempt_id, actor_id=actor_id, snapshot_id=snapshot_id,
+                             reason=exc.reason, detail=exc.detail)
+        _publish_quietly(store, att.attempt_id, "P2", commit)
+        pending = {**base, "state": AttemptState.REVISING.value, "revision": expected_revision,
+                   "quiz": {"pending": True, "reason": exc.reason}}
+        return pending, False
+
+    # 4. 遷移。quizzes・quiz_keys は遷移の effects として同じ取引で書く。
+    quiz_ids = (new_id("q_"), new_id("q_"))
+    effects, views = quiz_effects(pair, template, order, attempt_id=att.attempt_id, p2_snapshot_id=snapshot_id,
+                                  quiz_ids=quiz_ids)
+    response = {**base, "state": AttemptState.PREDICTING.value, "revision": expected_revision + 1,
+                "quiz": {"pending": False, "quiz_ids": list(quiz_ids), "problems": views}}
+    attempts.transition(
+        conn, att.attempt_id, to_state=AttemptState.PREDICTING, expected_revision=expected_revision,
+        request_id=request_id, body_sha=body_sha, actor_id=actor_id, effects=effects, response=response,
+    )
+    stored = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
+    final = stored["response"]
+    _publish_quietly(store, att.attempt_id, "P2", final["git_commit"])
+    return final, final["quiz"]["quiz_ids"] != list(quiz_ids)
+
+
+def _publish_quietly(store: EvidenceStore, attempt_id: str, phase: str, commit: str) -> None:
+    try:
+        store.publish_ref(attempt_id, phase, commit)
+    except EvidenceError:
+        log.exception("DB の確定後に ref を張れなかった: attempt=%s phase=%s", attempt_id, phase)
+
+
+# ---------------------------------------------------------------- UI 向けの凍結
+
 def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
            spec_json: dict | None = None, code_files: dict | None = None, test_files: dict | None = None,
-           store: EvidenceStore | None = None, provider=None) -> Attempt:
-    """AUTHORING -> FROZEN（UI 向けの形）。凍結後の Attempt を返す。
+           store: EvidenceStore | None = None, provider=None, contract_run=None, runner=None,
+           quiz_runner=None) -> Attempt:
+    """AUTHORING -> FROZEN、または REVISING -> PREDICTING（UI 向けの形）。凍結後の Attempt を返す。
+
+    REVISING では freeze_p2 を呼ぶ。出題の準備が保留になったら REVISING のままの Attempt を返す。
 
     省いた入力は次で補う。
     - spec_json: latest_spec（一時保存がなければ 409）。
     - code_files・test_files: 保存した仕様を provider（既定は n1.generation.default_provider()）で再生した
-      生成物を split_generated で分けたもの。生成物にテストがなければ、テストは空の tree として固定する。
+      生成物を split_generated で分けたもの。学生テストには再生データの x_test_files も加える。
+      生成物にテストがなければ、テストは空の tree として固定する。
     - store: evidence_store_for(conn)。
+    contract_run・runner は freeze_p1 にそのまま渡す（既定は L2 の contract_run と Config.runner_mode）。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
+    p2 = AttemptState(att.state) == AttemptState.REVISING
     if spec_json is None:
         spec_json = latest_spec(conn, attempt_id)
         if spec_json is None:
@@ -384,15 +707,37 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
     if code_files is None or test_files is None:
         if provider is None:
             provider = default_provider()
-        artifact = provider.generate(spec_json, attempt_id=attempt_id, phase="P1", request_id=request_id)
+        artifact = provider.generate(spec_json, attempt_id=attempt_id, phase="P2" if p2 else "P1",
+                                     request_id=request_id)
         gen_code, gen_tests = split_generated(dict(artifact.files))
+        gen_tests.update(artifact.test_files)  # 再生データの x_test_files（student_test_sha の元）
         if code_files is None:
             code_files = gen_code
         if test_files is None:
             test_files = gen_tests
             require_tests = False
     store = store or evidence_store_for(conn)
+    if p2:
+        freeze_p2(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
+                  spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
+                  require_tests=require_tests, contract_run=contract_run, runner=runner, quiz_runner=quiz_runner)
+        return attempts.get_attempt(conn, attempt_id)
     freeze_p1(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
               spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
-              require_tests=require_tests)
+              require_tests=require_tests, contract_run=contract_run, runner=runner)
     return attempts.get_attempt(conn, attempt_id)
+
+
+def freeze_revised(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
+                   **options) -> Attempt:
+    """REVISING -> PREDICTING（UI 向けの形）。n1.specgate.freeze_p2 として公開する。
+
+    REVISING 以外は 409。そのほかは freeze と同じで、options も freeze にそのまま渡す。
+    出題の準備が保留になったら、REVISING のままの Attempt を返す（audit に quiz.pending が残る）。
+    """
+    att = attempts.get_attempt(conn, attempt_id)
+    _require_owner(att, actor_id)
+    if AttemptState(att.state) != AttemptState.REVISING:
+        raise StateConflict(f"P2 の凍結は REVISING でだけできる（今は {att.state}）")
+    return freeze(conn, attempt_id, actor_id=actor_id, request_id=request_id,
+                  expected_revision=expected_revision, **options)
