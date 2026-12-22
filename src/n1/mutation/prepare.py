@@ -10,12 +10,15 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any, Mapping
 
 from n1.change.prediction import require_prediction_fixed
 from n1.core import canonical
+from n1.core.db import new_id
 
 from . import quiz as quiz_mod
+from .answers import has_problem_json
 from .pair import QuizPair, QuizProblem, Runner, UndecidedPolicy, choose_quiz_pair
 from .template import MutationTemplate, Reader
 
@@ -57,23 +60,37 @@ def student_view(pair: QuizPair, slot: int, problem: QuizProblem, template: Muta
 
 
 def quiz_effects(pair: QuizPair, template: MutationTemplate, order: tuple[str, str], *, attempt_id: str,
-                 p2_snapshot_id: str, quiz_ids: tuple[str, str]) -> tuple[list[tuple[str, tuple]], list[dict]]:
-    """quizzes と quiz_keys に入れる (sql, params) の並びと、学生に見せる 2 問を返す。"""
+                 p2_snapshot_id: str, quiz_ids: tuple[str, str] | None = None,
+                 conn: sqlite3.Connection | None = None) -> tuple[list[tuple[str, tuple]], list[dict]]:
+    """quizzes と quiz_keys に入れる (sql, params) の並びと、学生に見せる 2 問を返す。
+
+    L3 の P2 凍結（REVISING → PREDICTING）が `attempts.transition(..., effects=...)` に渡す。
+    quiz_ids を省くと新しい ID を作る。conn を渡し、quizzes に problem_json 列があれば問題本体も書く
+    （列は L1 に依頼中。無ければ problem_sha だけ）。
+    """
     if pair.source == "reference" and not pair.fallback_reason:
         raise ValueError("参照ペアには fallback_reason が要る")
     if pair.source == "student_revision" and pair.fallback_reason is not None:
         raise ValueError("学生版の fallback_reason は null")
+    if quiz_ids is None:
+        quiz_ids = (new_id("quiz_"), new_id("quiz_"))
+    with_problem = conn is not None and has_problem_json(conn)
     effects: list[tuple[str, tuple]] = []
     views: list[dict] = []
     for (slot, problem), quiz_id in zip(assign_slots(pair, order), quiz_ids):
         view = student_view(pair, slot, problem, template)
         views.append(view)
+        columns = ["quiz_id", "attempt_id", "p2_snapshot_id", "slot", "source", "fallback_reason", "template_id",
+                   "ac_id", "problem_sha", "original_run_id", "mutant_run_id", "key_ref"]
+        values = [quiz_id, attempt_id, p2_snapshot_id, slot, pair.source, pair.fallback_reason, pair.template_id,
+                  pair.ac_id, canonical.sha256(view), pair.original_run_id, pair.mutant_run_id,
+                  "quiz_keys:%s" % quiz_id]
+        if with_problem:
+            columns.append("problem_json")
+            values.append(canonical.dumps(view).decode("utf-8"))
         effects.append((
-            "INSERT INTO quizzes (quiz_id, attempt_id, p2_snapshot_id, slot, source, fallback_reason, template_id,"
-            " ac_id, problem_sha, original_run_id, mutant_run_id, key_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (quiz_id, attempt_id, p2_snapshot_id, slot, pair.source, pair.fallback_reason, pair.template_id,
-             pair.ac_id, canonical.sha256(view), pair.original_run_id, pair.mutant_run_id,
-             "quiz_keys:%s" % quiz_id),
+            "INSERT INTO quizzes (%s) VALUES (%s)" % (", ".join(columns), ",".join("?" * len(columns))),
+            tuple(values),
         ))
         effects.append((
             "INSERT INTO quiz_keys (quiz_id, answer_key_json) VALUES (?,?)",
