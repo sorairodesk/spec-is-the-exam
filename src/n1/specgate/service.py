@@ -276,6 +276,40 @@ def _encode(files: dict) -> dict:
     return {p: canonical.normalize(t).encode("utf-8") for p, t in files.items()}
 
 
+SOURCE_PATH = "submission_source.json"
+
+
+def _source(value) -> dict | None:
+    """提出の出どころ（intake の Submission の source）。None か正規 JSON にできるオブジェクト。"""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise InvalidRequest("source はオブジェクト")
+    try:
+        canonical.dumps(value)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest(f"source を正規 JSON にできない: {exc}") from exc
+    return value
+
+
+def _freeze_body(spec_json, code_files: dict, test_files: dict, source: dict | None) -> dict:
+    """冪等の照合に使う本文。source がなければ従来と同じ形（1ファイルの提出の body_sha を変えない）。"""
+    body = {"spec": spec_json, "code_files": code_files, "test_files": test_files}
+    if source is not None:
+        body["source"] = source
+    return body
+
+
+def _snapshot_tree(spec_json, code_files: dict, test_files: dict, source: dict | None) -> dict:
+    """凍結版の commit の tree。spec.json・code/・tests/ と、source があれば submission_source.json。"""
+    tree_files = {"spec.json": canonical.dumps(spec_json)}
+    tree_files.update({"code/" + p: b for p, b in _encode(code_files).items()})
+    tree_files.update({"tests/" + p: b for p, b in _encode(test_files).items()})
+    if source is not None:
+        tree_files[SOURCE_PATH] = canonical.dumps(source)
+    return tree_files
+
+
 def split_generated(files: dict) -> tuple[dict, dict]:
     """生成物をコードとテストに分ける。tests/ の下か test_ で始まるファイルをテストとみなす。"""
     code, tests = {}, {}
@@ -395,7 +429,8 @@ def _settle(stored: dict, issue: str) -> tuple[dict, bool]:
 
 def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore,
-              require_tests: bool = True, contract_run=None, runner=None) -> tuple[dict, bool]:
+              require_tests: bool = True, contract_run=None, runner=None,
+              source: dict | None = None) -> tuple[dict, bool]:
     """凍結の本体。戻り値は (応答, 再送かどうか)。
 
     判断ログ（P1）は先に確定しておく（足りなければ L1 の transition が 409）。
@@ -408,12 +443,14 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     3. attempts.transition で FROZEN にする（証拠の確認・監査・冪等記録）。
     2・3 で止まっても AUTHORING のままで、同じ中身の再送は 1 の行を使い直して続きから進む。
     contract_run は L2 の関数の差し替え（テスト用）、runner は contract_run に渡す runner。
+    source は提出の出どころ（intake の Submission の source）。渡せば commit に submission_source.json を置く。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
     code_files = _text_files(code_files, "code_files", allow_empty=False)
     test_files = _text_files(test_files, "test_files", allow_empty=not require_tests)
-    body_sha = sha_of({"spec": spec_json, "code_files": code_files, "test_files": test_files})
+    source = _source(source)
+    body_sha = sha_of(_freeze_body(spec_json, code_files, test_files, source))
     operation = attempts.operation_name(AttemptState.FROZEN)
 
     replay = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
@@ -443,10 +480,7 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     try:
         code_sha = store.put_tree(_encode(code_files))
         test_sha = store.put_tree(_encode(test_files))
-        tree_files = {"spec.json": canonical.dumps(spec_json)}
-        tree_files.update({"code/" + p: b for p, b in _encode(code_files).items()})
-        tree_files.update({"tests/" + p: b for p, b in _encode(test_files).items()})
-        tree = store.put_tree(tree_files)
+        tree = store.put_tree(_snapshot_tree(spec_json, code_files, test_files, source))
     except EvidenceError as exc:
         raise InvalidRequest(f"ファイルのパスが不正: {exc}") from exc
     commit = store.make_commit(tree, draft["git_ref"], f"p1 {att.attempt_id}")
@@ -476,6 +510,8 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "gate": {"label": GATE_LABEL, **result},
         "contract": contract,
     }
+    if source is not None:
+        response["source"] = source
     issue = new_id("iss_")
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
@@ -579,7 +615,7 @@ def require_p2_editable(conn, att: Attempt) -> None:
 def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore, require_tests: bool = True,
               contract_run=None, runner=None, quiz_runner=None, prepare=None,
-              materials_resolver=None) -> tuple[dict, bool]:
+              materials_resolver=None, source: dict | None = None) -> tuple[dict, bool]:
     """REVISING -> PREDICTING（P2 の凍結）。戻り値は (応答, 再送かどうか)。
 
     設計 §3.2「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」。手順は次のとおり。
@@ -591,6 +627,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     True、state は REVISING）。同じ中身の再送は 1 の行と ok の Run を使い直し、3 からやり直す。
     変異の Run は L2 の mutation_runner で動かして runs に記録し、quizzes の run_id は runs の run_id にする。
     quiz_runner は変異の Run の実行器（省けば runner）、prepare は L4 の prepare_quiz の差し替え（テスト用）。
+    source は freeze_p1 と同じ（渡せば commit に submission_source.json を置く）。
     """
     from n1.mutation import PreparationPending, quiz_effects
 
@@ -598,7 +635,8 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     _require_owner(att, actor_id)
     code_files = _text_files(code_files, "code_files", allow_empty=False)
     test_files = _text_files(test_files, "test_files", allow_empty=not require_tests)
-    body_sha = sha_of({"spec": spec_json, "code_files": code_files, "test_files": test_files})
+    source = _source(source)
+    body_sha = sha_of(_freeze_body(spec_json, code_files, test_files, source))
     operation = attempts.operation_name(AttemptState.PREDICTING)
 
     replay = attempts.find_replay(conn, att.attempt_id, request_id, body_sha, actor_id=actor_id, operation=operation)
@@ -626,10 +664,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     try:
         code_sha = store.put_tree(_encode(code_files))
         test_sha = store.put_tree(_encode(test_files))
-        tree_files = {"spec.json": canonical.dumps(spec_json)}
-        tree_files.update({"code/" + p: b for p, b in _encode(code_files).items()})
-        tree_files.update({"tests/" + p: b for p, b in _encode(test_files).items()})
-        tree = store.put_tree(tree_files)
+        tree = store.put_tree(_snapshot_tree(spec_json, code_files, test_files, source))
     except EvidenceError as exc:
         raise InvalidRequest(f"ファイルのパスが不正: {exc}") from exc
     commit = store.make_commit(tree, p1["git_ref"], f"p2 {att.attempt_id}")
@@ -657,6 +692,8 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "gate": {"label": GATE_LABEL, **result},
         "contracts": contracts,
     }
+    if source is not None:
+        base["source"] = source
     # 3. 出題の準備（取引の外。変異の Run を動かす）。
     try:
         pair, template, order = _prepare_quiz_pair(
@@ -736,7 +773,7 @@ def freeze_phase_for(conn, att: Attempt, request_id: str) -> str:
 def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
            spec_json: dict | None = None, code_files: dict | None = None, test_files: dict | None = None,
            store: EvidenceStore | None = None, provider=None, contract_run=None, runner=None,
-           quiz_runner=None) -> Attempt:
+           quiz_runner=None, source: dict | None = None) -> Attempt:
     """AUTHORING -> FROZEN、または REVISING -> PREDICTING（UI 向けの形）。凍結後の Attempt を返す。
 
     REVISING では freeze_p2 を呼ぶ。出題の準備が保留になったら REVISING のままの Attempt を返す。
@@ -748,6 +785,7 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
       生成物にテストがなければ、テストは空の tree として固定する。
     - store: evidence_store_for(conn)。
     contract_run・runner は freeze_p1 にそのまま渡す（既定は L2 の contract_run と Config.runner_mode）。
+    source（intake の Submission の source）は freeze_p1・freeze_p2 にそのまま渡す。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
@@ -773,11 +811,12 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
     if p2:
         freeze_p2(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
                   spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
-                  require_tests=require_tests, contract_run=contract_run, runner=runner, quiz_runner=quiz_runner)
+                  require_tests=require_tests, contract_run=contract_run, runner=runner, quiz_runner=quiz_runner,
+                  source=source)
         return attempts.get_attempt(conn, attempt_id)
     freeze_p1(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
               spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
-              require_tests=require_tests, contract_run=contract_run, runner=runner)
+              require_tests=require_tests, contract_run=contract_run, runner=runner, source=source)
     return attempts.get_attempt(conn, attempt_id)
 
 
