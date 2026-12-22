@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
+from n1.api import routes_spec
 from n1.api.deps import open_db, require_user
 from n1.api.render import Raw
 from n1.api.router import Request, Response, Router
@@ -53,10 +55,19 @@ def repo_step(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
+        prereq = None
+        if att.state == AttemptState.AUTHORING:
+            written = services.written
+            answer = (written.latest_answer(conn, att.attempt_id, written.stack_rationale)
+                      if written.latest_answer is not None else None)
+            count = conn.execute("SELECT COUNT(*) FROM decisions WHERE attempt_id=? AND phase='P1'",
+                                 (att.attempt_id,)).fetchone()[0]
+            prereq = {"stack_done": bool(answer), "decisions": count}
         body = pages.repo_page(
             att, common.new_request_id(), can_submit=att.state == AttemptState.AUTHORING,
             connected=services.spec.freeze is not None, upload_connected=services.intake.upload_connected,
-            github_connected=services.intake.github_connected, submitted=att.state in SUBMITTED_STATES)
+            github_connected=services.intake.github_connected, submitted=att.state in SUBMITTED_STATES,
+            prereq=prereq)
         return common.html_response(t("submit_repo_title"), Raw(body), user=user, stage=STAGE_REPO)
 
 
@@ -86,13 +97,39 @@ def again_step(req: Request) -> Response:
                 if slides.slides_info is not None else None)
         p2_frozen = conn.execute("SELECT 1 FROM snapshots WHERE attempt_id=? AND phase='P2'",
                                  (att.attempt_id,)).fetchone() is not None
+        spec = None
+        if att.state == AttemptState.REVISING and services.spec.latest_spec is not None:
+            found = services.spec.latest_spec(conn, att.attempt_id)
+            spec = found if isinstance(found, dict) else None
         body = pages.again_page(
             att, common.new_request_id(), code_open=att.state == AttemptState.REVISING and not p2_frozen,
+            spec=spec, spec_open=att.state == AttemptState.REVISING and not p2_frozen,
+            spec_connected=services.spec.save_spec is not None,
             code_connected=services.spec.freeze_p2 is not None,
             slides_open=att.state in SLIDES_STATES and not p2_frozen, slides_connected=slides.upload_slides is not None,
             slides=info, upload_connected=services.intake.upload_connected,
             github_connected=services.intake.github_connected)
         return common.html_response(t("submit_again_title"), Raw(body), user=user, stage=STAGE_AGAIN)
+
+
+@router.post("/ui/attempts/{attempt_id}/decision")
+@common.page
+def record_decision(req: Request) -> Response:
+    """提出の前に、設計の判断（reason・rejected_alternative・cost）を L1 の判断ログに記録する。"""
+    form = common.read_form(req)
+    request_id, revision = common.mutation(form)
+    body = {key: common.one(form, key) for key in ("reason", "rejected_alternative", "cost")}
+    attempt_id = req.path_params["attempt_id"]
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att, is_owner, _ = common.load_attempt(conn, req, user)
+        common.require_owner(is_owner)
+    core_req = dataclasses.replace(
+        req, body=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers={**req.headers, "content-type": "application/json", "x-request-id": request_id,
+                 "if-match": str(revision)})
+    routes_spec.add_decision(core_req)
+    return Response.redirect(f"/ui/attempts/{attempt_id}/submit")
 
 
 @router.post("/ui/attempts/{attempt_id}/slides")

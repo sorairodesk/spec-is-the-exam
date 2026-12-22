@@ -27,6 +27,11 @@ def _pick_form(attempt_id: str, slots: list[booking.Slot], *, label: str) -> str
             f'<div class="booking-choices">{options}</div>{advance_button(label)}</form>')
 
 
+def not_yet_page() -> Raw:
+    """ORAL_PENDING より前は、枠のフォームを出さない。"""
+    return Raw(panel(t("booking_pick_heading"), hint(t("booking_not_yet"))))
+
+
 def pick_page(attempt_id: str, current: booking.Slot | None, open_slots: list[booking.Slot], *,
               now: dt.datetime | None = None) -> Raw:
     """空き枠から 1 つ選ぶ。予約があれば、開始前に限り付け替え・取り消しができる。"""

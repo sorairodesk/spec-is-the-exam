@@ -140,4 +140,4 @@ def submit_prediction(req: Request) -> Response:
         submit(conn, att.attempt_id, change_set=pred.change_set, keep_set=pred.keep_set, reasons=pred.reasons,
                none_change=pred.none_change, none_keep=pred.none_keep,
                actor_id=user.user_id, request_id=request_id, expected_revision=revision)
-    return Response.redirect(f"/ui/attempts/{att.attempt_id}")
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}/again")  # 5 Submit again へ進む

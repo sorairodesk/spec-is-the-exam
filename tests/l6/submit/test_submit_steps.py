@@ -301,5 +301,119 @@ class AgainStepTest(Fixture):
         self.assertIn(f'href="/ui/attempts/{self.aid}/again"', self.student.get(f"/ui/attempts/{self.aid}").text)
 
 
+class PrerequisitesTest(Fixture):
+    """L5 は凍結後に記述と判断を受け付けない。1 段階目で、提出の前に書けること。"""
+
+    def path(self) -> str:
+        return f"/ui/attempts/{self.aid}/submit"
+
+    def decision(self, **over):
+        fields = self.fields(self.path(), reason="R1 を満たすため、期間を定数にする", rejected_alternative="毎回計算する",
+                             cost="変更時に定数を直す")
+        fields.update(over)
+        return form_post(self.student, f"/ui/attempts/{self.aid}/decision", fields)
+
+    def test_step_one_offers_stack_link_and_decision_form_before_submit(self):
+        page = self.student.get(self.path()).text
+        self.assertIn(f'href="/ui/attempts/{self.aid}/stack"', page)
+        self.assertIn(f'action="/ui/attempts/{self.aid}/decision"', page)
+        self.assertIn("Not written yet", page)
+        self.assertLess(page.index("/decision"), page.index("/freeze"))
+
+    def test_decision_is_recorded_and_returns_to_step_one(self):
+        r = self.decision()
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), self.path())
+        row = self.conn().execute("SELECT phase, reason FROM decisions WHERE attempt_id=?", (self.aid,)).fetchall()
+        self.assertEqual([(x["phase"], x["reason"]) for x in row], [("P1", "R1 を満たすため、期間を定数にする")])
+        self.assertIn("1 recorded", self.student.get(self.path()).text)
+
+    def test_decision_without_requirement_reference_is_422(self):
+        r = self.decision(reason="なんとなく")
+        self.assertEqual(r.status, 422, r.text[:300])
+        self.assertEqual(self.conn().execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 0)
+
+    def test_decision_after_freeze_is_409(self):
+        fields = self.fields(self.path())
+        self.to_frozen()
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/decision",
+                      {**fields, "reason": "R1 のため", "rejected_alternative": "別案", "cost": "手間"})
+        self.assertEqual(r.status, 409, r.text[:300])
+
+    def test_professor_cannot_record_a_decision(self):
+        prof = self.login("professor")
+        r = form_post(prof, f"/ui/attempts/{self.aid}/decision",
+                      {"request_id": "ui-" + "d" * 32, "revision": "1", "reason": "R1", "rejected_alternative": "x",
+                       "cost": "y"})
+        self.assertEqual(r.status, 403, r.text[:300])
+
+    def test_frozen_step_one_has_no_prerequisite_forms_and_stack_is_locked(self):
+        self.to_frozen()
+        page = self.student.get(self.path()).text
+        self.assertNotIn("/decision", page)
+        locked = self.student.get(f"/ui/attempts/{self.aid}/stack").text
+        self.assertIn("write it in step 1 first", locked)
+        self.assertNotIn("<textarea", locked)
+
+
+class SpecOnStepFiveTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.saved = []
+
+        def save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision):
+            self.saved.append(spec_json)
+
+        def latest_spec(conn, attempt_id):
+            return {"fields": {"purpose": "貸出を管理する"}, "io_defs": [{"id": "IO1"}],
+                    "revision": {"parent_spec_sha": "abc", "note": "期間を変える"}}
+
+        current = svc.for_ctx(self.app.ctx)
+        svc.install(self.app.ctx, dataclasses.replace(current, spec=dataclasses.replace(
+            current.spec, save_spec=save_spec, latest_spec=latest_spec)))
+
+    def path(self) -> str:
+        return f"/ui/attempts/{self.aid}/again"
+
+    def test_revising_shows_spec_form_filled_with_saved_tables(self):
+        self.to_revising()
+        page = self.student.get(self.path()).text
+        self.assertIn(f'action="/ui/attempts/{self.aid}/spec"', page)
+        self.assertEqual(hidden_value(page, "next"), "again")
+        self.assertIn("貸出を管理する", page)
+        self.assertIn("IO1", page)  # 表を空で送って消さない
+        self.assertEqual(hidden_value(page, "parent_spec_sha"), "abc")
+
+    def test_saving_from_step_five_returns_to_step_five(self):
+        self.to_revising()
+        fields = self.fields(self.path(), next="again", purpose="新しい目的", io="", classes="", acceptance="",
+                             tradeoffs="", io_defs="", classes_def="", terms="", requirements="",
+                             acceptance_criteria="", trace="", out_of_scope="", tradeoff_items="",
+                             revision_note="21 日", parent_spec_sha="abc")
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/spec", fields)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), self.path())
+        self.assertEqual(self.saved[0]["fields"]["purpose"], "新しい目的")
+
+    def test_spec_form_is_hidden_before_revising(self):
+        self.to_frozen()
+        self.assertNotIn("/spec", self.student.get(self.path()).text)
+
+
+class PredictionRedirectTest(Fixture):
+    def test_prediction_goes_to_step_five(self):
+        self.to_frozen()
+        conn = self.conn()
+        att = attempts.get_attempt(conn, self.aid)
+        prof = conn.execute("SELECT user_id FROM enrollments WHERE course_id=? AND role='professor'",
+                            (att.course_id,)).fetchone()[0]
+        self.change.release(conn, att.exam_version_id, prof)
+        fields = self.fields(f"/ui/attempts/{self.aid}/change", choice_A2="change", choice_A8="keep",
+                             choice_A9="keep", reason_A2="R3 の期間が変わる")
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/prediction", fields)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/again")
+
+
 if __name__ == "__main__":
     unittest.main()
