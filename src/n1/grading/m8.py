@@ -39,24 +39,35 @@ def _value(x: Fraction) -> dict:
     return {**fraction_json(x), "display": display_half_up(x)}
 
 
-def metrics(*, format_rate: Fraction | None, mutation: Score, p1: Score, p2: Score, rules: Mapping) -> dict:
-    """{"format_gap": {...}, "delta": {...}}。各指標は {"value", "status"} か {"na": 理由}。"""
+def metrics(
+    *, format_rate: Fraction | None, mutation: Score, p1: Score, p2: Score, rules: Mapping,
+    p1_points: Fraction | int = P1_POINTS, p2_points: Fraction | int = P2_POINTS,
+    mutation_points: Fraction | int = MUTATION_POINTS,
+) -> dict:
+    """{"format_gap": {...}, "delta": {...}}。各指標は {"value", "status"} か {"na": 理由}。
+
+    満点は既定（v1 の 40・60・10）。配点を変えた v2 の試験では、その満点で割る（interfaces §9.9）。
+    """
     out: dict[str, dict] = {}
     if format_rate is None:
         out["format_gap"] = {"na": "P1 凍結時の形式率を観測できない（適用規則が0件か記録がない）"}
     elif isinstance(mutation, Pending):
         out["format_gap"] = {"na": f"P2 変異の点が未判定（{mutation.reason}）"}
+    elif mutation_points == 0:
+        out["format_gap"] = {"na": "Quick check の配点が 0"}
     else:
-        gap = 100 * (format_rate - Fraction(mutation) / MUTATION_POINTS)
+        gap = 100 * (format_rate - Fraction(mutation) / mutation_points)
         status = FLAG if gap > _rule(rules, "m8_threshold_points") else OK
         out["format_gap"] = {"value": _value(gap), "status": status,
                              "format_rate": fraction_json(format_rate),
-                             "mutation_rate": fraction_json(Fraction(mutation) / MUTATION_POINTS)}
+                             "mutation_rate": fraction_json(Fraction(mutation) / mutation_points)}
     pending = [f"{name}（{v.reason}）" for name, v in (("P1", p1), ("P2", p2)) if isinstance(v, Pending)]
     if pending:
         out["delta"] = {"na": "部別得点が未確定: " + "、".join(pending)}
+    elif p1_points == 0 or p2_points == 0:
+        out["delta"] = {"na": "P1 か P2 の配点が 0"}
     else:
-        delta = 100 * (Fraction(p2) / P2_POINTS - Fraction(p1) / P1_POINTS)
+        delta = 100 * (Fraction(p2) / p2_points - Fraction(p1) / p1_points)
         if delta <= _rule(rules, "delta_flag_low"):
             status = FLAG
         elif delta >= _rule(rules, "delta_note_high"):
@@ -121,6 +132,8 @@ def compute(conn: sqlite3.Connection, attempt_id: str, grade: Mapping[str, Any],
         format_rate=p1_format_rate(conn, attempt_id),
         mutation=_slot_value(grade, "P2-MUTATION"),
         p1=grade["p1"], p2=grade["p2"], rules=rules,
+        p1_points=grade.get("p1_max", P1_POINTS), p2_points=grade.get("p2_max", P2_POINTS),
+        mutation_points=grade["slots"]["P2-MUTATION"]["points"],
     )
     source, reason = quiz_source(conn, attempt_id)
     out["source"] = source
