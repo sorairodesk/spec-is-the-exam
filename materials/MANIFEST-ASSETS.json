@@ -1,0 +1,1698 @@
+{
+  "manifest_schema": "n1.manifest/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "entries": [
+    {
+      "item_id": ".gitignore",
+      "version": "1",
+      "immutable_ref": "path:materials/.gitignore",
+      "sha256": "862263fa1f46c20f0d1e4dac5ffcc75abd55c08211b2c3864c5f8764b9d87793",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "README.md",
+      "version": "1",
+      "immutable_ref": "path:materials/README.md",
+      "sha256": "bfe649e3f4b4894ab0ae4af1dea71e037de73b72944907a5444916a583ecf39f",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cards/C1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cards/C1.json",
+      "sha256": "2e698161d47a3f750af8478bd976655cc0d47fd28515cfe0ba2bb7d070df185c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cards/C2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cards/C2.json",
+      "sha256": "09b670b185c92cb6b856a251096fec9be84cfe50917733fba0fd4b6ea5717d3b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cards/C6.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cards/C6.json",
+      "sha256": "1f02ecea0a372f5a4332adda0dd79df7e86cc305eb51f5b35d641773b2648b90",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-F2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-F2P-01.case.json",
+      "sha256": "97c07973725fd21226a3a021d03f2e6b8cca6dd9345c292c3850e2f4ebddba91",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-F2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-F2P-02.case.json",
+      "sha256": "2dc19c1d53bdaba30536290f88d69aad08f099a29896ca5f6610129ca923ded8",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-F2P-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-F2P-03.case.json",
+      "sha256": "c4258a6c611e4bb5a93be5139480859e46a9f3b090f4eefe87194f1418af0190",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-P2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-P2P-01.case.json",
+      "sha256": "0ae7b916fa4572c2337c8d055160a806d190f8412d48b0cdadcf8c72342ddbc4",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-P2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-P2P-02.case.json",
+      "sha256": "4fea1f91e5628ff6ec31a34ae71c936be3e4534b99a9b6dd1391e9ed8bae1233",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-P2P-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-P2P-03.case.json",
+      "sha256": "0576085033f68bbf2411bdb0600d245c9791037c0c5329a9ecb7335f18fc5e1c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-P2P-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-P2P-04.case.json",
+      "sha256": "8ffa5b0133d9ee4bedebcd842aa275bfb16e5c0254a33f4980ac34f4a0bb9e73",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c1/C1-P2P-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c1/C1-P2P-05.case.json",
+      "sha256": "395842f009bfa6b93a2cefef91c7781804423ba09864c1d9c977bffb9ef417fa",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-F2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-F2P-01.case.json",
+      "sha256": "71ea7ec4459e3692e766a3d555ca467ffb0638067746a1d586d83273f9c16159",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-F2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-F2P-02.case.json",
+      "sha256": "b9f940b84e04932ae82a3fb22a6179b985586834c55ae5075b7a4a31cb914e3a",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-F2P-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-F2P-03.case.json",
+      "sha256": "a52da3683fa742aaabfa278758a0c401ace5656ab6215612ff21e124d7d1cd4a",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-P2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-P2P-01.case.json",
+      "sha256": "2426d2a8b8ea8d75048c052d07f74963823989b60170cf3a2427183713f818c6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-P2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-P2P-02.case.json",
+      "sha256": "42d8b071ff72732269a8f4477daaa96cc82c13b7ff922e0d7907fbdea6eeadd8",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-P2P-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-P2P-03.case.json",
+      "sha256": "178c92b4b171ad1ff0022398d3ce8d572ce6968b12d45af1834579f4888994a9",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-P2P-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-P2P-04.case.json",
+      "sha256": "0c615e8bde78ab464279e943525477732c4e4e00c7c749c8823f702ddf1c8351",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c2/C2-P2P-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c2/C2-P2P-05.case.json",
+      "sha256": "6b4781f403087ab28340747856ee8e6304cb78257e5033cce125d04e26c205e2",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-F2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-F2P-01.case.json",
+      "sha256": "10c799bdc5d6ff2f7c0d55b85594b564c77d1ff6d15e5590cdcc424360f152c8",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-F2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-F2P-02.case.json",
+      "sha256": "bb61cd1afae7b146117bf1cbc9ce847f3b8b939919ae53438bdee34f5dee6187",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-P2P-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-P2P-01.case.json",
+      "sha256": "81985acaaaeefd1f3be8fcc69d7a7bba66cbcd93af69b8ee63b3654c76b174ae",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-P2P-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-P2P-02.case.json",
+      "sha256": "5045feb3ca676b4d8fd7af2dbf17d300bcde58fe7a071de61d663acec06e5a46",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-P2P-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-P2P-03.case.json",
+      "sha256": "20f2eac56cc7b723893dacfc215fe68d1864b19911a83e3bc7c2f7e50fa42cc7",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-P2P-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-P2P-04.case.json",
+      "sha256": "0108d3dd55e4e6ba385429c8f7e182f315d5669543f129152f34d18cc7c4850b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/c6/C6-P2P-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/c6/C6-P2P-05.case.json",
+      "sha256": "73229526de6ecbeafce01900c5e5c2b72f083522d939856415d372d011ad8bbd",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/index.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/index.json",
+      "sha256": "ef1f91cfb4396e49e81126d2551f8d072a033b1f2c6c8ab522f81fa3ca39b7d7",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C1-A3-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C1-A3-01-NO.case.json",
+      "sha256": "cc19e4afac1a7a19fa312f065508ec7b1f497a49862d5a2350f52b95d881703b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C1-A3-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C1-A3-01-WITNESS.case.json",
+      "sha256": "25cd9967a50474c86db8b2973a7ed75b7991d56ef1ceb4a90aeb855774f2ef56",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C1-A3-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C1-A3-01-YES.case.json",
+      "sha256": "a58d38ad30c57230d45bc8d01d7e211b2d531b8e0a21d3c13857f50606f8ea6f",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C2-A2-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C2-A2-01-NO.case.json",
+      "sha256": "2c4d03786c1c522a3483b37d7e4109649bd8c535c706075093b1008b04cea064",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C2-A2-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C2-A2-01-WITNESS.case.json",
+      "sha256": "8c3bad68d9b0eba835a685c262298909d1a2a8a9058e1f5e3f7ba03790886505",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C2-A2-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C2-A2-01-YES.case.json",
+      "sha256": "42960d43eb1142546d8aadd35c5b689aff81b8ba81c77285895c88c1bdc87948",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C6-A4-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C6-A4-01-NO.case.json",
+      "sha256": "8f136d3e76b9bbfc0ddd07c44283d8d4570c05689c3333d3dc1c9771bc177a27",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C6-A4-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C6-A4-01-WITNESS.case.json",
+      "sha256": "002f9a5e855592cbbc74870efe76e0f53f45284dfb558fc946f49de98fdfd932",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C6-A4-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C6-A4-01-YES.case.json",
+      "sha256": "274cb8efa7df372a380b8c2b8ba1b64ac1d86c0646dbd031f4f4e97cda68f747",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A1-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A1-01-NO.case.json",
+      "sha256": "82c96f15b6f35f1dc9e27578bb075d613edacd05c1a8a36dd5ac1e74a2857cbe",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A1-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A1-01-WITNESS.case.json",
+      "sha256": "dfd56951229e6a9640e7212b4bd7f64bb01ec286b614929a612498703b0da519",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A1-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A1-01-YES.case.json",
+      "sha256": "6d087990cec0760815e16db8df8d3dac008be6a6950cc507564b726ff1170053",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A5-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A5-01-NO.case.json",
+      "sha256": "d76ee03fcccaef3b9381295434cc4347b29f039903378a4e3a091ade76b49bb3",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A5-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A5-01-WITNESS.case.json",
+      "sha256": "b93268c240f9f98009ca67ce13b1df35d8328fd3c2a9b9310287a562d893dcc3",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A5-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A5-01-YES.case.json",
+      "sha256": "bc2b852654c583e2726c2085fb835ebd81e52f454072c4ae83a25354075f3d71",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A7-01-NO.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A7-01-NO.case.json",
+      "sha256": "ccbfeec65f15f418b6627e35e82ba6ac26564f8447b441d96a44c3fe89c1ac1a",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A7-01-WITNESS.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A7-01-WITNESS.case.json",
+      "sha256": "17f3fab6332361dad8ba3564c9b9f87fbe6f63917c8c687dd0eb5b155a2a4f8d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-SH-A7-01-YES.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/mutation/MUT-SH-A7-01-YES.case.json",
+      "sha256": "d3ff41e394922898e90485c21621c07597381a54fa62f53797fc491c20b5ef36",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-ACT-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-ACT-01.case.json",
+      "sha256": "c263385e5d82fb887ca3e0b64e63b398e26cb0028cdeee24fa3acb08388ba864",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-ACT-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-ACT-02.case.json",
+      "sha256": "1cdd17ce603afc02c85ba78e4c9b94817a71589b1a84acc6f628566236481305",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-ACT-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-ACT-03.case.json",
+      "sha256": "28ee7b276e201daf133fbf8fc8ae71f1945dbc5d79753f743ec2ed2d64463d1c",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-ACT-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-ACT-04.case.json",
+      "sha256": "6fae45db36e0737b0e10ac4e21069dcc8f85abfd00cca1eefb4bfc0dd62a526b",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-01.case.json",
+      "sha256": "fd089ec62b459e4e37ad478d045658445281413b3d1f8edd582661440ff8f278",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-02.case.json",
+      "sha256": "d70350033f578d9b3ce2cb1453639a169388a67e6d53cbce83fbb85f71e2b8d7",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-03.case.json",
+      "sha256": "b96a7605f9017f64b05860b82e2c4cdd786531c2b7fd99422e38e1dd73bc7297",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-04.case.json",
+      "sha256": "8fa67c640d60c4fafceab58d4de318c4a16fe805520f1fb57568454ade26af2f",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-05.case.json",
+      "sha256": "ff2579f807b141286458b9665b40219b8e077a8c5806ae3041f06f52642a6186",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-06.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-06.case.json",
+      "sha256": "50b783ec244e2c00df9a1e75f43526eaf790474f9aa065db23c0fa2da8687c69",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-07.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-07.case.json",
+      "sha256": "bdf32bc87bb51e9f439f2d98d6a379c33cee376379e7d82369de87c7372ef32b",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-BRW-08.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-BRW-08.case.json",
+      "sha256": "00d981f22066568244bb08e3c1008d791c2716244aeebc45f9bf74b215babc1a",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-DUE-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-DUE-01.case.json",
+      "sha256": "a72b86367888621375a843ba7719009edd67a9cea62f033440d92bdb7fedc2ff",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-DUE-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-DUE-02.case.json",
+      "sha256": "c0083341c3147c25b932a73daa7ca1d9b4a777d1a3ba762909d3eafe1c364a34",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-DUE-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-DUE-03.case.json",
+      "sha256": "f65481bb5b3073e0b7a0dccb51ef79cfd358176aa8c7829ceb359a786ea695ad",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-01.case.json",
+      "sha256": "718a9c49c674f916681fa0c611ec59ac2d4f353fc15bfc981fb6d30050fce8b1",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-02.case.json",
+      "sha256": "e1f908f9fe2d7c1d87b708217f70e97cf99330333ada73dc1d8b1a364da14f7b",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-03.case.json",
+      "sha256": "b81f45f4571aec7b19491057b28dfc1748538ca7362f8828e11ea5a7e2560878",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-04.case.json",
+      "sha256": "e87d9cdeaa76a923084c8169452a02d3e99dcf9cb5256812e99366906b613699",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-05.case.json",
+      "sha256": "34022076fbe074170ea81948d61df9478ef5666cee6a614271e148b70230e1b3",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-06.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-06.case.json",
+      "sha256": "bb0c84f7822e7b1c2d92443d15d0be9336a76f53a79dc4306f8a622f9c39d3ff",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-07.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-07.case.json",
+      "sha256": "6035ab1e808269d7aeb36a77f2f7a1946bb567e4087e5293eb461791ebfe2642",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-INIT-08.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-INIT-08.case.json",
+      "sha256": "9e208e8107f8dca73e7ba1180f8d27d7f05db1d803a5c6f46a9afea45597a960",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-01.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-01.case.json",
+      "sha256": "3bdcd7ef8db30fa9a2b5da3595414f025e3dab8a4c2f843991c51e1e4f02b5f5",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-02.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-02.case.json",
+      "sha256": "ca07fc1759f2a1108d3cb31ad923eed1c5380306b822e48af1c4fc6f19b4646e",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-03.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-03.case.json",
+      "sha256": "a726d3122c0543791e20bd817d7f68668598b017600a482f7d90f3c2861ea61a",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-04.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-04.case.json",
+      "sha256": "330aed29b56df963220f414df657c5640f382a4a633ad0148a65c0a86ad2a1d6",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-05.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-05.case.json",
+      "sha256": "37cbb0ecaf53b57c2c12b3b54e4196424b4fdd67da547b6829b3c305c3c75f5e",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-06.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-06.case.json",
+      "sha256": "3009e2ad37ca06d5004579fa031ad192a25b52f73fa0e20406d2f6d3cd1804d7",
+      "visibility": "public"
+    },
+    {
+      "item_id": "cases/p1_contract/P1-RET-07.case.json",
+      "version": "1",
+      "immutable_ref": "path:materials/cases/p1_contract/P1-RET-07.case.json",
+      "sha256": "10c97e7fbf0e54c14709f2f984e973c60a323fc3d59844b456abafb9ecafc6f5",
+      "visibility": "public"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-F2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-F2P-01.expected.json",
+      "sha256": "1d288475fc72337f0eadd8bf2ce5a745423125d9f4d28795d2d7ef9e0f5901e9",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-F2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-F2P-02.expected.json",
+      "sha256": "e7f93a4c7ee0be9f1486d2143bf846e04395129eaad1f9e7ded5ef884bba9dcd",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-F2P-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-F2P-03.expected.json",
+      "sha256": "40ff4b8d26dea937710bdcec98294b9548d5f8f3ef99ba829812ab0d9ff55ad3",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-P2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-P2P-01.expected.json",
+      "sha256": "351e49aed5f18bc6d8186b04a699fd7b7975b480dac366716a3bb050f6a3181c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-P2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-P2P-02.expected.json",
+      "sha256": "202f21df6c2eb31d5184ea7e3843aac0651580b419c2dccd4f0c61ea94492e86",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-P2P-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-P2P-03.expected.json",
+      "sha256": "13fdbd365f3eff949e4669713ddbc71a21657b2c2afe2ae3b3cb31723eadc872",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-P2P-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-P2P-04.expected.json",
+      "sha256": "268f1ec4f2fe444d2a3054b3ca1611e5e1e737036a50bf989a8e6f5c1967f004",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c1/C1-P2P-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c1/C1-P2P-05.expected.json",
+      "sha256": "52e406a1fb2d1d25881c06482135c239c21a4dd1f8c769f9fc0ed2acb45ec80c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-F2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-F2P-01.expected.json",
+      "sha256": "e76c6fe53d9fc765e9fa7b187ebcf9c0892725ba887657583001c4326887f425",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-F2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-F2P-02.expected.json",
+      "sha256": "a84aac2315c9dd8c9dd1933d75320384f1f7ec58c94a02d7e2bd5119d6ac090d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-F2P-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-F2P-03.expected.json",
+      "sha256": "f9da37ac5b13d9a18e1246b62dcf5302b3c2976e44ccd4b4eaa3ceb6e2468f0f",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-P2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-P2P-01.expected.json",
+      "sha256": "45a9b30ceccf9dbafb27a2e28bdf9c93796edb2f91fc101f5be5c11d6c0d3b63",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-P2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-P2P-02.expected.json",
+      "sha256": "5fe6672630ecebc9cd08d8e571d9feb88c5169076d29dd687c6069d123998fa5",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-P2P-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-P2P-03.expected.json",
+      "sha256": "3be52c18aac33211c50ca65064741ac13bc63c1f3dc93661c8a9813fec85301b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-P2P-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-P2P-04.expected.json",
+      "sha256": "099beaa2e607187b295504ede4352d5b1c304aff2a24be7ccc812df96e8f9761",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c2/C2-P2P-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c2/C2-P2P-05.expected.json",
+      "sha256": "434b3dc7559b5fee8594864261ac67775d8d1fa83ba33935e2436690e9e02210",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-F2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-F2P-01.expected.json",
+      "sha256": "4473928f4d502c664a254320b130440e2a6c52e77bd9acc4a02e3dea228a8585",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-F2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-F2P-02.expected.json",
+      "sha256": "8ff8d2041931b9d551dca592925b6689fc592b4a77b0ae4a10dd8ec9f2971218",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-P2P-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-P2P-01.expected.json",
+      "sha256": "2c9e26ea761da7dab03e1daf2e32f5eb2d4257548e3bbffa550a991c614c2ae0",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-P2P-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-P2P-02.expected.json",
+      "sha256": "68c45eae9694e54867db37af3cb30fc31f76b801740cc7e9e7f70f5a6d179f79",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-P2P-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-P2P-03.expected.json",
+      "sha256": "5df022d7d74f5107022aea2b6df1e7cb6a24813e1b3a4abb7d45dea32f89e3c5",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-P2P-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-P2P-04.expected.json",
+      "sha256": "dd01a4370a7800a930a5e12bfca281e7c915ef117b088f835586127d64077910",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/c6/C6-P2P-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/c6/C6-P2P-05.expected.json",
+      "sha256": "2074647b112541d36df20696a96644b629e1c25f3c43d8bcb4c166790e0f01e1",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C1-A3-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C1-A3-01-NO.expected.json",
+      "sha256": "14fd47615d7a49c9fa2b4d7519b5bb884839534e8aed4d59d68a18babfd0c381",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C1-A3-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C1-A3-01-WITNESS.expected.json",
+      "sha256": "8a3d1b494fb64da7d10c9deaf950a1cc5dc254f64b69af09f3228e349c82d8c6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C1-A3-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C1-A3-01-YES.expected.json",
+      "sha256": "5af0a92d50e1a897989fc3acf354d15167280f7a30a364b1df4fd4153d4a8a15",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C2-A2-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C2-A2-01-NO.expected.json",
+      "sha256": "111b8e663937263698cd0633ecd016774fea3437cc31a0328ec9e9b27bef0e46",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C2-A2-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C2-A2-01-WITNESS.expected.json",
+      "sha256": "d55840c32659467067d0aafd715f07bbacde5ed9985e59da51723777f7df1b12",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C2-A2-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C2-A2-01-YES.expected.json",
+      "sha256": "051353180413d3372574e4c842a45fb3ecd94ef03c6149f2c025e8dbfb1fafbe",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C6-A4-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C6-A4-01-NO.expected.json",
+      "sha256": "84d722ad96c7cd9a8eeed5fd389ab8d0918d6a5c65f1f1fdfa0180a7c0976da4",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C6-A4-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C6-A4-01-WITNESS.expected.json",
+      "sha256": "b8d6b0ddb2381bb5e78ac7c0c13d2e758879c8e155ed7b8ba42ceb131db225ed",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-C6-A4-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-C6-A4-01-YES.expected.json",
+      "sha256": "22835f434cb907e876b00cc7949203684eb76ea04f4123b3d0db83488c62f8ce",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A1-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A1-01-NO.expected.json",
+      "sha256": "f26afdd638329e8a98e61a43e6c237110a0823cb42bbaf2ba5337c2aeda4ff6e",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A1-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A1-01-WITNESS.expected.json",
+      "sha256": "7406c35f543f89536b31c2f588f76100d2a2d6a8663263ea0c02659d611c94c2",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A1-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A1-01-YES.expected.json",
+      "sha256": "e1f34a62a2a3a90d3afe9a6e65480561495f5170460fb32c16f85249a1b0f072",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A5-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A5-01-NO.expected.json",
+      "sha256": "5a86bcb39b2ee450cb0064e2be48b74f89284e539967b685886862bc9e83c600",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A5-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A5-01-WITNESS.expected.json",
+      "sha256": "1e5dd5502268828cafc4010e93517b47854fcb2ab2423d4a22a5ed261da1f7cc",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A5-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A5-01-YES.expected.json",
+      "sha256": "2a78af5eda4b776acbd40034a7990849f64f69ce7c746f939929cd0683b58be8",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A7-01-NO.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A7-01-NO.expected.json",
+      "sha256": "804fc596787d67740b438206703fb1e51f1b04a188977c5ce6f3f7e10b0b6297",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A7-01-WITNESS.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A7-01-WITNESS.expected.json",
+      "sha256": "e91a400eee85faa371b9ce46c65353261a63167c34db81c6f2cb1438e7e879ce",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/mutation/MUT-SH-A7-01-YES.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/mutation/MUT-SH-A7-01-YES.expected.json",
+      "sha256": "339ea0ad63b5c94ede8399e948e8169d88939c4cf7afaf3f8f99c6d6a2d040ed",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-ACT-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-ACT-01.expected.json",
+      "sha256": "6dbf60defe8602d27e692efd0b257e8dce022d8b4010babdc63bea1655c639e1",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-ACT-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-ACT-02.expected.json",
+      "sha256": "9293f07e53c630d5ba57d374395ae077effbb8d4d73b57c40d1947d944ab6c88",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-ACT-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-ACT-03.expected.json",
+      "sha256": "04d4509fc0067506662db7ff10fe899bb1da29b6b7e7fbd62ff730a35b487bc4",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-ACT-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-ACT-04.expected.json",
+      "sha256": "9e1564e4209485acff9edf0014106bb9e2684aa517fdaffdd95291874acb1ad3",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-01.expected.json",
+      "sha256": "8197f3a1fe5686b70f7a8c2bf6a5792e9d6d1f605bf03aa4b80826000b289290",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-02.expected.json",
+      "sha256": "9555a346374e5b01566f51a73f906ab9a0f0879daa4bd1172a83e46c1af33552",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-03.expected.json",
+      "sha256": "c503dc1875a46044c2f532e51369e8304eddbdace2a22a011fabb9d633fe5d25",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-04.expected.json",
+      "sha256": "8cb64a87c0b2a6dee373cdeede030c0b204d123a11ab02999d0245a264b98a36",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-05.expected.json",
+      "sha256": "a7be155c698f6bfc81068b1051332a718539608158671a6c730d151d7075dab5",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-06.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-06.expected.json",
+      "sha256": "a26ca1f741401d4897a1c0bd1cefd57e989f80c66fcbc856b64b09250bc03157",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-07.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-07.expected.json",
+      "sha256": "794ae72112d8c68f2c69882013d49a9325acb9c8f9a6b068d39d395fb7867f56",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-BRW-08.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-BRW-08.expected.json",
+      "sha256": "2226ebe2533b7a2e8432667a4f3dfa036c3c2f34a9f9f4784ee39f367ee91273",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-DUE-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-DUE-01.expected.json",
+      "sha256": "9fb64b1b2ebd1d129585c578d64e077d6a2a58749607169df11e5235b7cd715b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-DUE-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-DUE-02.expected.json",
+      "sha256": "cacc72221b0c80cb0f6e1e405247af198964e2cf37333c4613c6ce5c362fbf05",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-DUE-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-DUE-03.expected.json",
+      "sha256": "35e8f2d7e4d0d99c9ee63ba2ce44931caa121704562363f235150d2d07061353",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-01.expected.json",
+      "sha256": "fd827a10f4a7dbd7580583b0327084205851608375463231cadc55901eead884",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-02.expected.json",
+      "sha256": "f512525abbd423f909e219dfe6d029a872a0c598bcad8a2aafdd20e7299e9e06",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-03.expected.json",
+      "sha256": "2903dcb64832b17fa987b185e2a6a930fc3117bc54b3e3995acccb5a9bce3aa2",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-04.expected.json",
+      "sha256": "cb209c36691e05f5451571f7b63b6a2087cfcb7c8ee04ee80722eb4438dffdcc",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-05.expected.json",
+      "sha256": "74919c07f569dba9a4b2f155a5c42920e66c722b3a9186296378de7ad55f801f",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-06.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-06.expected.json",
+      "sha256": "f85780b64def97bdec81e07e1d41939f8d26a9ea06f7baaef14218218b865047",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-07.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-07.expected.json",
+      "sha256": "969b976aa2fbcb07feee4c31418d988be1e4b0afed3af9adb626c8f82b7920e2",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-INIT-08.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-INIT-08.expected.json",
+      "sha256": "6bbd2255b44bb72cf4ea4b2da6af5aff3e21a5dedb26823762406396c1ae6c11",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-01.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-01.expected.json",
+      "sha256": "d3186fc99b45003e53182edcad38d364cc7f48ce9146e496bb625cf93741c198",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-02.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-02.expected.json",
+      "sha256": "f3d638838dc89644401a09261b4a4c1ee37612369d72ebf6ccd74be34a1ca3eb",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-03.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-03.expected.json",
+      "sha256": "d8146cc87029c481429045bb539783f584916eaf85bd58b4ee643d564fa0c4ec",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-04.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-04.expected.json",
+      "sha256": "e08e3dd10b38b3b68489d5e99a9d7f9b980b9774ccb2583052afe496188feb88",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-05.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-05.expected.json",
+      "sha256": "ae65b66c48f49db046740d9e263770843007d6945b5c678f3ad91bf9fdc26d60",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-06.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-06.expected.json",
+      "sha256": "324ca781893389c31be6cceed2dcde1deec3da4f49b968b82a9adc7576b51188",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/cases/p1_contract/P1-RET-07.expected.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/cases/p1_contract/P1-RET-07.expected.json",
+      "sha256": "bd137a71f29a4cf12859b8939815d02e8708e0b008cbd3d95e75e8d1a62a53cc",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-ELIG-C1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-ELIG-C1.json",
+      "sha256": "d410591e90c78cf3a561e1257f194d35a012c35db316578237ba6b117d5ae502",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-ELIG-C2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-ELIG-C2.json",
+      "sha256": "fdd577c45339845e19de97d6ce95f24fe88cf0847a227a1866da96eeb57cfb8b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-ELIG-C6.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-ELIG-C6.json",
+      "sha256": "41acfc3e447ec8ea7c6e53ebd8fe28b016d806c01d3d7434f9b5f36c7b14a01e",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F01-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F01-dev1.json",
+      "sha256": "f752786ea678fa7d557261b635cf56ef2fc17a3552b3c0a814cb9c64d9bd068b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F01-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F01-dev2.json",
+      "sha256": "61cafe627747bf1e95fe64b369b084d44abb2d6926afa8640339cc6c782db11d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F01-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F01-dev3.json",
+      "sha256": "9e7d187e36a8d22f270eef4b12925c1016210349c47c04f9479e0039932535a6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F02-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F02-dev1.json",
+      "sha256": "975e85d9de78a52d9f496639e1204921e4d33b72163d3a15bf9962a37da61077",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F02-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F02-dev2.json",
+      "sha256": "3c02ba0a10bde7d95fbee5f6c54a9b9245c0321766e7d573bf52bf4c3c69af80",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F02-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F02-dev3.json",
+      "sha256": "6ca9c7f58df89a1a358eb6adca505e2ebabeab3fd532f726ba9be8253f336392",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F03-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F03-dev1.json",
+      "sha256": "b3646e34755c4984fda9d0c7643a359f3ac5cc2b64f8026eeeea6ff992ded211",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F03-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F03-dev2.json",
+      "sha256": "27e5dfd7fdf1955ac83f87a95fc3b5042ce3e6ce84f7b37abaff7fbaf2cb6448",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F03-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F03-dev3.json",
+      "sha256": "831c421e4453bbcca50e7e3ff84b8cf3eb4784f525a3d804ced9db5040bf9c98",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F04-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F04-dev1.json",
+      "sha256": "e87ee79bf6e006f5abb2285a1e43ddbba42c808f2645c8e569052849bd3a1a3b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F04-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F04-dev2.json",
+      "sha256": "c9c5f516d83f7dc33e00c73bff44a2d171e6976b4f9bdd5a7e03aad1bb457451",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F04-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F04-dev3.json",
+      "sha256": "00d2be76ae59bcd379f552678dfe507a381bfe6900ac4a63fe240c026ee9b4fe",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F05-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F05-dev1.json",
+      "sha256": "7b15c2fa8c3d18fc2f285fa593adcbce415f9c546541f8aa9a27520b91d08c17",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F05-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F05-dev2.json",
+      "sha256": "c9e0400b4e13e89e706114f4d011e37ed81ee6eaac324a176ab011df0c595484",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F05-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F05-dev3.json",
+      "sha256": "a4ba8a0821303fa0129fa10cf824cda195e65a23c43507ff09193f3c4cc7ebee",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F06-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F06-dev1.json",
+      "sha256": "a8096a03d08024c65ab128acd659c2bdd617b882238ed1be1a2ab239d93b9029",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F06-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F06-dev2.json",
+      "sha256": "cc638eef52a82d17ee799759d5e1f621e31a70f45a167216737a549353209f83",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F06-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F06-dev3.json",
+      "sha256": "686b5d5fa84dd13e2e8ad4f4d5c05de6c740f63380d6de4e4263a22ed5513d13",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F07-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F07-dev1.json",
+      "sha256": "207a000b32cb5e6307afc6e913b776dd0797b3c5922aff19b4833d1ae9422724",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F07-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F07-dev2.json",
+      "sha256": "6b91e60549b5212572f4d830888dd3ab825d76b5afa259387c1024ed9c165248",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F07-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F07-dev3.json",
+      "sha256": "51984e9208693aed55d2b0bacdaf35fbf99963a8c824c55e110f9f43247d5f51",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F08-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F08-dev1.json",
+      "sha256": "457ad9caabc75ef9f5997f7e4a2d8a2529c4fd9ef147abb49842bee77cffc2ad",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F08-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F08-dev2.json",
+      "sha256": "bf3cfa5516f4aa2e0527e9d3e7c72ed135c051c5bfc73a19077c20b5930a1e57",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F08-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F08-dev3.json",
+      "sha256": "d1f357ce5ac9e7279a99d8d4e48032bd2df6b65019b5fdd3b221ee6fc9bc4a22",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F09-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F09-dev1.json",
+      "sha256": "ae2577c620c1a5e0931b5cf0a5eb8a527fe1f93177f234c83659ce1610259ebf",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F09-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F09-dev2.json",
+      "sha256": "27a1144fa86261876bd4220b20d7cd67ca75f92908c17e226a779e053d64bba5",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F09-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F09-dev3.json",
+      "sha256": "41ef1cbe5c6a2d181326a90e8a7e584af6c890c1d05b894941ad821deff88042",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F10-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F10-dev1.json",
+      "sha256": "07667b1d0dddcc495d4fa2619c42e50150fd281b71ca3860f9bc434bfc3b9b76",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F10-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F10-dev2.json",
+      "sha256": "2fec1fed33235b9f8990f1d028b09709768fcc22e4f8aec1d067d8db20eeeefe",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F10-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F10-dev3.json",
+      "sha256": "3c17b040b9050962a67b570e23eb62c4fb9923bc1ae12aeebec6656c78307b28",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F11-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F11-dev1.json",
+      "sha256": "15359235965955513a79665f7b844fe363ccf3c5ecf9bd073d2348b42ad34ec6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F11-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F11-dev2.json",
+      "sha256": "78c86d7731e41f355d464ab0f03ce3e28b8d648319954c81dd63588c8e15c55c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F11-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F11-dev3.json",
+      "sha256": "8577c919e3db92b6b9427ed224cef3cdd6eb7caa879285a49d3609fbc79f25ef",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F12-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F12-dev1.json",
+      "sha256": "904f92bd635a22d3df88c2c6cfc900aea8c294087e7caa9b703712c8194a6f41",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F12-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F12-dev2.json",
+      "sha256": "18f36fc2b353cf598b1d31ef92986f7ebaf959cb02d1de1455a15f555ff223ba",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F12-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F12-dev3.json",
+      "sha256": "f2e03214f8534cd539411ce8c47d13a4307f6e904b0abb39abe01baa72fbda4f",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F13-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F13-dev1.json",
+      "sha256": "b6b04c966d6f1665eb69d537ea57dbfb01b728a096376435dc64f09497954b9b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F13-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F13-dev2.json",
+      "sha256": "0b85795ea84f9a6ec9bca4bac9dceb410d2582ebac417f4d0eb4dbf058f2fd7e",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F13-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F13-dev3.json",
+      "sha256": "9dbfe9f57f125b7dc948cae446efa2fdadddf5165ae6f39cec9880be1666979c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F14-dev1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F14-dev1.json",
+      "sha256": "e41743e367d7a1a98ab2053ab45a38812d10e00e7e4b04c9e9e69b49fd77633c",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F14-dev2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F14-dev2.json",
+      "sha256": "00d7d81cfc309584900475f5060628bf711e51fa431492a03076abc9549dea74",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-F14-dev3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-F14-dev3.json",
+      "sha256": "775c63ebf057010541246efc9ec7abae34248455d8f1526b38547090c24de713",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q1-quiz1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q1-quiz1.json",
+      "sha256": "8f7b0b6c95fd62d1924d9d648d7290ac3df95710ccee6aef6642e53f93a4f418",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q1-quiz2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q1-quiz2.json",
+      "sha256": "fa4c289fe4b7e5c08642f5cf8648f14d117b99a2ff15c1c575d1d528434b1503",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q1-quiz3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q1-quiz3.json",
+      "sha256": "2e53ac5430d5e1c277260750d211757da7a4f9f1c6cf7d33a1c3c77bcb2f29fe",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q2-quiz1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q2-quiz1.json",
+      "sha256": "f1838585dcff111d703fc69e4a919e10cccbf09831d14f6c4c721453b63c2887",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q2-quiz2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q2-quiz2.json",
+      "sha256": "fe16a2db80a1f5aca48ba8e106788d8567662e2107825997fd8bcf96102ed63a",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q2-quiz3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q2-quiz3.json",
+      "sha256": "e969dfbb163ceec4413fd181f8c42748cbecc56729fdb2cd8afd303c4e339c47",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q3-quiz1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q3-quiz1.json",
+      "sha256": "0ffdd60e169a5e4090474192025dd4b2c31beb6252f88ad0ca29b58397750aae",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q3-quiz2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q3-quiz2.json",
+      "sha256": "30f52081a757a662f7b64cbe2c29925646714de552c80415086068a35348be65",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q3-quiz3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q3-quiz3.json",
+      "sha256": "4375023c25311872ead543e2c34b055b5868463e5b92dbc471fedb5f04c385e5",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q4-quiz1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q4-quiz1.json",
+      "sha256": "d0a4167266c34bb9244615ba7829164b641495e5f917f33c2f6ce069438931db",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q4-quiz2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q4-quiz2.json",
+      "sha256": "9ddea800cc8030ba9dfe76a6e73780499eaa86b8ff8d27c8f699e3515f0fda3a",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/G2-Q4-quiz3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/G2-Q4-quiz3.json",
+      "sha256": "49f980897b40a378642ba29ff8316cc98be1ad8a2c677f821c158ca00657add7",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g2/index.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g2/index.json",
+      "sha256": "04a38dafcefa74928ffbba2357c9e5eb4268e8633d745db340e85203f0211128",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "expected/g4/g4.json",
+      "version": "1",
+      "immutable_ref": "path:materials/expected/g4/g4.json",
+      "sha256": "94983fb61f460327a86857e2eab0c5755755df543ad93c9dab253f620997f0aa",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "fixtures/dev/spec-1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/dev/spec-1.json",
+      "sha256": "4c7cea821da6ac914207fb884e1b77fc35692f01e4fe2075cc0665f94a3dc8d9",
+      "visibility": "public"
+    },
+    {
+      "item_id": "fixtures/dev/spec-2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/dev/spec-2.json",
+      "sha256": "179e7994d54cae5c88f47f9ffae210b57f8a546a50474587d6dac45905d0497d",
+      "visibility": "public"
+    },
+    {
+      "item_id": "fixtures/dev/spec-3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/dev/spec-3.json",
+      "sha256": "3889b50978d7d90baa39adcb616fe94872beb2af8e238e98c625ac1f6dfe52cf",
+      "visibility": "public"
+    },
+    {
+      "item_id": "fixtures/quiz/quiz-1.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/quiz/quiz-1.json",
+      "sha256": "8c15ed04c811b2d49f9fd31eaf0d35280c7a56905ece51b33bc5f19e1cd53a3e",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "fixtures/quiz/quiz-2.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/quiz/quiz-2.json",
+      "sha256": "a006cac7c709a78410991b70b6ec5fa88b686731982d6909a2016e48bedf28cb",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "fixtures/quiz/quiz-3.json",
+      "version": "1",
+      "immutable_ref": "path:materials/fixtures/quiz/quiz-3.json",
+      "sha256": "41302a3f63e77aa18f6ce3818eb4292525298dae5407981c47c919f9488f1e66",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "grading/rubric.json",
+      "version": "1",
+      "immutable_ref": "path:materials/grading/rubric.json",
+      "sha256": "20bcc4a03269f42aa64061b226cac76f5e973fd96d66a9bffc0b37a1901dd879",
+      "visibility": "public"
+    },
+    {
+      "item_id": "ledger/teacher-ledger.json",
+      "version": "1",
+      "immutable_ref": "path:materials/ledger/teacher-ledger.json",
+      "sha256": "cb632ed88e8e288c90e36cddf21e47a0a3930298156e094980f6a301ba061aee",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "library_contract.py",
+      "version": "1",
+      "immutable_ref": "path:materials/library_contract.py",
+      "sha256": "e3af2bd9a10e8e3873ec8c6de28f562023eae4e752aa2a09ca494195c6297646",
+      "visibility": "public"
+    },
+    {
+      "item_id": "mutation/README.md",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/README.md",
+      "sha256": "b97f581049f55278ebc317bfb76fed5cb98f3cdb2f632adb365d7ffb7565d026",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/q3-pool.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/q3-pool.json",
+      "sha256": "d8c68b6361ee48dc0fa8393c271390a39226e9819766a6688da0ead7647eac73",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-C1-A3-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C1-A3-01.json",
+      "sha256": "6b7f18c9927a551578f6c8e2a232b4ef5eaf7a10fc8803e9a1954f14bec0d224",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-C2-A2-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C2-A2-01.json",
+      "sha256": "9992c023fcc725bdc8da4890e03a2350f67de6e1930d4fd65833d88cc4ec5446",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-C6-A4-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C6-A4-01.json",
+      "sha256": "06eaa3bf893c8ed83b3f5d9c41eea40605d17ee5cf1351daf8637ebe323c2c1d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-SH-A1-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A1-01.json",
+      "sha256": "03eb4d8c1841723595fe744d632ea993ee81b1304eb9a8bdeac6c218cefc3a8d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-SH-A5-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A5-01.json",
+      "sha256": "260fd33d8603f4733f2925c72301de534088cceb5732ae8f79883539085e7f78",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "mutation/templates/MUT-SH-A7-01.json",
+      "version": "1",
+      "immutable_ref": "path:materials/mutation/templates/MUT-SH-A7-01.json",
+      "sha256": "0cd2b65a5c977d0cd110dea66c63695eaf8386384a49d07b126d2137ab77c8fa",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "oral/oral-bank.json",
+      "version": "1",
+      "immutable_ref": "path:materials/oral/oral-bank.json",
+      "sha256": "b3b9f5405fc47dbf0bc3658f2dc2cb8222c759791cd59a891fc6126566b424b8",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "reference/c1/library_submission.py",
+      "version": "1",
+      "immutable_ref": "path:materials/reference/c1/library_submission.py",
+      "sha256": "2960bd5478d69def3043bef36cab0c545e5b534be828ac50d8edc61e86303218",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "reference/c2/library_submission.py",
+      "version": "1",
+      "immutable_ref": "path:materials/reference/c2/library_submission.py",
+      "sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "reference/c6/library_submission.py",
+      "version": "1",
+      "immutable_ref": "path:materials/reference/c6/library_submission.py",
+      "sha256": "294be918913363268dba58e02e0344f7541e506bcbb7a79e998cbab006e42c51",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "reference/p1/library_submission.py",
+      "version": "1",
+      "immutable_ref": "path:materials/reference/p1/library_submission.py",
+      "sha256": "14a9d83dea9af2fe2b4ad81391ead1de4ca894e2e2978142797a3f4d8193506d",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "rules/ambiguity-dict.json",
+      "version": "1",
+      "immutable_ref": "path:materials/rules/ambiguity-dict.json",
+      "sha256": "8ca8c85f5fcae8da68a42f67ced1bfd7d564004aae3560fadbb53c9878be630c",
+      "visibility": "public"
+    },
+    {
+      "item_id": "rules/m8-rules.json",
+      "version": "1",
+      "immutable_ref": "path:materials/rules/m8-rules.json",
+      "sha256": "e527cff791ec193e9d568d7265030896eda63e9260b7766c0575f98afede204a",
+      "visibility": "public"
+    },
+    {
+      "item_id": "rules/ruleset.json",
+      "version": "1",
+      "immutable_ref": "path:materials/rules/ruleset.json",
+      "sha256": "fbeef04326ebeeb83e429871735a83146ac6a4012c9aef83e3144a3dd7e76970",
+      "visibility": "public"
+    },
+    {
+      "item_id": "tools/build_assets.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/build_assets.py",
+      "sha256": "74cfba19ecfdc45fab19ab2fac25a1a7c050d13fc9682f1e27a9b7e69ead87f6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "tools/canonical.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/canonical.py",
+      "sha256": "1137c73cfd8a44a440c31858c7271d143bb797315c7ef7f67045b441692570ca",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "tools/case_defs.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/case_defs.py",
+      "sha256": "a0779f812502ca47cfbc7229a72df7aa7e65273c0381fa812f8464ad08a198e6",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "tools/gate_oracle.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/gate_oracle.py",
+      "sha256": "a52c0e78d855f2e3463b412ae785598d03e34fd61febaab9ca8bdd6606ffae1e",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "tools/manifest.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/manifest.py",
+      "sha256": "c09e1789f1eda0de7f3316e8ec854322c7820e0ea6c70bb579cc6aae563a4267",
+      "visibility": "staff"
+    },
+    {
+      "item_id": "tools/teacher_model.py",
+      "version": "1",
+      "immutable_ref": "path:materials/tools/teacher_model.py",
+      "sha256": "0c05b2418ade4252a55f6996f67c7b834636f16e397776419813513c890bf833",
+      "visibility": "staff"
+    }
+  ],
+  "rules": {
+    "ruleset_version": "F-2026.12.22-1",
+    "dictionary_version": "D-2026.12.22-1",
+    "m8_format_rule_ids": [
+      "F01",
+      "F02",
+      "F03",
+      "F04",
+      "F05",
+      "F10",
+      "F11",
+      "F12",
+      "F13",
+      "F14"
+    ],
+    "m8_threshold_points": 30,
+    "delta_flag_low": -30,
+    "delta_note_high": 20
+  },
+  "grading": {
+    "p1": 40,
+    "p2": 60,
+    "rounding": "display_half_up_2"
+  },
+  "x_hash_basis": "file-bytes",
+  "x_note": "immutable_ref は path 形式。L1 が実装前の固定コミットで git:<commit>:materials/... に置き換える。g1-ledger.md は別担当の資産で含めない。"
+}
