@@ -10,6 +10,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, button, card, hidden, hint, panel, select, text_input
+from n1.web.display_en import staff_text
 from n1.web.pages.prof_grade import ORAL_LEVELS, ORAL_MODES, MAX_ORAL_MEMO, professor_grade
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.services import get
@@ -116,7 +117,7 @@ def oral_section(att: Any, card_data: dict, parts_by_q: dict, request_id: str) -
                 hidden("target_student_test_sha", target.get("student_test_sha") or "")]
         form.append(f'<fieldset><legend>{e(t("prof_oral_variant"))}</legend>')
         for v in variants.get(q) or []:
-            form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> {e(get(v, "text"))}</label><br>')
+            form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> {e(staff_text(get(v, "text")))}</label><br>')
         form.append("</fieldset>")
         for name in names:
             form.append(f'<label>{e(t(PART_LABELS.get(name, "prof_oral_score")))} {select("part_" + name, ORAL_LEVELS)}</label> ')
@@ -231,17 +232,23 @@ def action_section(att: Any, review: dict, request_id: str) -> str:
     if state == "FINAL":
         body.append(f'<p>{e(t("prof_finalized"))}</p>')
     elif state == "READY":
-        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=bool(review.get("can_finalize"))))
+        can = bool(review.get("can_finalize"))
+        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=can,
+                          why=t("prof_finalize_why_ready")))
     elif state == "ORAL_PENDING":
-        body.append(_post(f"{base}/ready", request_id, att.revision, t("prof_mark_ready"), enabled=not missing))
+        body.append(_post(f"{base}/ready", request_id, att.revision, t("prof_mark_ready"), enabled=not missing,
+                          why=t("prof_ready_why")))
     else:
-        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=False))
+        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=False,
+                          why=t("prof_finalize_why_state")))
     return card("".join(body))
 
 
-def _post(action: str, request_id: str, revision: Any, label: str, *, enabled: bool) -> str:
+def _post(action: str, request_id: str, revision: Any, label: str, *, enabled: bool, why: str = "") -> str:
+    """押せないときは、ボタンを薄くし、理由を 1 行添える（サーバー側の検査は変えない）。"""
+    reason = "" if enabled or not why else f'<p class="hint disabled-reason">{e(why)}</p>'
     return (f'<form method="post" action="{e(action)}">{hidden("request_id", request_id)}{hidden("revision", revision)}'
-            f'{advance_button(label, disabled=not enabled)}</form>')
+            f'{advance_button(label, disabled=not enabled)}{reason}</form>')
 
 
 def v1_body(grade: dict, att: Any) -> str:

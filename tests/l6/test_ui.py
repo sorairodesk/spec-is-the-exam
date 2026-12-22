@@ -106,7 +106,7 @@ class DraftTest(UiTest):
 
     def test_draft_page_has_form_with_revision_and_request_id(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
-        self.assertIn("Write the first draft (DRAFT0)", page)
+        self.assertIn("Write the first draft", page)
         self.assertEqual(hidden_value(page, "revision"), "0")
         self.assertTrue(hidden_value(page, "request_id").startswith("ui-"))
         self.assertIn('aria-current="step"', page)
@@ -382,7 +382,7 @@ class FlowWithStubsTest(UiTest):
         card = self.student.get(f"/ui/attempts/{self.aid}/change")
         self.assertEqual(card.status, 200)
         self.assertEqual(self.change.views, [self.aid])
-        for text in ("標準貸出期間の変更", "14日から21日", "2026-12-22", "A2", "A8", "A9"):
+        for text in ("Changing the standard loan period", "from 14 days to 21 days", "2026-12-22", "A2", "A8", "A9"):
             self.assertIn(text, card.text)
         self.assertIn("C2", card.text)  # 公開後はカード ID を見せる（L4 の学生向け項目）
         self.assertIn("At least one reason is required", card.text)

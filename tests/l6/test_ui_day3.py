@@ -266,7 +266,7 @@ class StubDay3FlowTest(UiTest):
             self.assertEqual(r.status, 503, action)
         # M9：一覧は「未接続」、バッチの POST は教授なら 503、学生なら 403
         home = prof.get("/ui/").text
-        self.assertIn("M9 view (L5): Not connected", home)
+        self.assertIn("Reading sample view (L5): Not connected", home)
         batch = {"request_id": "ui-m9", "revision": "0", "cutoff_jst": "2026-12-22T00:00:00+09:00"}
         self.assertEqual(form_post(prof, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 503)
         self.assertEqual(form_post(self.student, f"/ui/exam_versions/{self.ev}/m9/batches", batch).status, 403)
@@ -412,7 +412,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         p1 = self.client("p1")
         page = self.page("p1")
         for text in ("ORAL_PENDING (current)", "Oral exam", "C2-A2", "C2-Q1-v1", "C2-Q2-v1", "Quiz answers and Q4 scoring",
-                     "説明", "Grade (professor)", "pending", "Professor slots", "Finish grading and move to READY"):
+                     "説明", "Grade (professor)", "pending", "Professor slots", "Finish grading and mark it ready"):
             self.assertIn(text, page)
         # 学生の画面には口頭・Quiz の記録・鍵・内訳を出さない
         student_page = self.page("s1")
@@ -454,8 +454,8 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(form_post(p1, "/ui/attempts/a1/ready", {"request_id": "ui-r1", "revision": "6"}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
         page = self.page("p1")
-        for text in ("Finalize the grade (FINAL)", "Refresh the grade (refresh_ready)", "Run M9 batch",
-                     "This answer is not in any M9 batch yet"):
+        for text in ("Finalize the grade", "Refresh the grade", "Run reading sample",
+                     "This answer is not in any reading sample yet"):
             self.assertIn(text, page)
         # M9 の分類がなければ L5 が 409
         self.assertEqual(form_post(p1, "/ui/attempts/a1/finalize", {"request_id": "ui-f1", "revision": "7"}).status, 409)
@@ -465,7 +465,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(form_post(p1, "/ui/attempts/a1/refresh_ready", {"request_id": "ui-rr", "revision": "7"}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
 
-        # M9 バッチ：フォームの締切の既定値は現在の JST の 1 分前。ここでは READY（M8 の記録、追記のみで
+        # M9 バッチ：フォームの締切の既定値は現在の JST（ミリ秒まで）。ここでは READY（M8 の記録、追記のみで
         # 時刻を戻せない）より後の締切が要るので、1 秒待って現在の時刻（秒まで）を締切にする
         page = self.page("p1")
         default = datetime.datetime.fromisoformat(hidden_cutoff(page))
@@ -489,7 +489,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", future).status, 409)
 
         page = self.page("p1")
-        for text in ("2. Draw population", "要確認なし", "Initial draw", "The cutoff of the second and later batches is 00:00 JST"):
+        for text in ("2. Draw population", "要確認なし", "Initial draw", "The cutoff of the second and later samples is 00:00 JST"):
             self.assertIn(text, page)
         self.assertIn(batch["cutoff_jst"], page)
         # バッチが 1 件あるので、次のバッチの締切の既定値は直前の 00:00 JST
@@ -497,7 +497,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(hidden_cutoff(page), today_midnight)
         home = self.page("p1", "/ui/")
         self.assertEqual(hidden_cutoff(home), today_midnight)
-        self.assertIn("M9 (reading sample)", home)
+        self.assertIn("Reading sample", home)
         self.assertIn(batch["cutoff_jst"], home)
         # 学生には M9 も取り直しも出さない
         student_page = self.page("s1")
@@ -542,9 +542,9 @@ class RealL4L5UiTest(L5.TempDirTest):
 
         self.install_p1_trace(trace)
         page = self.page("p1")
-        self.assertIn("P1-TRACE", page)
+        self.assertIn("Trace matrix", page)
         self.assertIn("confirmed 7 / required 9", page)
-        self.assertIn("P1-TRACE: required pairs that were not confirmed", page)
+        self.assertIn("Trace matrix: required pairs that were not confirmed", page)
         self.assertIn("A7", page)
         self.assertIn("no_test", page)
         self.assertEqual(calls, ["a1"])
@@ -563,7 +563,7 @@ class RealL4L5UiTest(L5.TempDirTest):
 
         self.install_p1_trace(unreadable)
         page = self.page("p1")
-        self.assertIn("P1-TRACE could not be read: 凍結した仕様を読めない (not_found)", page)
+        self.assertIn("Trace matrix could not be read: 凍結した仕様を読めない (not_found)", page)
         self.assertIn("Grade (professor)", page)  # 成績の表は落とさない
 
     def test_p1_contract_infra_error_shows_preparation_pending(self):
@@ -592,11 +592,20 @@ class RealL4L5UiTest(L5.TempDirTest):
 
 
 class M9ViewTest(UiTest):
-    def test_default_cutoff_is_one_minute_before_now_in_jst(self):
-        now = datetime.datetime(2026, 12, 22, 3, 0, 30, tzinfo=datetime.timezone.utc)
-        self.assertEqual(views.default_cutoff_jst(now), "2026-12-22T11:59:00+09:00")
+    def test_default_cutoff_is_now_in_jst_to_the_millisecond(self):
+        # READY の直後に実行しても、READY の時刻より前にならない（以前は 1 分前を分に切り捨てていた）
+        now = datetime.datetime(2026, 12, 22, 3, 0, 30, 123987, tzinfo=datetime.timezone.utc)
+        self.assertEqual(views.default_cutoff_jst(now), "2026-12-22T12:00:30.123+09:00")
         midnight = datetime.datetime(2026, 12, 21, 15, 0, 10, tzinfo=datetime.timezone.utc)
-        self.assertEqual(views.default_cutoff_jst(midnight), "2026-12-21T23:59:00+09:00")
+        self.assertEqual(views.default_cutoff_jst(midnight), "2026-12-22T00:00:10.000+09:00")
+
+    def test_default_cutoff_includes_attempt_that_became_ready_just_before(self):
+        from n1.grading import m9 as m9_mod
+        ready = datetime.datetime(2026, 12, 22, 3, 0, 30, 456000, tzinfo=datetime.timezone.utc)
+        just_after = ready + datetime.timedelta(milliseconds=2)
+        cutoff = m9_mod.parse_cutoff(views.default_cutoff_jst(just_after))
+        self.assertGreaterEqual(cutoff, ready)
+        self.assertLessEqual(cutoff, just_after)
 
     def test_later_batch_default_cutoff_is_previous_midnight_in_jst(self):
         # バッチが 1 件以上あれば、直前の 00:00 JST（UTC では前日の 15:00）

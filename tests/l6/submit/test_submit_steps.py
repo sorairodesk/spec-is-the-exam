@@ -298,6 +298,17 @@ class AgainStepTest(Fixture):
         self.assertEqual(self.intake.calls, [("github", "https://github.com/owner/repo", "main")])
         self.assertEqual(self.freeze_p2.calls[0]["code_files"], {"library_submission.py": intake_tests.CODE})
 
+    def test_code_shows_submitted_once_p2_snapshot_exists(self):
+        self.to_revising()
+        self.assertNotIn("Submitted", self.student.get(self.path()).text)
+        conn = self.conn()
+        conn.execute("INSERT INTO snapshots(snapshot_id, attempt_id, phase, git_ref) VALUES ('sn-p2', ?, 'P2', 'ref')",
+                     (self.aid,))
+        conn.commit()
+        page = self.student.get(self.path()).text
+        self.assertIn("Submitted", page)
+        self.assertNotIn(f'action="/ui/attempts/{self.aid}/freeze_p2"', page)
+
     def test_old_p2_form_links_to_step_view(self):
         self.to_revising()
         self.assertIn(f'href="/ui/attempts/{self.aid}/again"', self.student.get(f"/ui/attempts/{self.aid}").text)
