@@ -1,0 +1,357 @@
+"""成績の組み立てと、ORAL_PENDING → READY → FINAL（設計 §3.2・§6・§6.1）。
+
+- 教授が付ける枠（P1 判断・仕様の改訂・転換判断）は `grades` に state='scoring' の行を追記して持つ。
+  最新の行が今の入力で、送られなかった項目は直前の行の値を引き継ぐ。
+- 機械の枠（P1 契約・P1 追跡・F2P・P2P）は `MachineInputs` から受け取る。interfaces §9.6 の
+  `runs.purpose`（`p1_contract`・`p2_contract` など）を L1・L2 が足すまでは既定で「未接続」の未判定を返す。
+- READY（教授だけ）：予測の確定、口頭2問（三点照合が通る今の記録）、Quiz 2問の採点（Q4 を含む）、
+  教授の枠の入力がそろっていること。そろわなければ 409。state='ready' の成績の行を遷移と同じ取引で書く。
+- FINAL（教授だけ）：READY の後。口頭を照合し直し、全枠が判定済みであること。state='final'・finalized_by の
+  行を遷移と同じ取引で書く。M8・M9 の行（Day 4）が無ければ `attempts.transition` が 409 を返す。
+- 認可・順序・版は `attempts.transition` が判定する（別コースの教授・学生は 403、順序違反・版違いは 409）。
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from fractions import Fraction
+from typing import Any, Callable, Mapping
+
+from n1.change import prediction as prediction_mod
+from n1.change.materials import Resolver
+from n1.contracts import AttemptState, Forbidden, InvalidRequest, StateConflict
+from n1.core import attempts, canonical
+from n1.core.db import new_id, utc_now
+from n1.core.manifest import get_exam_version
+from n1.grading import evidence, oral, quiz
+from n1.grading._store import idempotent_write, request_body_sha
+from n1.grading.score import (
+    LEVELS_10,
+    LEVELS_5,
+    P1_CONTRACT_DENOMINATOR,
+    Pending,
+    Score,
+    compute_grade,
+    grade_json,
+    pending_slots,
+    ratio_points,
+    score_json,
+    to_level,
+)
+
+MachineInputs = Callable[[sqlite3.Connection, str], Mapping[str, Any]]
+
+SCORING_OPERATION = "grading.professor_inputs"
+PROFESSOR_FIELDS = {
+    "p1_judgment.reason_alternative": LEVELS_10,
+    "p1_judgment.cost_responsibility": LEVELS_10,
+    "p2_revision.spec_revision": LEVELS_5,
+    "p2_turn_decision": LEVELS_10,
+}
+P2_FIELDS = ("p2_revision.spec_revision", "p2_turn_decision")
+
+
+def no_machine_inputs(conn: sqlite3.Connection, attempt_id: str) -> Mapping[str, Any]:
+    """既定：契約 Run（interfaces §9.6）が未接続。機械の枠はすべて未判定。"""
+    return {}
+
+
+def _machine_sub(raw: Mapping[str, Any]) -> dict[str, Score]:
+    """MachineInputs の戻り値を枠の内訳にする。
+
+    形：{"p1_contract": {"passed", "denominator"}, "p1_trace": {...}, "f2p": {...}, "p2p": {...},
+    "p1_run_id": str, "p2_run_id": str}。欠けた項目は未判定。P1 契約の分母は 22 に固定し、違えば 409。
+    """
+    def ratio(name: str, points: int, label: str) -> Score:
+        item = raw.get(name)
+        if item is None:
+            return Pending(f"{label} が未接続")
+        return ratio_points(item.get("passed"), item.get("denominator"), points, name=label)
+
+    contract = raw.get("p1_contract")
+    if contract is not None and contract.get("denominator") not in (None, P1_CONTRACT_DENOMINATOR):
+        raise StateConflict(f"P1 契約の分母が {P1_CONTRACT_DENOMINATOR} ではない")
+    return {
+        "p1_contract": ratio("p1_contract", 10, "P1 契約"),
+        "p1_trace": ratio("p1_trace", 10, "P1 追跡"),
+        "p2_revision.f2p": ratio("f2p", 5, "F2P"),
+        "p2_revision.p2p": ratio("p2p", 5, "P2P"),
+    }
+
+
+# ---------------------------------------------------------------- 教授の枠の入力
+
+def _grade_rows(conn: sqlite3.Connection, attempt_id: str, state: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT rowid AS seq, * FROM grades WHERE attempt_id=? AND state=? ORDER BY rowid", (attempt_id, state)
+    ).fetchall()
+
+
+def professor_inputs(conn: sqlite3.Connection, attempt_id: str) -> dict[str, Fraction]:
+    rows = _grade_rows(conn, attempt_id, "scoring")
+    if not rows:
+        return {}
+    stored = json.loads(rows[-1]["components_json"]).get("professor_inputs", {})
+    return {k: Fraction(v["num"], v["den"]) for k, v in stored.items()}
+
+
+def record_professor_inputs(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    body: Mapping[str, Any],
+    *,
+    actor_id: str,
+    request_id: str,
+    expected_revision: int,
+) -> tuple[dict, bool]:
+    """教授の枠（0/5/10・0/2.5/5）を記録する。FINAL の後は 409。P2 の枠は予測の確定が前提。"""
+    att = attempts.get_attempt(conn, attempt_id)
+    if not attempts.is_course_professor(conn, att.course_id, actor_id):
+        raise Forbidden("教授の枠を採点できるのはコースの教授だけ")
+    if not isinstance(body, Mapping) or not body:
+        raise InvalidRequest("本文は採点する項目のオブジェクト")
+    unknown = set(body) - set(PROFESSOR_FIELDS)
+    if unknown:
+        raise InvalidRequest(f"未知の項目: {sorted(unknown)}")
+    body_sha = request_body_sha({"operation": SCORING_OPERATION, "attempt_id": attempt_id, "body": dict(body)})
+    replay = attempts.find_replay(conn, attempt_id, request_id, body_sha, actor_id=actor_id, operation=SCORING_OPERATION)
+    if replay is not None:
+        return replay["response"], True
+    if att.state in (AttemptState.DRAFT, AttemptState.AUTHORING, AttemptState.FINAL):
+        raise StateConflict(f"{att.state.value} では教授の枠を採点しない")
+    if any(k in P2_FIELDS for k in body):
+        prediction_mod.require_prediction_fixed(conn, attempt_id)
+    values = {k: to_level(v, PROFESSOR_FIELDS[k], name=k) for k, v in body.items()}
+
+    def write() -> dict:
+        now = attempts.get_attempt(conn, attempt_id)
+        if now.state == AttemptState.FINAL:
+            raise StateConflict("FINAL の後は採点を変えない")
+        merged = {**professor_inputs(conn, attempt_id), **values}
+        stored = {k: {"num": v.numerator, "den": v.denominator} for k, v in sorted(merged.items())}
+        grade_id = new_id("grade_")
+        conn.execute(
+            "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, components_json, state) VALUES (?,?,?,?, 'scoring')",
+            (grade_id, attempt_id, _key_json_or_partial(conn, attempt_id), canonical.dumps({"professor_inputs": stored}).decode("utf-8")),
+        )
+        return {"grade_id": grade_id, "attempt_id": attempt_id, "professor_inputs": stored}
+
+    return idempotent_write(
+        conn, attempt_id=attempt_id, request_id=request_id, body_sha=body_sha, actor_id=actor_id,
+        operation=SCORING_OPERATION, expected_revision=expected_revision, write=write,
+    )
+
+
+def _key_json_or_partial(conn: sqlite3.Connection, attempt_id: str) -> str:
+    """P2 の前（P1 判断だけを付けるとき）は P2・公開の欄を null にした EvidenceKey を書く。"""
+    try:
+        return evidence.key_json(evidence.evidence_key(conn, attempt_id))
+    except StateConflict:
+        att = attempts.get_attempt(conn, attempt_id)
+        ev = get_exam_version(conn, att.exam_version_id)
+        p1 = evidence.snapshot(conn, attempt_id, "P1")
+        p2 = evidence.snapshot(conn, attempt_id, "P2")
+        return canonical.dumps({
+            "course_id": att.course_id,
+            "exam_version_id": att.exam_version_id,
+            "manifest_sha": ev.manifest_sha256,
+            "attempt_id": attempt_id,
+            "p1_snapshot_id": p1["snapshot_id"] if p1 else None,
+            "p2_snapshot_id": p2["snapshot_id"] if p2 else None,
+            "change_release_id": None,
+        }).decode("utf-8")
+
+
+# ---------------------------------------------------------------- 今の成績
+
+def current_grade(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    *,
+    resolver: Resolver | None = None,
+    machine_inputs: MachineInputs | None = None,
+) -> dict:
+    """今の記録から計算した成績（値は Score）と、その材料の状態。"""
+    att = attempts.get_attempt(conn, attempt_id)
+    ev = get_exam_version(conn, att.exam_version_id)
+    raw = (machine_inputs or no_machine_inputs)(conn, attempt_id) or {}
+    sub: dict[str, Score] = dict(_machine_sub(raw))
+
+    m5 = prediction_mod.score_attempt(conn, attempt_id, resolver)
+    sub["p2_predict"] = Fraction(m5["total"]["num"], m5["total"]["den"]) if m5 else Pending("影響予測がない")
+
+    prof = professor_inputs(conn, attempt_id)
+    for name in PROFESSOR_FIELDS:
+        sub[name] = prof.get(name, Pending(f"{name} が未採点"))
+
+    q_status = quiz.quiz_status(conn, attempt_id)
+    sub["p2_mutation.slot1"] = q_status[1]["score"]
+    sub["p2_mutation.slot2"] = q_status[2]["score"]
+
+    o_status = oral.oral_status(conn, attempt_id, resolver)
+    sub["p2_oral.q1"] = o_status["q1"]["score"]
+    sub["p2_oral.q2"] = o_status["q2"]["score"]
+
+    grade = compute_grade(sub, ev.manifest.get("grading"))
+    return {
+        "grade": grade,
+        "quiz": q_status,
+        "oral": o_status,
+        "professor_inputs": prof,
+        "run_ids": {"p1": raw.get("p1_run_id"), "p2": raw.get("p2_run_id")},
+        "answer_key_version": _answer_key_version(conn, attempt_id, resolver),
+    }
+
+
+def _answer_key_version(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None) -> str | None:
+    try:
+        return evidence.oral_bank(conn, attempt_id, resolver).get("answer_key_version")
+    except StateConflict:
+        return None
+
+
+def grade_view(state: Mapping) -> dict:
+    """教授向けの JSON。"""
+    return {
+        **grade_json(state["grade"]),
+        "quiz": quiz.quiz_status_json(state["quiz"]),
+        "oral": {q: {"score": score_json(s["score"]), "record": s["record"], "problems": s["problems"]}
+                 for q, s in state["oral"].items()},
+        "pending": pending_slots(state["grade"]),
+        "answer_key_version": state["answer_key_version"],
+    }
+
+
+def _grade_effect(conn, attempt_id: str, state: Mapping, *, grade_state: str, finalized_by: str | None) -> tuple[str, tuple, str]:
+    key = evidence.evidence_key(conn, attempt_id)
+    grade_id = new_id("grade_")
+    components = grade_json(state["grade"])
+    components["professor_inputs"] = {k: {"num": v.numerator, "den": v.denominator} for k, v in sorted(state["professor_inputs"].items())}
+    components["oral_ids"] = {q: (s["record"] or {}).get("oral_id") for q, s in state["oral"].items()}
+    components["quiz"] = {str(slot): {"quiz_id": s["quiz_id"], "answer_id": (s["record"] or {}).get("answer_id")}
+                          for slot, s in state["quiz"].items()}
+    sql = (
+        "INSERT INTO grades(grade_id, attempt_id, evidence_key_json, p1_run_id, p2_run_id, answer_key_version,"
+        " components_json, state, finalized_by, finalized_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    )
+    params = (
+        grade_id, attempt_id, evidence.key_json(key), state["run_ids"]["p1"], state["run_ids"]["p2"],
+        state["answer_key_version"], canonical.dumps(components).decode("utf-8"), grade_state,
+        finalized_by, utc_now() if finalized_by else None,
+    )
+    return sql, params, grade_id
+
+
+# ---------------------------------------------------------------- READY・FINAL
+
+def _replay_or_none(conn, attempt_id: str, *, target: AttemptState, request_id: str, body_sha: str, actor_id: str):
+    att = attempts.get_attempt(conn, attempt_id)
+    if not (att.student_id == actor_id or attempts.is_course_professor(conn, att.course_id, actor_id)):
+        raise Forbidden("この Attempt を操作する権限がない")
+    return att, attempts.find_replay(conn, attempt_id, request_id, body_sha, actor_id=actor_id,
+                                     operation=attempts.operation_name(target))
+
+
+def _transition_body_sha(attempt_id: str, target: AttemptState) -> str:
+    return canonical.sha256({"operation": attempts.operation_name(target), "attempt_id": attempt_id})
+
+
+def _missing_for_ready(state: Mapping) -> list[str]:
+    missing = []
+    for q, s in state["oral"].items():
+        if isinstance(s["score"], Pending):
+            detail = "、".join(s["problems"]) if s["problems"] else s["score"].reason
+            missing.append(f"口頭 {q}（{detail}）")
+    for slot, s in state["quiz"].items():
+        if isinstance(s["score"], Pending):
+            missing.append(s["score"].reason)
+    for name in PROFESSOR_FIELDS:
+        if name not in state["professor_inputs"]:
+            missing.append(f"{name} が未採点")
+    return missing
+
+
+def mark_ready(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    *,
+    actor_id: str,
+    request_id: str,
+    expected_revision: int,
+    resolver: Resolver | None = None,
+    machine_inputs: MachineInputs | None = None,
+) -> tuple[dict, bool]:
+    """ORAL_PENDING → READY。(応答, 再送か)。"""
+    target = AttemptState.READY
+    body_sha = _transition_body_sha(attempt_id, target)
+    att, replay = _replay_or_none(conn, attempt_id, target=target, request_id=request_id, body_sha=body_sha, actor_id=actor_id)
+    if replay is not None:
+        return {**(replay["response"] or {}), "attempt": replay["attempt"]}, True
+    if not attempts.is_course_professor(conn, att.course_id, actor_id):
+        raise Forbidden("READY にできるのはコースの教授だけ")
+    if att.state != AttemptState.ORAL_PENDING:
+        raise StateConflict(f"{att.state.value} から READY へは遷移できない")
+    prediction_mod.require_prediction_fixed(conn, attempt_id)
+    state = current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
+    missing = _missing_for_ready(state)
+    if missing:
+        raise StateConflict("READY へ進む採点が足りない: " + "、".join(missing))
+    sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="ready", finalized_by=None)
+    response = {"grade_id": grade_id, "grade": grade_json(state["grade"])}
+    new_att = attempts.transition(
+        conn, attempt_id, to_state=target, expected_revision=expected_revision, request_id=request_id,
+        body_sha=body_sha, actor_id=actor_id, effects=[(sql, params)], response=response,
+    )
+    return {**response, "attempt": attempts.attempt_to_dict(new_att)}, False
+
+
+def finalize(
+    conn: sqlite3.Connection,
+    attempt_id: str,
+    *,
+    actor_id: str,
+    request_id: str,
+    expected_revision: int,
+    resolver: Resolver | None = None,
+    machine_inputs: MachineInputs | None = None,
+) -> tuple[dict, bool]:
+    """READY → FINAL。(応答, 再送か)。全枠が判定済みでなければ 409（未判定を0で埋めない）。"""
+    target = AttemptState.FINAL
+    body_sha = _transition_body_sha(attempt_id, target)
+    att, replay = _replay_or_none(conn, attempt_id, target=target, request_id=request_id, body_sha=body_sha, actor_id=actor_id)
+    if replay is not None:
+        return {**(replay["response"] or {}), "attempt": replay["attempt"]}, True
+    if not attempts.is_course_professor(conn, att.course_id, actor_id):
+        raise Forbidden("確定できるのはコースの教授だけ")
+    if att.state != AttemptState.READY:
+        raise StateConflict(f"{att.state.value} から FINAL へは遷移できない")
+    prediction_mod.require_prediction_fixed(conn, attempt_id)
+    state = current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
+    missing = _missing_for_ready(state) + pending_slots(state["grade"])
+    if missing:
+        raise StateConflict("確定できない（未判定・欠測）: " + "、".join(dict.fromkeys(missing)))
+    sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="final", finalized_by=actor_id)
+    response = {"grade_id": grade_id, "grade": grade_json(state["grade"])}
+    new_att = attempts.transition(
+        conn, attempt_id, to_state=target, expected_revision=expected_revision, request_id=request_id,
+        body_sha=body_sha, actor_id=actor_id, effects=[(sql, params)], response=response,
+    )
+    return {**response, "attempt": attempts.attempt_to_dict(new_att)}, False
+
+
+def final_grade(conn: sqlite3.Connection, attempt_id: str) -> dict | None:
+    """確定した成績（components_json）。無ければ None。"""
+    rows = conn.execute(
+        "SELECT * FROM grades WHERE attempt_id=? AND state='final' AND finalized_by IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        (attempt_id,),
+    ).fetchall()
+    if not rows:
+        return None
+    row = rows[0]
+    return {
+        "grade_id": row["grade_id"],
+        "finalized_by": row["finalized_by"],
+        "finalized_at_utc": row["finalized_at_utc"],
+        "components": json.loads(row["components_json"]),
+    }
