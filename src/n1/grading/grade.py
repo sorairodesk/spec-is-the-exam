@@ -194,7 +194,11 @@ def current_grade(
 
     # M5 は台帳の鍵に承認済みの RubricAmendment を重ねた今の鍵で採点する（設計 §3.1）
     m5 = keys_mod.score_m5(conn, attempt_id, resolver)
-    sub["p2_predict"] = m5["total"] if m5 else Pending("影響予測がない")
+    if rubric.sub("p2_predict") is not None:
+        sub["p2_predict"] = m5["total"] if m5 else Pending("影響予測がない")
+    else:  # v2：変更集合と不変集合を別の sub にする
+        sub["p2_predict.change_set"] = m5["change"] if m5 else Pending("影響予測がない")
+        sub["p2_predict.keep_set"] = m5["keep"] if m5 else Pending("影響予測がない")
 
     prof = professor_inputs(conn, attempt_id)
     for name in rubric.professor_fields():

@@ -31,7 +31,9 @@ KINDS: dict[str, str] = {
     "p1_judgment.cost_responsibility": PROFESSOR,
     "p1_judgment.stack_rationale": WRITTEN,
     "p1_judgment.design_intent": WRITTEN,
-    "p2_predict": M5,
+    "p2_predict": M5,  # v1：変更集合と不変集合の合計10点
+    "p2_predict.change_set": M5,  # v2：5点ずつに分ける
+    "p2_predict.keep_set": M5,
     "p2_revision.f2p": MACHINE,
     "p2_revision.p2p": MACHINE,
     "p2_revision.spec_revision": PROFESSOR,
@@ -44,8 +46,12 @@ KINDS: dict[str, str] = {
     "p2_oral.q2": ORAL,
 }
 
+# v2 にない sub（v1 の記述 2 つと、10 点の p2_predict）
+_V1_ONLY = frozenset({"p1_judgment.reason_alternative", "p1_judgment.cost_responsibility", "p2_predict"})
+
 # JSON の sub の id が短いときの読み替え（v1 の rubric-internal.json の書き方）
 _ID_ALIASES = {"quiz_slot_1": "slot1", "quiz_slot_2": "slot2"}
+_KEY_ALIASES = {"p2_mutation.quiz_slot_1": "p2_mutation.slot1", "p2_mutation.quiz_slot_2": "p2_mutation.slot2"}
 
 
 @dataclass(frozen=True)
@@ -171,8 +177,9 @@ def parse_v2(doc: Mapping[str, Any]) -> Rubric:
     elif isinstance(raw_items, list):
         for entry in raw_items:
             if not isinstance(entry, Mapping) or "id" not in entry:
-                raise StateConflict("rubric v2 の items の要素が {id, points} でない")
-            items[str(entry["id"])] = _to_fraction(entry.get("points"), f"items.{entry['id']}")
+                raise StateConflict("rubric v2 の items の要素が {id, default_points} でない")
+            pts = entry.get("default_points", entry.get("points"))
+            items[str(entry["id"])] = _to_fraction(pts, f"items.{entry['id']}")
     if not items:
         raise StateConflict("rubric v2 に items（項目と既定の点）がない")
     slots: list[SlotSpec] = []
@@ -189,6 +196,7 @@ def parse_v2(doc: Mapping[str, Any]) -> Rubric:
             for rs in raw_subs:
                 sid = _ID_ALIASES.get(str(rs.get("id")), str(rs.get("id")))
                 key = rs.get("key") or f"{_slot_prefix(slot_id)}.{sid}"
+                key = _KEY_ALIASES.get(key, key)
                 subs.append(_checked_sub(key, rs.get("points"), rs.get("item", slot_item), items, slot_id))
         else:
             key = raw.get("key") or _slot_prefix(slot_id)
@@ -220,7 +228,10 @@ def _check_v2(rubric: Rubric) -> None:
             raise StateConflict(f"rubric v2 の項目 {name} の既定 {default} と sub の和 {total} が違う")
     if sum(rubric.items.values(), Fraction(0)) != 100:
         raise StateConflict("rubric v2 の項目の既定の点の合計が 100 ではない")
-    missing = set(KINDS) - set(keys)
+    missing = (set(KINDS) - _V1_ONLY) - set(keys)
+    unexpected = set(keys) & _V1_ONLY
+    if unexpected:
+        raise StateConflict(f"rubric v2 に v1 の sub がある: {sorted(unexpected)}")
     if missing:
         raise StateConflict(f"rubric v2 に足りない sub: {sorted(missing)}")
 
