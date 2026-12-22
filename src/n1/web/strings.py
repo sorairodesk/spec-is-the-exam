@@ -477,6 +477,47 @@ EN: dict[str, str] = {
 
 CATALOGS: dict[str, dict[str, str]] = {DEFAULT_LANG: EN}
 
+# 担当ごとの文言ファイル：n1/web/strings_<接頭辞>.py に EN: dict[str, str] を置くと、読み込みのときに
+# 名前の順で EN に合わせる。鍵は「<接頭辞>_」で始めること。既存の鍵と重なったら起動時に例外で止める。
+PART_PREFIX = "strings_"
+
+
+class StringsPartError(RuntimeError):
+    """担当ごとの文言ファイルの誤り（鍵の重なり、接頭辞の違い）。"""
+
+
+def merge_part(target: dict[str, str], part: object, module_name: str) -> None:
+    """part（EN を持つモジュール）の文言を target に足す。module_name は strings_<接頭辞>。"""
+    prefix = module_name[len(PART_PREFIX):] + "_"
+    entries = getattr(part, "EN", None)
+    if not isinstance(entries, dict):
+        raise StringsPartError(f"{module_name}: EN: dict[str, str] がない")
+    for key, text in entries.items():
+        if not isinstance(key, str) or not isinstance(text, str):
+            raise StringsPartError(f"{module_name}: 鍵と文言は文字列にする（{key!r}）")
+        if not key.startswith(prefix):
+            raise StringsPartError(f"{module_name}: 鍵 {key!r} は {prefix!r} で始める")
+        if key in target:
+            raise StringsPartError(f"{module_name}: 鍵 {key!r} は既にある")
+        target[key] = text
+
+
+def load_parts(target: dict[str, str]) -> list[str]:
+    import importlib
+    import pkgutil
+
+    import n1.web as web_package
+
+    loaded: list[str] = []
+    for info in sorted(pkgutil.iter_modules(web_package.__path__), key=lambda i: i.name):
+        if info.name.startswith(PART_PREFIX) and len(info.name) > len(PART_PREFIX):
+            merge_part(target, importlib.import_module(f"n1.web.{info.name}"), info.name)
+            loaded.append(info.name)
+    return loaded
+
+
+LOADED_PARTS = load_parts(EN)
+
 
 def t(key: str, lang: str | None = None, **fmt: object) -> str:
     """鍵から文言を引く。鍵がなければ KeyError（鍵の打ち間違いを早く見つけるため）。"""

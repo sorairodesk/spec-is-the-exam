@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,21 @@ def user_bar(user: Any) -> Raw:
     )
 
 
+PART_CSS_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def part_css_names() -> list[str]:
+    """static/parts/<名前>.css の名前を、名前の順で返す。担当ごとの CSS はここに置く。"""
+    folder = STATIC / "parts"
+    if not folder.is_dir():
+        return []
+    return sorted(p.stem for p in folder.glob("*.css") if PART_CSS_NAME.match(p.stem))
+
+
+def part_css_links() -> Raw:
+    return Raw("".join(f'<link rel="stylesheet" href="/ui/static/parts/{e(name)}.css">\n' for name in part_css_names()))
+
+
 def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None, stage: int | None = None) -> str:
     """ページ全体の HTML。stage は学生の画面の段階（1〜8）。指定すると上に 8 本の線を置く。"""
     return render_file(
@@ -37,6 +53,7 @@ def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None
         lang=DEFAULT_LANG,
         title=title,
         demo_note=t("common_demo_note"),
+        part_css=part_css_links(),
         stage=stage_bar(stage) if stage else Raw(""),
         user_bar=user_bar(user),
         notice=Raw(f'<p class="notice" role="status">{e(notice)}</p>') if notice else Raw(""),
