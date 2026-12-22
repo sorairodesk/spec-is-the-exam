@@ -352,6 +352,7 @@ class P2IntakeTest(UiTest):
         self.change.release(conn, att.exam_version_id, prof)
         self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "期間"},
                                       actor_id=student_id, request_id="pr", expected_revision=3)
+        self.change.add_ticket(conn, self.aid, student_id)
         self.assertEqual(attempts.get_attempt(conn, self.aid).state, AttemptState.REVISING)
 
     def fields(self, **over) -> dict:

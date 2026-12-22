@@ -6,7 +6,7 @@ import n1.change as change
 from n1.contracts import Attempt, Forbidden, InvalidRequest
 from n1.core import db
 
-from l4_helpers import TempDirTest, add_attempt, seed_course, state_of
+from l4_helpers import GOOD_TICKET, TempDirTest, add_attempt, seed_course, state_of
 
 STUDENT_KEYS = {"card_id", "title", "variant", "invariant", "examples", "choice_ids", "prediction_fixed"}
 
@@ -55,7 +55,9 @@ class PublicApiTest(TempDirTest):
         self.assertEqual(self.submit(), att)  # 再送は同じ Attempt
         card = change.card_for_attempt(self.conn, "a1")
         self.assertTrue(card["prediction_fixed"])
-        self.assertIn("options", card)
+        self.assertNotIn("options", card)  # 対応案は変更票の確定後（interfaces §9.10）
+        change.submit_ticket(self.conn, "a1", "s1", GOOD_TICKET, request_id="tk", expected_revision=4)
+        self.assertIn("options", change.card_for_attempt(self.conn, "a1"))
         row = self.conn.execute("SELECT reasons_json FROM predictions WHERE attempt_id='a1'").fetchone()
         self.assertIn("R3 の期間", row[0])
 

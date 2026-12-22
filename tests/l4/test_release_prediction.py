@@ -143,10 +143,10 @@ class ReleaseTest(TempDirTest):
     def test_student_card_hides_keys(self):
         card = {"card_id": "C2", "title": "t", "variant": "v", "invariant": "i", "examples": [],
                 "affected_acs": ["A2"], "keep_acs": ["A8"], "options": [{"id": "O1"}], "eligibility": {}}
-        out = release.student_card(card, prediction_fixed=False)
+        out = release.student_card(card, options_visible=False)
         self.assertEqual(set(out), {"card_id", "title", "variant", "invariant", "examples"})
-        self.assertIn("options", release.student_card(card, prediction_fixed=True))
-        self.assertNotIn("affected_acs", release.student_card(card, prediction_fixed=True))
+        self.assertIn("options", release.student_card(card, options_visible=True))
+        self.assertNotIn("affected_acs", release.student_card(card, options_visible=True))
 
 
 class UnapprovedReleaseTest(TempDirTest):

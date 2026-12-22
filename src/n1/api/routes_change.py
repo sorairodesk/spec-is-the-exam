@@ -7,6 +7,8 @@
 | GET  /attempts/{attempt_id}/change | 本人・教授 | カード。本人の初回閲覧を記録する |
 | POST /attempts/{attempt_id}/prediction | 本人 | 影響予測の固定（CHANGE_OPEN → REVISING）。If-Match は Attempt の revision |
 | GET  /attempts/{attempt_id}/prediction | 本人・教授 | 固定した予測（点は教授にだけ返す） |
+| POST /attempts/{attempt_id}/change-ticket | 本人 | 変更票の確定（REVISING のあいだ、P2 の凍結の前。P2 の判断ログも同じ取引で書く） |
+| GET  /attempts/{attempt_id}/change-ticket | 本人・教授 | 確定した変更票 |
 | GET  /attempts/{attempt_id}/quizzes | 本人・教授 | 変異 Quiz 2 問。本人には問題だけ、教授には出題の記録と鍵も |
 | POST /attempts/{attempt_id}/quiz_answers | 本人 | 2 問の回答（PREDICTING → ORAL_PENDING）。If-Match は Attempt の revision |
 
@@ -19,6 +21,7 @@ from n1.api.deps import mutation_headers, open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.change import prediction as prediction_mod
 from n1.change import publication as release_mod
+from n1.change import ticket as ticket_mod
 from n1.change.materials import ExamMaterials
 from n1.contracts import AttemptState, Forbidden, NotFound, StateConflict
 from n1.core import attempts, canonical
@@ -171,6 +174,34 @@ def get_prediction(req: Request) -> Response:
             return Response.json(pred)
         pred["m5"] = prediction_mod.score_attempt(conn, att.attempt_id, _resolver(req))
         return Response.json(pred)
+
+
+# ---------------------------------------------------------------- 変更票（interfaces §9.10）
+
+@router.post("/attempts/{attempt_id}/change-ticket")
+def post_change_ticket(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = attempts.get_attempt(conn, req.path_params["attempt_id"])
+        if att.student_id != user.user_id:
+            raise Forbidden("変更票を出せるのは本人だけ")
+        request_id, revision = mutation_headers(req)
+        result, replayed = ticket_mod.submit_ticket(
+            conn, att.attempt_id, user.user_id, req.json(),
+            request_id=request_id, expected_revision=revision, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_replay_headers(replayed, result["revision"]))
+
+
+@router.get("/attempts/{attempt_id}/change-ticket")
+def get_change_ticket(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = _readable_attempt(conn, req, user.user_id)
+        found = ticket_mod.get_ticket(conn, att.attempt_id)
+        if found is None:
+            raise NotFound("変更票はまだない")
+        return Response.json(found)
 
 
 # ---------------------------------------------------------------- 変異 Quiz

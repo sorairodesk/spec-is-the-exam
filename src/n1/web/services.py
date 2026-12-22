@@ -107,6 +107,8 @@ class ChangeSlot:
     record_view: Callable[..., Any] | None = None
     card_for_attempt: Callable[..., Any] | None = None
     submit_prediction: Callable[..., Any] | None = None
+    submit_ticket: Callable[..., Any] | None = None
+    get_ticket: Callable[..., Any] | None = None
 
 
 @dataclass
@@ -228,7 +230,7 @@ class SlidesSlot:
 
 
 SPEC_NAMES = ("parse", "run_gate", "save_spec", "freeze", "latest_spec", "generate", "freeze_p2")
-CHANGE_NAMES = ("release", "record_view", "card_for_attempt", "submit_prediction")
+CHANGE_NAMES = ("release", "record_view", "card_for_attempt", "submit_prediction", "submit_ticket", "get_ticket")
 QUIZ_NAMES = ("student_quiz", "submit_answers")
 GRADING_SOURCES = {
     "n1.grading.oral": ("oral_card_view", "record_oral"),

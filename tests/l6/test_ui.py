@@ -263,7 +263,8 @@ class FlowWithStubsTest(UiTest):
                                   generate=self.generate),
             generation=svc.GenerationSlot(provider=self.provider),
             change=svc.ChangeSlot(release=self.change.release, record_view=self.change.record_view,
-                                  card_for_attempt=self.change.card_for_attempt, submit_prediction=self.change.submit_prediction),
+                                  card_for_attempt=self.change.card_for_attempt, submit_prediction=self.change.submit_prediction,
+                                  submit_ticket=self.change.submit_ticket, get_ticket=self.change.get_ticket),
         ))
         self.student = self.login("student")
         self.aid = self.student_attempt(self.student)
@@ -416,9 +417,23 @@ class FlowWithStubsTest(UiTest):
         self.assertEqual(self.change.predictions[0], {"change_set": ["A2"], "keep_set": ["A8", "A9"], "reasons": {"A2": "R3 の期間が変わる"},
                                                       "none_change": False, "none_keep": False})
 
-        # 予測の確定後は変更票の案と推奨を見せる（L4 は確定後だけ options を返す）
+        # 予測の確定後でも、変更票の前は対応案と推奨を見せない（interfaces §9.10）
         card = self.student.get(f"/ui/attempts/{self.aid}/change")
         self.assertEqual(card.status, 200)
+        for text in ("O1", "定数を1か所で変える", "Recommended", "既存の期限の保存に頼る"):
+            self.assertNotIn(text, card.text)
+        self.assertNotIn(SECRET_MARKER, card.text)
+
+        # 変更票を画面から確定すると、対応案と推奨が見える
+        ticket_page = self.student.get(f"/ui/attempts/{self.aid}/ticket").text
+        fields = {"request_id": hidden_value(ticket_page, "request_id"), "revision": hidden_value(ticket_page, "revision"),
+                  "variant": "14 日から 21 日", "invariant": "冊数の上限", "affected": "R3 A2", "recommendation": "1",
+                  "reason": "R3 の期間だけが変わる", "cost": "設定が増える"}
+        for n in (1, 2, 3):
+            fields[f"option_title_{n}"] = f"案{n}"
+            fields[f"option_cost_{n}"] = f"代償{n}"
+        self.assertEqual(form_post(self.student, f"/ui/attempts/{self.aid}/ticket", fields).status, 303)
+        card = self.student.get(f"/ui/attempts/{self.aid}/change")
         for text in ("O1", "定数を1か所で変える", "Recommended", "既存の期限の保存に頼る"):
             self.assertIn(text, card.text)
         self.assertNotIn(SECRET_MARKER, card.text)

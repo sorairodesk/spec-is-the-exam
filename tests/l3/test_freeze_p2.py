@@ -17,7 +17,7 @@ from unittest import mock
 
 from l3helpers import MATERIALS, dev_spec
 from n1 import change, specgate
-from n1.contracts import AttemptState, CaseResult, RunResult, StepObservation
+from n1.contracts import AttemptState, CaseResult, RunResult, StateConflict, StepObservation
 from n1.core import canonical
 from n1.core.db import new_id
 from n1.mutation import directory_reader, load_template
@@ -28,6 +28,17 @@ TEMPLATE_ID = "MUT-C2-A2-01"
 P2_CODE = (MATERIALS / "reference" / "c2" / "library_submission.py").read_bytes().decode("utf-8")
 P2_TESTS = {"test_a.py": "def test_a():\n    pass\n"}
 PREDICTION = dict(change_set=["A2"], keep_set=["A8", "A9"], reasons={"A2": "R3 の期間が変わる"})
+TICKET = dict(
+    variant="貸出期間が変わる",
+    invariant="冊数の上限は変えない",
+    affected=["R3", "A2"],
+    options=[{"title": "期間を設定値にする", "cost": "設定の管理が増える"},
+             {"title": "期間を定数で直す", "cost": "次の変更でまた直す"},
+             {"title": "期間を会員種別ごとに持つ", "cost": "分岐が増える"}],
+    recommendation=1,
+    reason="R3 の期間だけが変わるので、期間を設定値にして冊数の上限には触れない",
+    cost="設定値の管理が増える",
+)
 
 
 def _template():
@@ -138,10 +149,17 @@ class P2Flow(ServiceTestBase):
         change.release(self.conn, ev["exam_version_id"], prof[0]["user_id"])
         self.assertEqual(self.state(), ("CHANGE_OPEN", 3))
 
-    def predict(self):
+    def predict(self, *, with_ticket=True):
         att = change.submit_prediction(self.conn, self.aid, actor_id=self.uid, request_id="pred",
                                        expected_revision=3, **PREDICTION)
         self.assertEqual((att.state, att.revision), (AttemptState.REVISING, 4))
+        if with_ticket:  # P2 の凍結の前に変更票を出す（interfaces §9.10）
+            self.ticket()
+
+    def ticket(self):
+        _, replayed = change.submit_ticket(self.conn, self.aid, self.uid, TICKET, request_id="tk",
+                                           expected_revision=4)
+        self.assertFalse(replayed)
 
     def original_sha(self):
         return hashlib.sha256(P2_CODE.encode("utf-8")).hexdigest()
@@ -415,6 +433,37 @@ class FreezeP2Test(P2Flow):
         self.predict()
         self.assertEqual(self.status_of(self.freeze2, rev=3, quiz_runner=runner), 409)  # revision 違い
         self.assertEqual(runner.calls, [])
+
+    # ------------------------------------------------------------ 変更票（interfaces §9.10）
+
+    def test_freeze_without_ticket_is_409_and_leaves_nothing(self):
+        """変更票がなければ P2 の凍結は 409。snapshot も Run も Quiz も作らず、状態も変えない。"""
+        self.revising()
+        self.predict(with_ticket=False)
+        runner = FakeQuizRunner(self.original_sha())
+        before_runs = len(self.rows("SELECT run_id FROM runs"))
+        with self.assertRaises(StateConflict) as ctx:
+            self.freeze2(quiz_runner=runner)
+        self.assertIn("変更票", str(ctx.exception))
+        self.assertEqual(self.state(), ("REVISING", 4))
+        self.assertEqual(self.rows("SELECT snapshot_id FROM snapshots WHERE phase='P2'"), [])
+        self.assertEqual(len(self.rows("SELECT run_id FROM runs")), before_runs)
+        self.assertEqual(self.rows("SELECT quiz_id FROM quizzes"), [])
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(self.contract.calls[-1]["purpose"], "p1_contract")  # P2 の契約実行は呼ばれていない
+
+    def test_http_freeze_without_ticket_is_409_then_proceeds_after_ticket(self):
+        self.revising()
+        self.predict(with_ticket=False)
+        body = {"spec": dev_spec(2), "code_files": {"library_submission.py": P2_CODE}, "test_files": P2_TESTS}
+        r = self.student.post(f"/attempts/{self.aid}/freeze", json_body=body, headers=self.h("f2", 4))
+        self.assertEqual(r.status, 409, r.text)
+        self.assertEqual(self.state(), ("REVISING", 4))
+        self.assertEqual(self.rows("SELECT snapshot_id FROM snapshots WHERE phase='P2'"), [])
+        self.ticket()
+        final, replayed = self.freeze2(quiz_runner=FakeQuizRunner(self.original_sha()))
+        self.assertFalse(replayed)
+        self.assertEqual(self.state(), ("PREDICTING", 5))
 
     def test_http_freeze_in_fake_mode_returns_202(self):
         """fake の実行器が infra_error を返すと 202（準備保留）。同じ本文の再送で PREDICTING まで進む（200）。"""
