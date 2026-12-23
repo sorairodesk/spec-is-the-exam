@@ -24,7 +24,7 @@
 | POST /exam_versions/{exam_version_id}/amendments/plan | 教授 | 本文 {item_id, new_acceptance, reason}。影響対象と M5 の新旧、plan_sha（書かない）。ETag は追記の数 |
 | POST /exam_versions/{exam_version_id}/amendments | 教授 | 本文に plan_sha を足して承認。RubricAmendment を追記。If-Match は追記の数 |
 | GET  /exam_versions/{exam_version_id}/amendments | 教授 | 追記の一覧（承認順）。ETag は追記の数 |
-| GET  /amendments/{amendment_id} | 教授 | 追記の内容・sha256 の照合・再計算の進み具合 |
+| GET  /amendments/{amendment_id} | 教授 | 追記の内容・sha256 の照合・再計算の進み具合。本文の recalc_requests と ETag が再計算の要求の数（recalc の If-Match に使う） |
 | POST /amendments/{amendment_id}/recalc | 教授 | 影響対象の再計算（承認時に固定した対象。答案ごとに冪等、失敗は未完に残して再試行）。先の改訂の再計算が終わるまで 409。If-Match は再計算の要求の数 |
 | GET  /attempts/{attempt_id}/amendments | 教授・本人 | 改訂の通知。本人は FINAL の前は理由と異議の窓口だけ |
 
@@ -285,9 +285,10 @@ def _points_put(req: Request) -> Response:
         user = require_user(req, conn)
         ev = _professor_exam_version(conn, req, user.user_id)
         request_id, count = mutation_headers(req)
-        view = points_mod.save_points(conn, ev.exam_version_id, req.json(), actor_id=user.user_id,
-                                      expected_count=count, resolver=_resolver(req), request_id=request_id)
-        return Response.json(view, headers=_headers(False, view["versions"]))
+        view, replayed = points_mod.save_points_replayed(
+            conn, ev.exam_version_id, req.json(), actor_id=user.user_id,
+            expected_count=count, resolver=_resolver(req), request_id=request_id)
+        return Response.json(view, headers=_headers(replayed, view["versions"]))
 
 
 # 仕様書は /exam-versions/、既存の M9・amendments は /exam_versions/。両方で受ける
@@ -400,7 +401,8 @@ def get_amendments(req: Request) -> Response:
 def get_amendment(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
-        return Response.json(_professor_amendment(conn, req, user.user_id))
+        view = _professor_amendment(conn, req, user.user_id)
+        return Response.json(view, headers=_headers(False, view["recalc_requests"]))
 
 
 @router.post("/amendments/{amendment_id}/recalc")

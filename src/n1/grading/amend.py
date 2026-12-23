@@ -287,6 +287,7 @@ def get_amendment(conn: sqlite3.Connection, amendment_id: str) -> dict:
     view = next(a for a in keys_mod.amendments(conn, row["exam_version_id"]) if a["amendment_id"] == amendment_id)
     view["sha256_ok"] = _record_sha(view) == view["sha256"]
     view["recalc"] = recalc_status(conn, amendment_id)
+    view["recalc_requests"] = recalc_request_count(conn, amendment_id)   # POST recalc の If-Match に使う
     return view
 
 
@@ -306,8 +307,26 @@ def frozen_targets(conn: sqlite3.Connection, amendment_id: str) -> list[dict]:
     """承認時に固定した再計算の対象（答案 ID 順）。承認後に予測を出した答案は含まない。"""
     rows = conn.execute("SELECT * FROM rubric_amendment_targets WHERE amendment_id=? ORDER BY attempt_id",
                         (amendment_id,)).fetchall()
+    if not rows:
+        return _targets_from_approval(conn, amendment_id)
     return [{"attempt_id": r["attempt_id"], "state": r["state"], "m5_old": json.loads(r["m5_old_json"]),
              "m5_new": json.loads(r["m5_new_json"]), "changed": bool(r["changed"])} for r in rows]
+
+
+def _targets_from_approval(conn: sqlite3.Connection, amendment_id: str) -> list[dict]:
+    """対象の行がない以前の改訂：承認の応答（idempotency に残る計画）の対象を使う。行は書き足さない。"""
+    row = conn.execute("SELECT exam_version_id FROM rubric_amendments WHERE amendment_id=?", (amendment_id,)).fetchone()
+    if row is None:
+        return []
+    for r in conn.execute("SELECT response_json FROM idempotency WHERE scope=?",
+                          (amend_scope(row["exam_version_id"]),)).fetchall():
+        response = json.loads(r["response_json"]).get("response") or {}
+        if (response.get("amendment") or {}).get("amendment_id") == amendment_id:
+            targets = (response.get("plan") or {}).get("targets") or []
+            return sorted(({"attempt_id": t["attempt_id"], "state": t["state"], "m5_old": t["m5_old"],
+                            "m5_new": t["m5_new"], "changed": bool(t["changed"])} for t in targets),
+                          key=lambda t: t["attempt_id"])
+    return []
 
 
 def recalc_status(conn: sqlite3.Connection, amendment_id: str) -> dict:

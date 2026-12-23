@@ -94,7 +94,12 @@ def _view(conn: sqlite3.Connection, exam_version_id: str, rubric: rubric_mod.Rub
     }
 
 
-def save_points(
+def save_points(conn: sqlite3.Connection, exam_version_id: str, body: Any, **kwargs: Any) -> dict:
+    """save_points_replayed の応答だけを返す（再送かどうかが要らない呼び出し側向け）。"""
+    return save_points_replayed(conn, exam_version_id, body, **kwargs)[0]
+
+
+def save_points_replayed(
     conn: sqlite3.Connection,
     exam_version_id: str,
     body: Any,
@@ -103,8 +108,8 @@ def save_points(
     expected_count: int,
     resolver: Resolver | None = None,
     request_id: str | None = None,
-) -> dict:
-    """配点を保存する。教授だけ。合計が 100 でなければ 422、公開後・v1・保存の数の食い違いは 409。
+) -> tuple[dict, bool]:
+    """配点を保存する。(応答, 再送か)。教授だけ。教授だけ。合計が 100 でなければ 422、公開後・v1・保存の数の食い違いは 409。
 
     request_id（X-Request-Id）を渡すと冪等になる（interfaces §8）。実行者・操作・本文ハッシュ・応答を
     保存と同じ取引で idempotency に書き、再送は版の照合より先に処理して同じ応答を返す。
@@ -122,14 +127,14 @@ def save_points(
     if request_id is not None:
         replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=actor_id, operation=OPERATION)
         if replay is not None:
-            return replay["response"]
+            return replay["response"], True
     conn.execute("BEGIN IMMEDIATE")
     try:
         if request_id is not None:
             replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=actor_id, operation=OPERATION)
             if replay is not None:
                 conn.execute("ROLLBACK")
-                return replay["response"]
+                return replay["response"], True
         # 公開前かどうかと追記を同じ取引で確かめる（確かめたあとに attempt が進むのを防ぐ）
         if is_published(conn, exam_version_id):
             raise StateConflict("公開後（FROZEN 以降の attempt がある）は配点を変えられない")
@@ -151,4 +156,4 @@ def save_points(
         if conn.in_transaction:
             conn.execute("ROLLBACK")
         raise
-    return view
+    return view, False
