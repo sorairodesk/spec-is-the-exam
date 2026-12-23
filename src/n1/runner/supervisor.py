@@ -654,7 +654,7 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
         _try_write(rdir, rec)
         return res
     # 再実行は独立した run_id を持つ（1 Run につき 1 破棄 worker）。イメージは初回の Image ID に固定する
-    retry_run_id = "%s-%s" % (run_id[:100], RETRY_DIR)
+    retry_run_id = _retry_run_id(run_id)
     pinned = rec.image_digest.removeprefix("sha256:")
     retry_scripts = [s for s in case_scripts if s["case_id"] in timed_out]
     common2 = dict(common, run_id=retry_run_id, image=pinned)
@@ -672,7 +672,15 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
                          res2.image_digest, limits_id, res2.cases, res2.started_at_utc, res2.ended_at_utc,
                          res2.supervisor_log_ref)
         rec.retry["second_status"], rec.retry["second_infra_reason"] = res2.status, res2.infra_reason
-    _try_write(rdir, rec)
+    # 両方の監督記録（初回と再実行）を必ず保存する。保存できなければ対応を残せないので infra_error にする
+    try:
+        _write_record(os.path.join(rdir, RETRY_DIR), rec2)
+        _write_record(rdir, rec)
+    except OSError as e:
+        return RunResult(run_id, "n1.run/v1", "infra_error",
+                         "retry supervisor record could not be saved: %s" % e, res.image_digest, limits_id,
+                         res.cases, res.started_at_utc, res2.ended_at_utc or res.ended_at_utc,
+                         res.supervisor_log_ref)
     if res2.status != "ok":
         reason = "retry of case_timeout cases %s failed: %s" % (",".join(timed_out), res2.infra_reason)
         return RunResult(run_id, "n1.run/v1", "infra_error", reason, res.image_digest, limits_id, res.cases,
@@ -681,6 +689,15 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     merged = tuple(second.get(c.case_id, c) if c.case_id in timed_out else c for c in res.cases)
     return RunResult(run_id, "n1.run/v1", "ok", None, res.image_digest, limits_id, merged,
                      res.started_at_utc, res2.ended_at_utc, res.supervisor_log_ref)
+
+
+def _retry_run_id(run_id: str) -> str:
+    """再実行の run_id。初回と必ず別で、128 文字の上限の中に収める。長いときは元の ID のハッシュを入れる。"""
+    plain = "%s-%s" % (run_id, RETRY_DIR)
+    if len(plain) <= 128:
+        return plain
+    h = hashlib.sha256(run_id.encode()).hexdigest()[:16]
+    return "%s-%s-%s" % (run_id[:90], h, RETRY_DIR)
 
 
 def _try_write(rdir: str, rec: ContainerRecord) -> None:

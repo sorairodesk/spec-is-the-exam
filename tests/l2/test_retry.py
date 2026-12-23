@@ -138,6 +138,52 @@ class RetryFakeTest(unittest.TestCase):
         self.assertEqual((rec["retry"]["first_run_id"], rec["retry"]["retry_run_id"]), ("r1", "r1-retry1"))
         self.assertEqual(self.record(res, supervisor.RETRY_DIR)["run_id"], "r1-retry1")
 
+    def test_long_run_id_gets_distinct_retry_id_within_limit(self):
+        # 初回と同じ ID になる、先頭 100 文字が共通で別の Run と衝突する、128 文字を超える、のどれもないこと
+        a = "a" * 100 + "-retry1"
+        b = "a" * 100 + "-retry2"
+        ids = {}
+        for rid in (a, b, "a" * 128):
+            self.calls.clear()
+            self.go([{"c2": "case_timeout"}, {}], run_id=rid)
+            first, second = self.calls
+            self.assertEqual(first["run_id"], rid)
+            self.assertNotEqual(second["run_id"], rid)
+            self.assertTrue(supervisor.is_safe_id(second["run_id"]), second["run_id"])
+            self.assertLessEqual(len(second["run_id"]), 128)
+            ids[rid] = second["run_id"]
+        self.assertEqual(len(set(ids.values())), 3)
+
+    def test_retry_record_save_failure_is_infra_error(self):
+        orig = supervisor._write_record
+        seen = []
+
+        def flaky(record_dir, rec):
+            # 偽の container が 1 回書いたあと、run_cases が確定させる 2 回目の保存で失敗させる
+            if os.path.basename(record_dir.rstrip("/")) == supervisor.RETRY_DIR:
+                seen.append(record_dir)
+                if len(seen) >= 2:
+                    raise OSError(28, "No space left on device")
+            return orig(record_dir, rec)
+
+        with mock.patch.object(supervisor, "_write_record", flaky):
+            res = self.go([{"c2": "case_timeout"}, {}])
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("record", res.infra_reason)
+        self.assertEqual(self.outcomes(res)["c2"], "case_timeout")
+
+    def test_first_record_save_failure_after_retry_is_infra_error(self):
+        orig = supervisor._write_record
+
+        def flaky(record_dir, rec):
+            if rec.retry and rec.retry.get("enabled"):
+                raise OSError(28, "No space left on device")
+            return orig(record_dir, rec)
+
+        with mock.patch.object(supervisor, "_write_record", flaky):
+            res = self.go([{"c2": "case_timeout"}, {}])
+        self.assertEqual(res.status, "infra_error")
+
     def test_image_digest_mismatch_does_not_merge(self):
         orig = supervisor._run_once
         n = []
