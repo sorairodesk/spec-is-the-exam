@@ -196,9 +196,13 @@ class FreezeP2Test(P2Flow):
         self.assertEqual(len(self.rows("SELECT * FROM gate_runs WHERE snapshot_id=?", final["snapshot_id"])), 1)
 
         # 契約実行は取引の外で P2・F2P・P2P の順
-        p2_calls = [c for c in self.contract.calls if c["purpose"] != "p1_contract"]
+        p2_calls = [c for c in self.contract.calls if c["snapshot_id"] == final["snapshot_id"]]
         self.assertEqual([c["purpose"] for c in p2_calls], ["p2_contract", "f2p", "p2p"])
-        self.assertTrue(all(c["snapshot_id"] == final["snapshot_id"] and not c["in_transaction"] for c in p2_calls))
+        self.assertTrue(all(not c["in_transaction"] for c in p2_calls))
+        # P1 の snapshot には、そのあとに p2_contract が1回（interfaces §9.17）
+        p1_id = p1["snapshot_id"]
+        self.assertEqual([c["purpose"] for c in self.contract.calls if c["snapshot_id"] == p1_id],
+                         ["p1_contract", "p2_contract"])
         self.assertEqual(set(final["contracts"]), {"p2_contract", "f2p", "p2p"})
 
         quizzes = self.rows("SELECT * FROM quizzes WHERE attempt_id=? ORDER BY slot", self.aid)
