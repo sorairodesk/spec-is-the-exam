@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS recalc_claims (
   seq INTEGER NOT NULL CHECK (seq >= 1),
   body_sha TEXT NOT NULL,
   actor_id TEXT NOT NULL REFERENCES users(user_id),
-  claimed_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   PRIMARY KEY (amendment_id, request_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS recalc_claims_seq ON recalc_claims(amendment_id, seq);
