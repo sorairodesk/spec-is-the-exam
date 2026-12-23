@@ -149,7 +149,7 @@ class RunResult:
     supervisor_log_ref: str
 ```
 
-- ケースごとの資源超過・時間切れは `outcome` で表し、`status` は `ok` のままにする。`infra_error` は worker 全体の起動失敗・ホスト障害・監督の異常のときだけ（P2-6 の推奨。§5.1 への追記は Day 3 に Duet の承認を得る）。
+- ケースごとの資源超過・時間切れは `outcome` で表し、`status` は `ok` のままにする。`infra_error` は worker 全体の起動失敗・ホスト障害・監督の異常のときだけ（P2-6。12/23 22:00 に利用者が承認し、§5.1 に追記した）。
 - `malformed`：構造化チャネルの形式違反・nonce 不一致・重複。`missing`：結果が来なかった。どちらも判定は「無効」（不合格でも合格でもない）。
 - 比較（期待値との照合）は監督側の `n1.runner.compare(case_expected, case_result) -> CaseVerdict` で行う。`CaseVerdict = {"case_id", "verdict": "pass|fail|invalid", "diff": [...]}`。
 - F2P/P2P の分類：`n1.runner.classify(p1: CaseVerdict, p2: CaseVerdict, purpose) -> str`。F2P は `achieved`（fail→pass）、`already_satisfied`（pass→pass）、`not_achieved`（→fail）。P2P は `kept`（pass→pass）、`new_regression`（pass→fail）、`inherited_defect`（fail→fail）、`fixed_existing`（fail→pass）。どちらかが `invalid` なら `undetermined`（設計 §5）。
@@ -234,7 +234,7 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 ### L4 `n1.change`・`n1.mutation`
 - `release(conn, exam_version_id, actor) -> ChangeRelease`、`record_view(conn, attempt_id)`
 - `score_prediction(selected_change, selected_keep, key_change, key_keep) -> (Fraction, Fraction)`（設計 §5 の Jaccard 式、各5点）
-- `build_quiz_pair(p2_code_files, template, *, runner) -> QuizPair | FallbackDecision`（ペア単位で採用か参照へ切替。`fallback_reason ∈ {p2_contract_fail, ast_unmatched, witness_fail}`。worker の `infra_error` は理由にせず準備保留）
+- `build_quiz_pair(p2_code_files, template, *, runner) -> QuizPair | FallbackDecision`（ペア単位で採用か参照へ切替。`fallback_reason ∈ {p2_contract_fail, ast_unmatched, witness_fail}`。worker の `infra_error` は理由にせず準備保留。学生の原版が YES/NO 入力でケース単位の時間・メモリ上限を超えたら `p2_contract_fail`＝12/23 22:00 の利用者の決定）
 - AST 変換は4種：`boundary`（比較演算子・定数の境界）、`initial_value`（定数・既定値）、`order`（並べ替えの向き）、`exception`（例外の送出を成功に）（P2-4）。
 
 ### L5 `n1.grading`
@@ -418,7 +418,7 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 **画面（L6）**
 - P1 と P2 の提出画面に、貼り付けのほか、フォルダ（`webkitdirectory`）か ZIP のアップロードと、GitHub の URL・ref の欄を置く。同時に使えるのは1つ。
 - 取り込みの結果（コードとテストのファイルの一覧、skipped、GitHub の SHA）を凍結の結果の画面に出す。
-- 空の提出（どの方法も使わない）は、今は保存済みの生成物で凍結する逃げ道として残す（デモの手順のため）。学生に必ず出させるかどうかは、Duet と利用者の判断を待つ。
+- 空の提出（どの方法も使わない）は受け付けない。学生には提出を必須にする。保存済みの生成物で補う動作は、デモ用と分かるボタンに分ける（12/23 22:00 利用者の決定。実装は次の回）。
 
 ### 9.9 配点の設定と、記述・スライドの人手の採点（12/22 17:xx 決定。利用者の 15:46 の承認による）
 
@@ -504,7 +504,7 @@ PC が混むと、正しい答案の1ケースが実時間の上限（3秒）に
 - 両方の監督記録と、再実行したケースを残す。
 - 上限の値、期待値、封印、イメージは変えない。無限ループの答案は2回とも時間切れになり、不合格のまま。
 - 残る弱点：混雑が続けば2回とも当たる。たまに遅くなる答案には少し有利になる。
-- P2-6（学生原版の上限超過を `p2_contract_fail` にする）を入れるなら、この再実行を先に入れる。逆の順だと、混雑による時間切れが参照ペアへの切り替えになる。
+- P2-6（学生原版の上限超過を `p2_contract_fail` にする）は 12/23 22:00 に利用者が承認した。この再実行のあとの結果で判定する（#56 は取り込み済み）。逆の順だと、混雑による時間切れが参照ペアへの切り替えになる。
 
 CPU 上限（12/23 15:10 利用者の決定。30秒のまま変えない）：混雑時に、P1 の30件が Run 全体の CPU 上限（30秒）を使い切り、正しい答案が `infra_error` になることがある（調査では5回中2回）。30件を2つの worker に分ける案も、CPU の枠が実質増えるので行わない。ほかの重い処理がない時間に検収し、`case_timeout` と `infra_error` の件数を記録する。
 
@@ -557,7 +557,7 @@ CPU 上限（12/23 15:10 利用者の決定。30秒のまま変えない）：�
 - JSON はリポジトリの中に書けない。版の照合は開封の前に済ませる。封印時の一覧との一致を、合格の必須条件にする。
 - G6 の回答は、固定した教材と設計から作る。製品が返した鍵は回答に使わず、別に照合する。
 - 附表 T7 は、隔離できないときにコードが動かないことと、契約点が保留されることを照合する。凍結の要求を受け付けたうえでのこの動作は、T7 に合うとみなす（12/23 15:10 利用者の決定）。照合の結果で合否を出し、「未評価」に固定しない。
-- G1 の開封で、封印した holdout と開発用の例との重なりが見つかったら、重なった分を除き、その件数を公表する。陽性か陰性の数が足りなくなった規則は「未達」と書く（12/23 15:10 利用者の決定。開封の前に記録）。
+- G1 の開封で、封印した holdout と開発用の例との重なりが見つかったら、重なった分を除き、その件数を公表する。陽性か陰性の数が足りなくなった規則は「未達」と書く（12/23 15:10 利用者の決定。開封の前に記録）。除く単位は仕様で、重なった文を含む仕様を丸ごと除く（12/23 22:00 利用者の決定。開封の前に記録）。
 
 **統合のときに追認したこと**
 - スライド（L3）：GET は既存の ref を書き換えない。DB にある提出の ref が欠けているときだけ、GET で補ってよい。
