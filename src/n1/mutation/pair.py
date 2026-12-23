@@ -4,17 +4,21 @@
 
 | 段 | 失敗したとき |
 |---|---|
-| 原版の YES・NO 入力が期待値どおりに完走しない | `p2_contract_fail` |
+| 原版の YES・NO 入力が期待値どおりに完走しないか、ケースの時間・メモリ上限を超える | `p2_contract_fail` |
 | 対象位置が一意に決まらない | `ast_unmatched` |
 | 変異版の公開 API・YES の差・NO の一致・witness のどれかが成立しない | `witness_fail` |
 
 worker の `infra_error`、2 つの Run のイメージ・上限の食い違い、参照ペアの失敗は理由にせず、
 `PreparationPending`（準備保留）にする。
 
-学生コードの観測が「ケース単位の上限超過」（case_timeout・case_memory・case_output_limit）や
-構造化チャネルの破損（malformed・missing）で、契約の失敗とも成立とも言えないときは、
-`UndecidedPolicy` を送出する。扱いはレビュー P2-6 の決定（§5.1 への追記、Duet の承認待ち）に
-よるので、ここでは仮の分類をしない。
+P2-6 の分類（§5.1 の追記、interfaces §9.19。12/23 22:00 の利用者の決定）。
+
+- 原版の YES・NO 入力が case_timeout・case_memory で終わったら `p2_contract_fail`。時間切れは、
+  実行器（`run_cases`）が行う 1 回の再実行のあとの結果で見る。L4 では再実行しない。
+- 原版の case_output_limit・malformed・missing と、変異後の検証（原版の witness を含む）が完走しない
+  場合は `UndecidedPolicy` を送出する（準備保留）。
+- 原版に確かな不合格が 1 件でもあれば `p2_contract_fail`。確かな不合格がなく、決められない分類が
+  1 件でも混ざれば `UndecidedPolicy`。
 
 学生コードはホストで import も exec もしない。実行は runner（既定は L2 の `n1.runner.run_cases`）が
 隔離 worker で行う。
@@ -33,7 +37,8 @@ from . import transforms as T
 from .template import MutationTemplate, Reader
 
 Runner = Callable[..., RunResult]
-LIMIT_OUTCOMES = ("case_timeout", "case_memory", "case_output_limit")
+# 原版の YES・NO 入力でこの結果なら p2_contract_fail（P2-6）。case_output_limit は含めない
+ORIGINAL_FAIL_LIMITS = ("case_timeout", "case_memory")
 
 
 class PreparationPending(Exception):
@@ -46,7 +51,7 @@ class PreparationPending(Exception):
 
 
 class UndecidedPolicy(Exception):
-    """分類の規則が未決（P2-6）。仮置きせず、呼び出し側で止めて報告する。"""
+    """分類を決めない結果（P2-6）や並び順の未定義。仮置きせず、呼び出し側が準備保留にする。"""
 
     def __init__(self, reason: str, detail: Any = None):
         super().__init__("%s: %s" % (reason, detail))
@@ -213,12 +218,14 @@ def build_quiz_pair(p2_code_files: dict[str, bytes], template: MutationTemplate,
     # 1. 原版の契約（YES・NO 入力）
     contract = {r: _verdict(orig, template.cases[r], "original") for r in ("yes", "no")}
     failed = [r for r, v in contract.items() if _definite_fail(v)]
+    pending = [(r, v[1]) for r, v in contract.items() if _undecided(v)]
+    if not failed and pending:
+        if any(outcome not in ORIGINAL_FAIL_LIMITS for _, outcome in pending):
+            raise UndecidedPolicy("original_not_completed", {"template_id": template.template_id, "cases": pending})
+        failed = [r for r, _ in pending]
     if failed:
         return FallbackDecision(template.template_id, "p2_contract_fail",
                                 tuple((r, contract[r][2]) for r in failed), orig_id, None)
-    pending = [(r, v[1]) for r, v in contract.items() if _undecided(v)]
-    if pending:
-        raise UndecidedPolicy("original_not_completed", {"template_id": template.template_id, "cases": pending})
 
     # 2. AST 位置特定
     if made is None and transform_error is None:
