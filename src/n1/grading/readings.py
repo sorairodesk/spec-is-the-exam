@@ -245,6 +245,8 @@ def timing_view(conn: sqlite3.Connection, attempt_id: str) -> dict:
     """D2：公開→初回閲覧と、初回閲覧→改訂提出（P2 の snapshot）を別々の秒数で返す。欠けていれば None。
 
     extended は、配慮の記録があるか、この試験版の最も早い締切より締切が後ろのとき真。配慮の中身は返さない。
+    disrupted は、この答案に infra_error の Run が1つでもあれば真（延長とは別の印）。診断だけに使う P1 側の
+    p2_contract の Run（§9.17）は数えない。
     並べ替えや順位には使わない。
     """
     att = conn.execute("SELECT exam_version_id, deadline_utc, accommodation_json FROM attempts WHERE attempt_id=?",
@@ -260,8 +262,12 @@ def timing_view(conn: sqlite3.Connection, attempt_id: str) -> dict:
     earliest = conn.execute("SELECT MIN(deadline_utc) FROM attempts WHERE exam_version_id=? AND deadline_utc IS NOT NULL",
                             (att["exam_version_id"],)).fetchone()[0]
     later = _gap(earliest, att["deadline_utc"]) if earliest and att["deadline_utc"] else None
+    disrupted = conn.execute(
+        "SELECT 1 FROM runs WHERE attempt_id=? AND status='infra_error'"
+        " AND NOT (purpose='p2_contract' AND IFNULL(phase, '')='P1') LIMIT 1", (attempt_id,)).fetchone()
     return {
         "release_to_first_view_seconds": _gap(view["released_at_utc"], first_viewed) if view else None,
         "first_view_to_revision_seconds": _gap(first_viewed, p2["created_at_utc"]) if p2 else None,
         "extended": _has_accommodation(att["accommodation_json"]) or bool(later),
+        "disrupted": disrupted is not None,
     }

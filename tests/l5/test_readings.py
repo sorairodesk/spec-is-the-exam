@@ -231,6 +231,33 @@ class TimingTest(ReadingsBase):
         self.assertFalse(readings.timing_view(self.conn, "x5")["extended"])          # 空の配慮は延長ではない
 
 
+class DisruptedTest(ReadingsBase):
+    def add_run(self, aid, purpose, phase, status):
+        self.conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json, created_at_utc)"
+            " VALUES (?,'ev1',?,?,?,?,'{}','2026-12-23T00:00:00Z')", (self.rid(), aid, purpose, phase, status))
+
+    def disrupted(self, aid="a1"):
+        return readings.timing_view(self.conn, aid)["disrupted"]
+
+    def test_only_infra_error_runs_of_this_attempt_count(self):
+        self.add_run("a1", "p1_contract", "P1", "ok")
+        self.add_run("a2", "p1_contract", "P1", "infra_error")
+        self.assertFalse(self.disrupted("a1"))
+        self.assertTrue(self.disrupted("a2"))
+
+    def test_diagnostic_p1_side_run_does_not_count(self):
+        self.add_run("a1", "p2_contract", "P1", "infra_error")
+        self.assertFalse(self.disrupted())
+        self.add_run("a1", "p2_contract", "P2", "infra_error")
+        self.assertTrue(self.disrupted())
+
+    def test_extension_and_disruption_are_separate(self):
+        self.add_run("a1", "mutation", None, "infra_error")
+        timing = readings.timing_view(self.conn, "a1")
+        self.assertEqual((timing["extended"], timing["disrupted"]), (False, True))
+
+
 class D3Test(ReadingsBase):
     def test_value_and_na(self):
         self.assertEqual(machine.d3_value({"p2p": {"kept": 8, "new_regression": 2, "undetermined": 0}}),
