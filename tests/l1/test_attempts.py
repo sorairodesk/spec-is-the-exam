@@ -142,16 +142,32 @@ class AttemptsTest(TempDirTest):
         att = self.go(AttemptState.FROZEN, 1, "r1", effects=base + [(run, ("ok1", "a1", "sp1", "p1_contract", "P1"))])
         self.assertEqual(att.state, AttemptState.FROZEN)
 
-    def test_predicting_needs_change_ticket(self):
-        """REVISING → PREDICTING には変更票が要る。P2 の snapshot と Quiz があっても、票がなければ 409。"""
+    def _to_revising(self):
         for i, (state, actor) in enumerate(PATH[:4]):
             self.go(state, i, f"r{i}", actor=actor)
-        without_ticket = EVIDENCE[AttemptState.PREDICTING][1:]
+
+    def test_predicting_without_ticket_or_p2_snapshot_is_409(self):
+        """変更票も P2 の snapshot もなければ 409（interfaces §9.14）。"""
+        self._to_revising()
         with self.assertRaises(StateConflict) as ctx:
-            self.go(AttemptState.PREDICTING, 4, "r4", effects=without_ticket)
+            self.go(AttemptState.PREDICTING, 4, "r4", effects=[])
         self.assertIn("変更票", str(ctx.exception))
-        self.assertEqual(self.count("snapshots"), 2)  # 入れた P2 も巻き戻る
-        att = self.go(AttemptState.PREDICTING, 4, "r4b")
+        self.assertEqual(self.count("snapshots"), 1)
+        self.assertEqual(attempts.get_attempt(self.conn, "a1").state, AttemptState.REVISING)
+
+    def test_predicting_with_pre_ticket_p2_snapshot_and_quiz_is_allowed(self):
+        """変更票の導入前に凍結した Attempt（P2 の snapshot と Quiz はあり、票はない）は進める。"""
+        self._to_revising()
+        for sql, params in EVIDENCE[AttemptState.PREDICTING][1:]:  # 変更票だけを除く
+            self.conn.execute(sql, params)
+        self.assertEqual(self.count("change_tickets"), 0)
+        att = self.go(AttemptState.PREDICTING, 4, "r4", effects=[])
+        self.assertEqual(att.state, AttemptState.PREDICTING)
+
+    def test_predicting_with_ticket_is_allowed(self):
+        """通常の場合：変更票があれば進める。"""
+        self._to_revising()
+        att = self.go(AttemptState.PREDICTING, 4, "r4")
         self.assertEqual(att.state, AttemptState.PREDICTING)
 
     def test_pending_quiz_score_blocks_ready(self):
