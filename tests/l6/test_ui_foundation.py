@@ -46,8 +46,11 @@ class StringsTest(unittest.TestCase):
             t("no_such_key_for_test")
 
     def test_format_arguments_are_applied_only_when_given(self):
-        self.assertEqual(t("gate_format_rate", num=3, den=4), t("gate_format_rate", num=3, den=4))
-        self.assertNotIn("{num}", t("gate_format_rate", num=3, den=4))
+        # 独立した期待文字列と比べる（分子と分母の入れ替えを検出する）
+        self.assertEqual(t("gate_format_rate", num=3, den=4),
+                         "Format completeness (input to the format check, not a score): 3 / 4")
+        self.assertEqual(t("gate_format_rate", num=4, den=3),
+                         "Format completeness (input to the format check, not a score): 4 / 3")
 
 
 class CssTest(unittest.TestCase):

@@ -30,11 +30,16 @@ def _load(name: str) -> dict[str, str]:
         table = {}
         try:
             data = json.loads((DISPLAY_DIR / name).read_text(encoding="utf-8"))
-            for entry in data.get("entries") or []:
+            entries = data.get("entries")
+            if not isinstance(entries, list):
+                raise ValueError("entries is not a list")
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
                 sha, text = entry.get("source_sha256"), entry.get("text")
                 if isinstance(sha, str) and isinstance(text, str) and text:
                     table.setdefault(sha, text)
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, TypeError):
             table = {}
         _cache[key] = table
     return table

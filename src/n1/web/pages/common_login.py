@@ -7,20 +7,19 @@ from n1.web.components import advance_button, hidden, link_button
 from n1.web.strings import t
 
 
-def login_page(google_enabled: bool = False) -> Raw:
-    # Google のボタンは、サーバーに Google の設定があるときだけ出す
+def login_page(google_enabled: bool = False, demo_enabled: bool = True) -> Raw:
+    # Google のボタンは、サーバーに Google の設定があるときだけ出す。デモのボタンは、デモが有効なときだけ出す
     google = f'<p>{link_button(t("common_login_google"), "/auth/google/start")}</p>' if google_enabled else ""
-    return Raw(
-        '<section class="panel card">'
-        f'{google}'
+    demo = (
         f'<p>{e(t("common_login_intro"))}</p>'
         '<div class="side-by-side">'
         f'<form method="post" action="/ui/login"><h2>{e(t("common_login_student_heading"))}</h2>'
         f'{hidden("role", "student")}{advance_button(t("common_login_student"))}</form>'
         f'<form method="post" action="/ui/login"><h2>{e(t("common_login_professor_heading"))}</h2>'
         f'{hidden("role", "professor")}{advance_button(t("common_login_professor"))}</form>'
-        '</div></section>'
-    )
+        '</div>'
+    ) if demo_enabled else ""
+    return Raw(f'<section class="panel card">{google}{demo}</section>')
 
 
 ERROR_STATUSES = (401, 403, 404, 409, 422, 503)

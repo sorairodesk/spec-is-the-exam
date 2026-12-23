@@ -73,11 +73,27 @@ def stage_links(user: Any) -> dict[int, str] | None:
     return common_stages.stage_links(attempt_id, row["state"])
 
 
+def login_view(req: Request) -> Raw:
+    """ログイン画面。Google とデモは、それぞれ有効なときだけボタンを出す。"""
+    return views.login_page(req.ctx.google is not None, req.ctx.demo is not None)
+
+
+def can_switch_role(user: Any) -> bool:
+    """ロール切り替えを出してよいか。デモが有効で、利用者がデモ用のアカウントのときだけ（app.py の切り替えと同じ条件）。"""
+    req = _CURRENT_REQUEST.get()
+    if req is None or user is None or req.ctx.demo is None:
+        return False
+    with deps.open_db(req) as conn:
+        row = conn.execute("SELECT auth_kind FROM users WHERE user_id=?", (user.user_id,)).fetchone()
+    return row is not None and row["auth_kind"] == "demo"
+
+
 def html_response(title: str, main: Any, *, user: Any = None, notice: str | None = None, status: int = 200,
                   stage: int | None = None) -> Response:
     links = stage_links(user) if stage else None
     return Response.html(
-        views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage, stage_links=links), status)
+        views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage, stage_links=links,
+                     can_switch=can_switch_role(user)), status)
 
 
 def read_form(req: Request) -> dict[str, list[str]]:

@@ -14,18 +14,20 @@ TEMPLATES = Path(__file__).resolve().parent / "templates"
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def user_bar(user: Any) -> Raw:
+def user_bar(user: Any, can_switch: bool = True) -> Raw:
+    """can_switch：ロール切り替えは、デモの利用者（auth_kind が demo）にだけ出す。Google でログインした人には出さない。"""
     if user is None:
         return Raw(f'<span class="user"><a href="/ui/login">{e(t("common_log_in"))}</a></span>')
     is_prof = user.role == "professor"
     role_label = t("common_role_professor") if is_prof else t("common_role_student")
     other = "student" if is_prof else "professor"
     switch_label = t("common_switch_to_student") if is_prof else t("common_switch_to_professor")
+    switch = (f'<form class="inline" method="post" action="/ui/switch">{hidden("role", other)}'
+              f'<button type="submit" class="btn">{e(switch_label)}</button></form>') if can_switch else ""
     return Raw(
         '<span class="user">'
         f'<span>{e(user.display_name)} ({e(role_label)})</span>'
-        f'<form class="inline" method="post" action="/ui/switch">{hidden("role", other)}'
-        f'<button type="submit" class="btn">{e(switch_label)}</button></form>'
+        f'{switch}'
         f'<form class="inline" method="post" action="/ui/logout"><button type="submit" class="btn">{e(t("common_log_out"))}</button></form>'
         '</span>'
     )
@@ -39,7 +41,15 @@ def part_css_names() -> list[str]:
     folder = STATIC / "parts"
     if not folder.is_dir():
         return []
-    return sorted(p.stem for p in folder.glob("*.css") if PART_CSS_NAME.match(p.stem))
+    return sorted(p.stem for p in folder.glob("*.css") if PART_CSS_NAME.match(p.stem) and is_servable(p))
+
+
+def is_servable(path: Path) -> bool:
+    """公開してよいのは、フォルダの中の通常のファイルだけ（ディレクトリとシンボリックリンクは拒否）。"""
+    try:
+        return path.is_file() and not path.is_symlink()
+    except OSError:
+        return False
 
 
 def part_css_links() -> Raw:
@@ -47,7 +57,7 @@ def part_css_links() -> Raw:
 
 
 def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None, stage: int | None = None,
-           stage_links: Mapping[int, str] | None = None) -> str:
+           stage_links: Mapping[int, str] | None = None, can_switch: bool = True) -> str:
     """ページ全体の HTML。stage は学生の画面の段階（1〜8）。指定すると上に 8 本の線を置く。
 
     stage_links（{段階: URL}）があれば、開ける段の線をリンクにする。
@@ -59,7 +69,7 @@ def layout(title: str, main: Raw, *, user: Any = None, notice: str | None = None
         demo_note=t("common_demo_note"),
         part_css=part_css_links(),
         stage=stage_bar(stage, links=stage_links) if stage else Raw(""),
-        user_bar=user_bar(user),
+        user_bar=user_bar(user, can_switch),
         notice=Raw(f'<p class="notice" role="status">{e(notice)}</p>') if notice else Raw(""),
         main=main,
     )

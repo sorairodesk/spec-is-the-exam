@@ -8,7 +8,7 @@ from n1.api import app as core_app
 from n1.api import deps
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
-from n1.web import views
+from n1.web import layout, views
 from n1.web.strings import t
 
 router = Router()
@@ -43,14 +43,20 @@ def static_part(req: Request) -> Response:
     stem = name[:-4] if name.endswith(".css") else None
     if stem is None or stem not in views.part_css_names():
         return Response(404, b"not found", "text/plain; charset=utf-8")
-    data = (views.STATIC / "parts" / f"{stem}.css").read_bytes()
+    path = views.STATIC / "parts" / f"{stem}.css"
+    try:
+        if not layout.is_servable(path):
+            return Response(404, b"not found", "text/plain; charset=utf-8")
+        data = path.read_bytes()
+    except OSError:
+        return Response(404, b"not found", "text/plain; charset=utf-8")
     return Response(200, data, "text/css; charset=utf-8")
 
 
 @router.get("/ui/login")
 @common.page
 def login_form(req: Request) -> Response:
-    return common.html_response(t("home_login_title"), views.login_page(req.ctx.google is not None))
+    return common.html_response(t("home_login_title"), common.login_view(req))
 
 
 @router.post("/ui/login")
