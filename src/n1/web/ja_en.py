@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 
 from n1.web.display_en import student_text
+from n1.web.format import state_label
+from n1.web.ja_en_errors import translate
 
 # ---------------------------------------------------------------- 変異クイズの設問
 
@@ -50,14 +52,31 @@ def quiz_text(original):
 
 # ---------------------------------------------------------------- M9 の分類の理由
 
+_DIAGNOSTICS = {"①": "format vs. prediction gap", "②": "part change"}
+
+
+def _part_change_na(reason: str) -> str:
+    from n1.web.pages.prof_m8 import na_text
+
+    if reason == "理由なし":
+        return "No reason was recorded."
+    return na_text(reason)
+
+
+def _waiting(state: str) -> str:
+    return state_label(state) or state
+
+
 _M9_WHOLE = (
     (re.compile(r"^要確認なし$"), lambda m: "Nothing flagged"),
-    (re.compile(r"^採点待ち（(.*)）$", re.S), lambda m: f"Waiting for grading ({m[1]})"),
-    (re.compile(r"^M8 の記録がない$"), lambda m: "No M8 record"),
+    (re.compile(r"^採点待ち（(.*)）$", re.S), lambda m: f"Waiting for grading ({_waiting(m[1])})"),
+    (re.compile(r"^M8 の記録がない$"), lambda m: "No diagnostics recorded"),
     (re.compile(r"^M8 の②を算出できない（(.*)）$", re.S),
-     lambda m: f"M8 ② cannot be computed ({'no reason' if m[1] == '理由なし' else m[1]})"),
-    (re.compile(r"^締切より後に READY になった（次のバッチ）$"), lambda m: "Became READY after the cutoff (next batch)"),
-    (re.compile(r"^M8 (.+) が要確認$"), lambda m: f"M8 {m[1].replace('・', ', ')} flagged for review"),
+     lambda m: f"The part change cannot be computed. {_part_change_na(m[1])}"),
+    (re.compile(r"^締切より後に READY になった（次のバッチ）$"),
+     lambda m: "Became ready to finalize after the cutoff (next batch)"),
+    (re.compile(r"^M8 (.+) が要確認$"),
+     lambda m: "Flagged for review: " + ", ".join(_DIAGNOSTICS.get(k, k) for k in m[1].split("・"))),
 )
 
 
@@ -80,23 +99,26 @@ _LISTED = (  # 「前置き: 項目、項目」の形。項目は未判定の理
      "An amendment has not been recalculated. Recalculate before finalizing: "),
 )
 _ERROR_WHOLE = (
-    (re.compile(rf"^{_STATE} から {_STATE} へは遷移できない$"), lambda m: f"Cannot move from {m[1]} to {m[2]}"),
+    (re.compile(rf"^{_STATE} から {_STATE} へは遷移できない$"),
+     lambda m: f"Cannot move from \"{_waiting(m[1])}\" to \"{_waiting(m[2])}\""),
     (re.compile(rf"^{_STATE} では成績を取り直せない（READY だけ）$"),
-     lambda m: f"The grade cannot be refreshed in {m[1]} (READY only)"),
-    (re.compile(rf"^{_STATE} では教授の枠を採点しない$"), lambda m: f"Professor inputs are not graded in {m[1]}"),
+     lambda m: f"The grade can be refreshed only when the attempt is ready to finalize (now: {_waiting(m[1])})"),
+    (re.compile(rf"^{_STATE} では教授の枠を採点しない$"),
+     lambda m: f"Professor inputs cannot be graded now ({_waiting(m[1])})"),
     (re.compile(r"^M9 の分類（①フラグか②抽選の母集団）に入っていない$"),
-     lambda m: "Not yet classified by M9 (flag or sample pool)"),
+     lambda m: "This answer has not been through the reading sample yet"),
     (re.compile(r"^READY のあとに成績が変わった。refresh_ready で M8 を取り直してから確定する$"),
-     lambda m: "The grade changed after READY. Refresh the grade (redo M8) before finalizing"),
+     lambda m: "The grade changed after it was marked ready. Refresh the grade before finalizing"),
     (re.compile(r"^FINAL の後は採点を変えない$"), lambda m: "Grading cannot be changed after FINAL"),
     (re.compile(r"^revision が一致しない（現在 (\d+)）$"), lambda m: f"The revision does not match (current {m[1]})"),
-    (re.compile(r"^READY にできるのはコースの教授だけ$"), lambda m: "Only the course professor can mark READY"),
+    (re.compile(r"^READY にできるのはコースの教授だけ$"),
+     lambda m: "Only the course professor can mark an attempt ready to finalize"),
     (re.compile(r"^確定できるのはコースの教授だけ$"), lambda m: "Only the course professor can finalize"),
     (re.compile(r"^成績を取り直せるのはコースの教授だけ$"), lambda m: "Only the course professor can refresh the grade"),
     (re.compile(r"^教授の枠を採点できるのはコースの教授だけ$"),
      lambda m: "Only the course professor can grade professor inputs"),
     (re.compile(r"^M9 のバッチを作れるのはコースの教授だけ$"),
-     lambda m: "Only the course professor can create an M9 batch"),
+     lambda m: "Only the course professor can run the reading sample"),
     (re.compile(r"^この Attempt を操作する権限がない$"), lambda m: "You do not have permission to act on this attempt"),
     (re.compile(r"^attempt が見つからない$"), lambda m: "Attempt not found"),
     (re.compile(r"^取り直しの途中で Attempt が変わった$"), lambda m: "The attempt changed while the grade was being refreshed"),
@@ -151,4 +173,5 @@ def error_text(original):
         m = pattern.match(text)
         if m:
             return build(m)
-    return _internal_names(text)
+    shown = translate(text)
+    return _internal_names(text if shown is None else shown)

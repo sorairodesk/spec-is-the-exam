@@ -105,7 +105,7 @@ EN: dict[str, str] = {
     "prof_quick_oral_only": "Q4 can be scored while the oral exam is pending.",
     "prof_quick_none": "No quick check yet.",
     "prof_m9_head": "Reading sample",
-    "prof_m9_needed": "Run a reading sample above before you finalize.",
+    "prof_m9_needed": "Run a reading sample before you finalize.",
     "prof_m9_batches": "Batches of this exam",
     "prof_why_other": "Needs a decision (see the full record)",
     "prof_why_oral_missing": "Oral {q}: not recorded",
