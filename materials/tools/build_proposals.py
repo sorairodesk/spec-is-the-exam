@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,18 @@ def load_decision(rel: str) -> str:
 def load_text(rel: str) -> str:
     return (ROOT / rel).read_bytes().decode("utf-8")
 
+
+# 提案を作ったときの回答本文の SHA-256。本文が変わったら書き出しを拒否する。
+# 提案文は固定した本文に対するもの。本文を変えたときは、この表を直さず、新しい提案を別ファイルで足す。
+PINNED_ANSWER_SHA256 = {
+    "design_intent-demo.json": "4972c24965a4eaddb3f2704c44088175a9fd6d2cf289bb55ca372cef581b543c",
+    "design_intent-dev-1.json": "4ce0df217ddd2e8926a7d0f5370d5ea6d2a3ddf70c90e1b635ca2fe7b8cbb573",
+    "design_intent-dev-2.json": "43430ce2b55d4b3acdd18197118f29d0927096f10764f91be3142f92a5c8a372",
+    "design_intent-dev-3.json": "62387afe490ff04d1159a19c395fb3a084325f2189b6b34962a6b048c302f01b",
+    "stack_rationale-dev-1.json": "3ec80f502fe1e8ed2a0bbfffc5f3dc97ec1c02af58f20658758bd23232e77fd8",
+    "stack_rationale-dev-2.json": "76c8288762b9f308ae70899f423c2a6519d8ffab7a484e35bbd6bdb8505a7e57",
+    "stack_rationale-dev-3.json": "e8bc067832619a4d05c558ae54a1574a1e9d924712d4ae1e7f8e57b4e27fcb2c",
+}
 
 PROPOSALS = [
     {
@@ -184,14 +197,25 @@ PROPOSALS = [
 ]
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
+def main() -> int:
+    # 1) すべての本文を固定のハッシュと照合する。1件でも違えば何も書かない。
+    planned = []
+    errors = []
     for p in PROPOSALS:
         body = load_decision(p["source"]) if p["kind"] == "decision" else load_text(p["source"])
+        digest = sha(body)
+        pinned = PINNED_ANSWER_SHA256.get(p["file"])
+        if pinned is None:
+            errors.append(f"{p['file']}: 固定のハッシュがない")
+        elif digest != pinned:
+            errors.append(
+                f"{p['file']}: 回答本文が提案を作ったときと違う（{digest} != {pinned}）。"
+                "新しい提案を別ファイルで足す"
+            )
         data = {
             "schema": "n1.proposal/v1",
             "item_id": p["item_id"],
-            "answer_sha256": sha(body),
+            "answer_sha256": pinned or digest,
             "suggestion": p["suggestion"],
             "rationale": p["rationale"],
             "correct_example": p["correct_example"],
@@ -200,9 +224,22 @@ def main() -> None:
             "x_source": p["source"],
         }
         text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        (OUT / p["file"]).write_text(text, encoding="utf-8")
-        print(p["file"], data["answer_sha256"])
+        # 2) 既存の提案ファイルは上書きしない。内容が違えば拒否する。
+        target = OUT / p["file"]
+        if target.exists() and target.read_bytes() != text.encode("utf-8"):
+            errors.append(f"{p['file']}: 既存の提案ファイルと内容が違う。上書きしない")
+        planned.append((target, text, data["answer_sha256"]))
+    if errors:
+        for e in errors:
+            print("拒否:", e, file=sys.stderr)
+        return 1
+    OUT.mkdir(parents=True, exist_ok=True)
+    for target, text, digest in planned:
+        if not target.exists():
+            target.write_text(text, encoding="utf-8")
+        print(target.name, digest)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
