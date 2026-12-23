@@ -104,6 +104,55 @@ class QuickCheckTest(UiTest):
         self.assertEqual(attempts.get_attempt(self.conn, self.aid).state, AttemptState.ORAL_PENDING)
         self.assertIn("Submitted.", self.student.get(self.url).text)
 
+    def _final_fields(self, page):
+        return {
+            "request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"), "step": "2",
+            "p1_q1": "YES", "p1_q2_0": "success", "p1_q2_1": "2", "p1_q3": "O1", "p1_q4": "reason 1",
+            "p2_q1": "NO", "p2_q2_0": "success", "p2_q2_1": "3", "p2_q3": "O2", "p2_q4": "reason 2",
+        }
+
+    def test_final_resend_after_success_is_replayed_not_409(self):
+        """#45: 初回の送信が成功して ORAL_PENDING になったあと、同じ request_id・本文の再送は 409 にならない。"""
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        fields = self._final_fields(page)
+        self.assertEqual(form_post(self.student, self.url, fields).status, 303)
+        self.assertEqual(attempts.get_attempt(self.conn, self.aid).state, AttemptState.ORAL_PENDING)
+        again = form_post(self.student, self.url, fields)
+        self.assertEqual(again.status, 303, again.text)
+        self.assertEqual(len(self.flow.submissions), 2)  # 再送が L4 の再送判定まで届いた
+
+    def test_new_final_submit_after_success_is_still_409(self):
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        fields = self._final_fields(page)
+        self.assertEqual(form_post(self.student, self.url, fields).status, 303)
+        fields["request_id"] = "another-request-id-1"
+        fields["revision"] = str(attempts.get_attempt(self.conn, self.aid).revision)
+        self.assertEqual(form_post(self.student, self.url, fields).status, 409)
+
+    def test_stale_revision_on_first_step_is_409(self):
+        """#45: 古い版のフォームから1問目を送っても、次の問題へは進めない。"""
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        r = form_post(self.student, self.url, {
+            "request_id": hidden_value(page, "request_id"), "revision": str(int(hidden_value(page, "revision")) - 1),
+            "step": "1", "p1_q1": "YES",
+        })
+        self.assertEqual(r.status, 409, r.text)
+        self.assertNotIn("Question 2 of 2", r.text)
+
+    def test_points_are_shown_per_question(self):
+        self.freeze_p2()
+        page = self.student.get(self.url).text
+        self.assertIn("(1 pt)", page)
+        self.assertIn("(2 pt)", page)
+
+    def test_quick_link_from_home_resolves(self):
+        """#46: ホームの Continue: Quick check の行き先 GET が 404 にならない。"""
+        self.freeze_p2()
+        self.assertEqual(self.student.get(self.url).status, 200)
+
     def test_unknown_step_is_422(self):
         self.freeze_p2()
         page = self.student.get(self.url).text

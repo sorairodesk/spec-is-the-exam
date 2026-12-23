@@ -27,6 +27,8 @@ EN: dict[str, str] = {
     "student_quick_not_ready": "Not ready",
     "student_quick_done": "Submitted.",
     "student_quick_bad_step": "Unknown question.",
+    "student_quick_points": "{n} pt",
+    "student_quick_stale": "This page is out of date. Reload it and start again from the current question.",
     "student_ticket_title": "Change ticket",
     "student_ticket_link": "Write the change ticket",
     "student_ticket_variant": "What changes",
