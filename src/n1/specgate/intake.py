@@ -114,15 +114,50 @@ def _recipe_pattern(name: str) -> re.Pattern:
 
 
 _RECIPE_PATTERNS = {name: _recipe_pattern(name) for name in _RECIPES}
-# 複数行になりうる文字列（三連の引用符、バッククォート）。中の行は recipe の定義ではない。
-_MULTILINE_STRINGS = re.compile(r'("""|\'\'\'|```|`)(.*?)\1', re.DOTALL)
-# 先頭から順に、コメント（# から行末）か文字列のどちらか早い方を取る。コメントの中のバッククォートや、
-# 文字列の中の # は、始まりとして数えない。
-_COMMENT_OR_STRING = re.compile(r'(#[^\n]*)|("""|\'\'\'|```|`)(.*?)\2', re.DOTALL)
+# コメント・文字列・括弧・行の区切り。閉じていない文字列は末尾まで続くとみなす（\Z）。
+# 二重引用符は \ のエスケープがあり、単一引用符（と '''）は just では raw。どれも複数行になりうる。
+_JUST_TOKEN = re.compile(
+    r"""(?P<comment>\#[^\n]*)
+    |(?P<string>\"\"\"(?:\\.|[^\\])*?(?:\"\"\"|\\?\Z)
+        |\'\'\'.*?(?:\'\'\'|\Z)
+        |```.*?(?:```|\Z)
+        |"(?:\\.|[^"\\])*(?:"|\\?\Z)
+        |'[^']*(?:'|\Z)
+        |`[^`]*(?:`|\Z))
+    |(?P<open>[(\[{])
+    |(?P<close>[)\]}])
+    |(?P<continued>\\\r?\n)
+    |(?P<newline>\n)
+    |(?P<other>[^\#"'`()\[\]{}\\\n]+|.)""",
+    re.DOTALL | re.VERBOSE,
+)
 
 
 def _without_strings(text: str) -> str:
-    return _COMMENT_OR_STRING.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2) * 2, text)
+    """コメントを消し、文字列の中身を空にする。recipe の本体の行は、引用符を解釈せずに捨てる。"""
+    out: list[str] = []
+    pos, depth, line_start = 0, 0, True
+    while pos < len(text):
+        if line_start and depth == 0 and text[pos] in " \t":  # 本体の行（シェルの引用符は対とは限らない）
+            end = text.find("\n", pos)
+            pos = len(text) if end < 0 else end
+            line_start = False
+            continue
+        m = _JUST_TOKEN.match(text, pos)
+        pos = m.end()
+        kind = m.lastgroup
+        line_start = kind == "newline"
+        if kind == "open":
+            depth += 1
+        elif kind == "close":
+            depth = max(depth - 1, 0)
+        if kind == "string":
+            out.append('""')
+        elif kind == "continued":
+            out.append(" ")
+        elif kind != "comment":
+            out.append(m.group())
+    return "".join(out)
 
 
 def inspect_justfile(items: list[tuple[list[str], bytes]]) -> dict:

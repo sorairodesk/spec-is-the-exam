@@ -55,10 +55,12 @@ class BranchTest(unittest.TestCase):
                  "a.py": "def borrow(): pass\n"}
         self.assertEqual(found(scan(files), "borrow"), "a.py")
 
-    def test_definition_in_one_branch_only_is_kept(self):
-        """これまでの結果：片側でだけ定義した関数は、公開の定義として数える。"""
+    def test_definition_in_one_branch_only_is_unknown(self):
+        """実行時に存在しないかもしれないので、確定した公開の定義にしない（PR #65 の指摘）。"""
         files = {"library_submission.py": "import os\nif os.environ:\n    def borrow(): pass\n"}
-        self.assertEqual(found(scan(files), "borrow"), "library_submission.py")
+        code = scan(files)
+        self.assertIsNone(found(code, "borrow"))
+        self.assertIn("borrow", code.unknown_names)
 
 
 class UnresolvedUpdateTest(unittest.TestCase):
