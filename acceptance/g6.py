@@ -8,12 +8,13 @@
 - 附表の数値例（P1 40・P2 60）は、公開前の配点変更で v2 の試験の上に再現する。点の内訳は PLAN に書いた。
 - 学生コードは文字列として HTTP で渡すだけで、ホストでは import も実行もしない。
 - DB は読み取り専用で開く。例外は g6_class.py の授業の用意だけで、授業・名簿・試験版・空の答案を書く（結果は書かない）。
-- 改変した教材、複数人の授業、適格0件は g6_class.py が受け持つ。
+- 改変した教材、複数人の授業、適格0件は g6_class.py が、教授の閲覧・読了・分数の記録は g6_readings.py が受け持つ。
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import json
 import os
@@ -37,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
 import g4  # noqa: E402
+import g6_readings  # noqa: E402
 from common import FAIL, JST, PASS, UNEVALUATED, Checks, canonical_sha, frac  # noqa: E402
 
 ROWS = {
@@ -128,6 +130,17 @@ class SameOrigin(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def redirect_note(asked: str, location: str | None) -> str:
+    """追わなかったリダイレクトの説明。Location には秘密が入りうるので、オリジンが同じかどうかだけを書く。"""
+    if location is None:
+        return "Location なし"
+    try:
+        same = urllib.parse.urlsplit(urllib.parse.urljoin(asked, location))[:2] == urllib.parse.urlsplit(asked)[:2]
+    except ValueError:
+        same = False
+    return f"オリジンは{'一致' if same else '不一致'}"
+
+
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), SameOrigin)  # 環境のプロキシを使わない
 
 
@@ -165,8 +178,11 @@ class Client:
             resp = OPENER.open(r, timeout=timeout)
         except urllib.error.HTTPError as e:
             if 300 <= e.code < 400:
-                raise Stop(f"{method} {path}: 追えないリダイレクト HTTP {e.code} {common.cell(e.headers.get('Location'), 200)}") from None
+                note = redirect_note(r.full_url, e.headers.get("Location"))
+                raise Stop(f"{method} {path}: 追えないリダイレクト HTTP {e.code}（{note}）") from None
             resp = e
+        except ValueError:  # 壊れた Location。例外の文に Location が入るので、文は引き継がない
+            raise Stop(f"{method} {path}: 応答の URL を解釈できない") from None
         text = resp.read()
         tag = resp.headers.get("ETag")
         self.etag = tag.strip('"') if tag else None
@@ -535,6 +551,43 @@ def load_templates(materials: Path) -> list[dict]:
     return out
 
 
+def one_statement(line: str):
+    """1行を1つの文の構文木にする。`if` などの見出しだけの行も読む。文として読めなければ None。"""
+    text = re.sub(r"^elif\b", "if", line.strip())
+    for source in (text, text + "\n    pass"):
+        try:
+            body = ast.parse(source).body
+        except (SyntaxError, ValueError):
+            continue
+        return body[0] if len(body) == 1 else None
+    return None
+
+
+def same_change(old: str, new: str, before: str, after: str) -> bool:
+    """出題の変異（before→after）が、教材の変異（old→new）そのものか。空白とコメントのほかは違いを認めない。
+
+    教材が引数の断片のときは、その引数を持つ呼び出しがただ1つあり、そこだけを置き換えた文が after と同じことを求める。
+    """
+    shown = [one_statement(before), one_statement(after)]
+    if None in shown:
+        return False
+    want = [one_statement(old), one_statement(new)]
+    if None not in want:
+        return [ast.dump(x) for x in shown] == [ast.dump(x) for x in want]
+    part = [one_statement(f"f({x}") for x in (old, new)]
+    if not all(isinstance(x, ast.Expr) and isinstance(x.value, ast.Call) and x.value.keywords and not x.value.args for x in part):
+        return False
+
+    def named(call):
+        return [ast.dump(k) for k in call.keywords]
+
+    calls = [x for x in ast.walk(shown[0]) if isinstance(x, ast.Call) and named(x) == named(part[0].value)]
+    if len(calls) != 1:
+        return False
+    calls[0].keywords = part[1].value.keywords
+    return ast.dump(shown[0]) == ast.dump(shown[1])
+
+
 def solve(problem: dict, templates: list[dict]) -> dict:
     """学生に見える入力と変異から教材の問題を1つに決め、固定した期待値から答えを作る。"""
     def shown(script):
@@ -542,7 +595,7 @@ def solve(problem: dict, templates: list[dict]) -> dict:
 
     def same_line(tr):  # 複数行の変異では、変わった行だけを比べる
         old, new = next((x.strip(), y.strip()) for x, y in zip(tr["from"].splitlines(), tr["to"].splitlines()) if x != y)
-        return old in problem["mutation"]["before"] and new in problem["mutation"]["after"]
+        return same_change(old, new, problem["mutation"]["before"], problem["mutation"]["after"])
 
     hits = [(t, k) for t in templates for k in ("yes", "no") if shown(t["_cases"][k]["script"]) == problem["input"]
             and same_line(t["ast_transform"])]
@@ -746,25 +799,18 @@ def maintained(c: Checks, d: Drive) -> None:
            d.facts["d3"])
 
 
-def purposes_in(v) -> list:
-    """JSON の中の、どの深さのものも含めた purpose の値。"""
-    if isinstance(v, dict):
-        return [v.get("purpose")] * ("purpose" in v) + [p for x in v.values() for p in purposes_in(x)]
-    return [p for x in v for p in purposes_in(x)] if isinstance(v, list) else []
-
-
 def freeze_hides_p1_side(c: Checks, label: str, out, runs: list[dict], snaps: dict) -> None:
     """P2 の凍結の応答が P2 の3本の Run だけを返し、P1 側の Run を出さないこと。"""
     side, by_id = [r["run_id"] for r in p1_side(runs, snaps)], {r["run_id"]: r for r in runs}
     contracts = out.get("contracts") if isinstance(out, dict) else None
     contracts = contracts if isinstance(contracts, dict) else {}
-    got = {k: [r["purpose"], r["snapshot_id"]] if (r := by_id.get((v or {}).get("run_id"))) else None for k, v in contracts.items()}
+    # 形が違う値（文字列・配列など）は、Run に結び付かないものとして照合の失敗にする
+    ids = {k: v.get("run_id") if isinstance(v, dict) else None for k, v in contracts.items()}
+    got = {k: [r["purpose"], r["snapshot_id"]] if isinstance(i, str) and (r := by_id.get(i)) else None for k, i in ids.items()}
     c.eq(f"{label}の contracts は、P2 の凍結版の3本だけ",
          {p: [p, snaps["P2"]["snapshot_id"]] for p in ("p2_contract", "f2p", "p2p")}, got)
-    text = json.dumps(out, ensure_ascii=False)
     c.true(f"{label}に、P1 側の Run が出ない（Run があるうえで）",
-           side and not any(i in text for i in side) and purposes_in(out).count("p2_contract") <= 1,
-           {"p1_side": side, "found": [i for i in side if i in text], "purposes": purposes_in(out)})
+           side and not leaks(out, side, 1, snaps["P1"]["snapshot_id"]), {"p1_side": side, "contracts": ids})
 
 
 def run_rows(page) -> list[tuple]:
@@ -772,11 +818,33 @@ def run_rows(page) -> list[tuple]:
     return re.findall(r"<tr><td>([^<]*)</td><td>(P1|P2|—)</td>", str(page))
 
 
-def leaks(body, side: list[str], p2_runs: int) -> bool:
-    """本文に P1 側の Run の ID か行があるか。段階を書き換えた行も、P2 の Run の数を超えれば見つかる。"""
+def leaks(body, side: list[str], p2_runs: int, p1_snapshot: str | None = None) -> bool:
+    """本文に P1 側の Run の ID か行があるか。段階を書き換えた行も、P2 の Run の数を超えれば見つかる。
+
+    JSON は入れ子まで見る。ID を伏せた Run も、目的と段階（または P1 の凍結版）の組で見つける。
+    目的は purpose か、辞書を指すキーで表される。段階は、囲んでいる辞書の phase かキー P1・P2 を引き継ぐ。
+    """
     text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
-    rows = [phase for purpose, phase in run_rows(text) if purpose == P2_CONTRACT_LABEL]
-    return any(i in text for i in side) or "P1" in rows or len(rows) > p2_runs
+    if any(i in text for i in side):
+        return True
+    if isinstance(body, str):
+        rows = [phase for purpose, phase in run_rows(text) if purpose == P2_CONTRACT_LABEL]
+        return "P1" in rows or len(rows) > p2_runs
+    names, runs = ("p2_contract", P2_CONTRACT_LABEL), []
+
+    def found(v, key, phase) -> bool:
+        if isinstance(v, list):
+            return any([found(x, key, phase) for x in v])
+        if not isinstance(v, dict):
+            return v is not None and key in names and phase == "P1"
+        phase = str(v.get("phase") or phase).upper()
+        if v.get("purpose", key) in names:
+            if phase == "P1" or (p1_snapshot and v.get("snapshot_id") == p1_snapshot):
+                return True
+            runs.append(str(v.get("run_id") or f"#{len(runs)}"))
+        return any([found(x, k, k.upper() if k.upper() in ("P1", "P2") else phase) for k, x in v.items()])
+
+    return found(body, None, None) or len(set(runs)) > p2_runs
 
 
 def screens_hide_p1_side(c: Checks, d: Drive, when: str) -> None:
@@ -788,7 +856,7 @@ def screens_hide_p1_side(c: Checks, d: Drive, when: str) -> None:
     for prefix, tails in (("/ui/attempts/", STUDENT_PAGES), ("/attempts/", STUDENT_JSON)):
         for tail in tails:
             st, body = d.stu.get(f"{prefix}{d.att}{tail}")
-            got[f"{prefix}*{tail}"] = {"http": st, "leak": leaks(body, side, p2_runs)}
+            got[f"{prefix}*{tail}"] = {"http": st, "leak": leaks(body, side, p2_runs, f["snaps"]["P1"]["snapshot_id"])}
     c.true(f"{d.name}: {when}、P1 側の Run があり、学生の答案の画面と JSON を開ける",
            side and all(got[f"{p}*"]["http"] == 200 for p in ("/ui/attempts/", "/attempts/"))
            and all(v["http"] < 500 for v in got.values()),
@@ -1097,10 +1165,24 @@ def before_m9(c: Checks, d: Drive) -> None:
          [d.state, d.s.n("grades", "attempt_id=? AND state='final'", d.att)])
 
 
-def finish_drive(b: Book, d: Drive) -> dict:
+def readings_of(b: Book, d: Drive) -> g6_readings.Readings:
+    paths = [f"/ui/attempts/{d.att}{x}" for x in STUDENT_PAGES] + [f"/attempts/{d.att}{x}" for x in STUDENT_JSON]
+    return g6_readings.Readings(b.c["G6-FLOW"], d, paths)
+
+
+def finish_drive(b: Book, d: Drive, *, probe: bool = False) -> dict:
+    """READY から FINAL まで進める。probe の答案では、教授の閲覧・読了・分数の記録（M9）も途中で照合する。"""
+    reads = readings_of(b, d)
+
+    def reading(label, fn, *a):
+        if probe:
+            section(b, "G6-FLOW", f"{d.name} の{label}の照合", fn, *a)
+
     d.do(d.prof, d.a("ready"))
     b.c["G6-FLOW"].eq(f"{d.name}: READY", "READY", d.state)
+    reading("初回閲覧", reads.first_view)
     before_m9(b.c["G6-FLOW"], d)
+    reading("分類の前の読了", reads.refused, "分類の前")
     st, batch = d.batch()
     if st not in (200, 201):
         raise Stop(f"{d.name}: M9 バッチ HTTP {st} {common.cell(batch, 300)}")
@@ -1109,8 +1191,10 @@ def finish_drive(b: Book, d: Drive) -> dict:
     b.c["G6-FLOW"].true(f"{d.name}: M9 の抽選を再現できる", st2 == 200 and again.get("reproduced") is True,
                         again.get("reproduced") if isinstance(again, dict) else again)
     finalize_view(b.c["G6-FLOW"], d, [])
+    reading("読了と分数の記録", reads.record)
     d.do(d.prof, d.a("finalize"))
     b.c["G6-FLOW"].eq(f"{d.name}: FINAL", "FINAL", d.state)
+    reading("確定のあとの記録", reads.after_final)
     g = d.grade()
     d.facts.update(m9=cls, final={k: g["final"]["components"][k] for k in ("p1", "p2", "total")}
                    if "components" in g["final"] else g["final"], states=d.states)
@@ -1533,6 +1617,7 @@ def not_isolated(c: Checks, label: str, s: dict) -> None:
         c.eq(f"隔離できないとき、断られた答案の状態は進まない（{label}）", s["before"], s["after"])
         c.true(f"隔離できないとき、ok の Run はない（{label}）", all(r["status"] == "infra_error" for r in s["runs"]), s["runs"])
         return
+    c.eq(f"隔離できないとき、凍結の要求で状態が FROZEN になる（{label}）", "FROZEN", s["after"])
     c.eq(f"隔離できないとき、Run は P1 契約の infra_error だけ（{label}）", [{"purpose": "p1_contract", "status": "infra_error"}], s["runs"])
     v = s["contract"]
     c.true(f"隔離できないとき、契約の点は保留（0 にも満点にもしない）（{label}）",
@@ -1630,9 +1715,10 @@ def complete(b: Book, srv: Server, student: Student, name: str) -> tuple[Drive, 
     if name == "base2":
         d.do(d.prof, d.a("ready"))
         before_m9(b.c["G6-FLOW"], d)  # 締切のときに未 READY で「対象外」になった答案。次のバッチまで確定できない
+        section(b, "G6-FLOW", "base2 の対象外の答案の読了の照合", readings_of(b, d).refused, "対象外のあいだ")
         return d, None
     d.pre_final = d.grade()["current"]
-    return d, finish_drive(b, d)
+    return d, finish_drive(b, d, probe=probe)
 
 
 def vague_probe(b: Book, srv: Server, student: Student) -> Drive:

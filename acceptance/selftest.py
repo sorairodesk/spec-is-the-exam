@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import http.server
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -28,6 +29,7 @@ import g1  # noqa: E402
 import g4  # noqa: E402
 import g6  # noqa: E402
 import g6_class  # noqa: E402
+import g6_readings  # noqa: E402
 import serve_shifted  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -129,6 +131,18 @@ class Outputs(unittest.TestCase):
         self.assertFalse(self.allowed(self.dir / "a.json", self.dir / "a.json"))
         self.assertFalse(self.allowed(self.dir / "set/a.json", sealed=self.dir / "set"))
         self.assertFalse(self.allowed(self.dir / "src/a.json", src=self.dir / "src"))
+
+    def test_report_is_checked_like_the_json(self):
+        """表の置き場所も、封印の中と、候補の作業ツリーの docs/reports 以外では拒否する。"""
+        out, report = self.dir / "a.json", HERE.parent / "docs/reports/acceptance-zz.md"
+        self.assertTrue(self.allowed(out, report, src=self.dir / "src", sealed=self.dir / "set"), "候補が別の作業ツリー")
+        for sealed in (HERE.parent, HERE.parent / "docs", HERE.parent / "docs/reports"):
+            self.assertFalse(self.allowed(out, report, sealed=sealed), sealed)
+        for src in (HERE.parent.parent, HERE.parent / "docs", HERE.parent / "docs/reports"):
+            self.assertFalse(self.allowed(out, report, src=src), src)
+        self.assertFalse(self.allowed(out, self.dir / "set/a.md", sealed=self.dir / "set"))
+        self.assertFalse(self.allowed(out, self.dir / "src/a.md", src=self.dir / "src"))
+        self.assertFalse(self.allowed(out, self.dir / "src/docs/reports/acceptance-zz.md", src=self.dir / "src"))
 
     def test_existing_files_and_links(self):
         f = self.dir / "a.json"
@@ -330,6 +344,26 @@ class G1Synthetic(unittest.TestCase):
         self.assertEqual({r["status"] for r in res.rows.values()}, {c.FAIL})
         self.assertIsNone(res.extra["excluded"])
         self.assertNotIn("himitsu", json.dumps([res.rows, res.extra], ensure_ascii=False, default=str))
+        self.assertEqual([(res.rows[r]["metrics"], res.rows[r]["excluded"]) for r in g1.RULES], [(None, None)] * 14)
+        self.assertEqual((res.extra["total"], res.extra["misjudgements"]), (None, None), "除いていない値を、除いた値として出さない")
+
+    def test_unknown_overlap_is_shown_as_unknown(self):
+        """重なりを調べられないときの表。性能の行はどれも算出不能で、数を1つも出さない。"""
+        args = ["g1.py", "--src", str(self.src), "--candidate", self.candidate, "--mode", "trial", "--sealed", str(self.set),
+                "--ruleset", self.versions[0], "--dictionary", self.versions[1], "--ledger-file", str(self.dir / "ledger.md"),
+                "--private", str(self.dir / "fresh"), "--out", str(self.dir / "out.json"), "--report", str(self.dir / "out.md"),
+                "--data", str(self.dir / "data")]
+        code = ("import sys; sys.path.insert(0, %r); import g1\n"
+                "def boom(*a): raise ValueError('himitsu')\n"
+                "g1.overlaps = boom; sys.argv = %r; sys.exit(g1.main())" % (str(HERE), args))
+        p = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1, p.stderr[-300:])
+        text = (self.dir / "out.md").read_text("utf-8")
+        rows = [x for x in text.split("## 性能")[1].split("## 誤判定")[0].splitlines() if x.startswith(("| F", "| 合計"))]
+        self.assertGreaterEqual(len(rows), 14)
+        for x in rows:
+            self.assertEqual(set(x.strip("| ").split(" | ")[1:]), {g1.UNKNOWN}, x)
+        self.assertNotIn("himitsu", text + p.stdout + p.stderr)
 
     def test_wrong_annotation_is_reported(self):
         f = self.set / "annotation-01.json"
@@ -391,6 +425,33 @@ class G1Synthetic(unittest.TestCase):
         _, doc = self.run_g1()
         self.assertEqual({r["id"]: r["status"] for r in doc["rows"]}[g1.NONOVERLAP], c.FAIL, "一覧がない")
 
+    def test_listing_keeps_punctuation(self):
+        """文の終わりの記号が違う一覧は通さない。分け方は、集合の全体で1つにそろっていなければならない。"""
+        d = self.spec(1)
+        d["fields"]["purpose"] += "\nSave! Keep. End"
+        (self.set / "spec-01.json").write_text(json.dumps(d, ensure_ascii=False), "utf-8")
+        specs = [self.spec(n) for n in (1, 2, 3)]
+
+        def row(items):
+            self.sizes = (len(items), len(self.listing["structured"]))
+            self.write_listing({**self.listing, "sentences": sorted(items)})
+            _, doc = self.run_g1()
+            return {r["id"]: r["status"] for r in doc["rows"]}[g1.NONOVERLAP], doc["nonoverlap"]["readings"]
+        for name in g1.READINGS:
+            self.assertEqual(row(set().union(*(g1.sentences(x, name) for x in specs))), (c.PASS, [name]))
+        kept = set().union(*map(g1.sentences, specs))
+        self.assertLessEqual({"Save!", "Keep.", "End"}, kept)
+        for old, new in (("Save!", "Save?"), ("Save!", "Save!!"), ("Save!", "Save"), ("Keep.", "Keep"), ("End", "End.")):
+            self.assertEqual(row(kept - {old} | {new}), (c.FAIL, []), (old, new))
+
+    def test_overlap_keeps_punctuation(self):
+        """記号だけが違う文は、開発用の例との重なりに数えない。"""
+        def hits(a, b):
+            return [h["text"] for h in g1.overlaps({"s": {"fields": {"purpose": a}}}, {"d": {"fields": {"purpose": b}}})]
+        self.assertEqual(hits("Save!", "Save?"), [])
+        self.assertEqual(hits("Save!", "Save!!"), [])
+        self.assertEqual(hits("Save!", "Save!"), ["Save!"])
+
     def test_versions_are_checked_before_opening(self):
         """規則と辞書の版が公開の資産と違えば、置き場所に触れる前に止まる。"""
         for versions in (("F-0", self.versions[1]), (self.versions[0], "D-0")):
@@ -413,6 +474,20 @@ class G1Synthetic(unittest.TestCase):
         _, doc = self.run_g1(private=self.dir / "fresh")
         self.assertIsNotNone(doc)
         self.assertEqual((self.dir / "fresh").stat().st_mode & 0o777, 0o700)
+
+    def test_private_place_is_not_swapped(self):
+        """検査のあとで名前を差し替えられても、検査したディレクトリにだけ書く。"""
+        place, moved = self.dir / "fresh", self.dir / "moved"
+        for swap in (lambda: place.mkdir(mode=0o755), lambda: place.symlink_to(self.set)):
+            fd = g1.check_private(argparse.Namespace(private=place, src=self.src, sealed=self.set))
+            place.rename(moved)
+            swap()
+            g1.write_private(fd, {"x": 1})
+            g1.os.close(fd)
+            self.assertFalse((place / g1.PRIVATE_FILE).exists())
+            self.assertEqual((moved / g1.PRIVATE_FILE).stat().st_mode & 0o777, 0o600)
+            place.unlink() if place.is_symlink() else place.rmdir()
+            shutil.rmtree(moved)
 
     def test_crash_does_not_print_contents(self):
         """評価の外側で落ちても、例外の文を公開側に出さない。"""
@@ -639,6 +714,132 @@ class G4Projection(unittest.TestCase):
         self.assertEqual(g4.troubles(rows), {"runs": 2, "case_timeout": 2, "infra_error": 1})
 
 
+class FakeReadings:
+    """§9.16・§9.18 のとおりに動く、1本の答案の代わり。bug を渡すと、その1か所だけが決まりと違う。"""
+
+    BUGS = ("閲覧を記録しない", "開くたびに閲覧の時刻が変わる", "閲覧者が学生", "分類の前に読了できる", "分類の前に読了のフォームがある",
+            "分類のあともフォームがない", "読了が2行になる", "読了のあともフォームが残る", "最初の分数を出す", "分数を上書きする",
+            "再送で増える", "同じIDの違う本文を通す", "600を超える分数を通す", "長い分数で500", "読了の分数を無視する", "欄なしを0にする",
+            "学生が記録できる", "学生の要求を断るが書く", "revisionが進む", "点が変わる", "分類が変わる", "確定のあとは断る",
+            "学生の画面に分数", "学生のJSONに分数", "学生のJSONに閲覧の時刻", "学生の画面に入口", "確定のあとだけ学生に分数", "学生の画面が開かない")
+
+    def __init__(self, bug=None):
+        assert bug is None or bug in self.BUGS, bug
+        self.bug, self.name, self.att, self.state, self.rev, self.value = bug, "合成", "a", "READY", 7, 50
+        self.stu = argparse.Namespace(get=self.student_get, post=lambda path, form: self.post("stu", form))
+        self.prof = argparse.Namespace(get=self.staff_get, post=lambda path, form: self.post("prof", form))
+        self.s, self.seen, self.tick = self, {}, 0
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(
+            "CREATE TABLE attempts(attempt_id, course_id); CREATE TABLE enrollments(course_id, user_id, role);"
+            "CREATE TABLE professor_views(attempt_id, professor_id, first_viewed_at_utc);"
+            "CREATE TABLE professor_readings(reading_id, attempt_id, professor_id, kind, minutes, recorded_at_utc);"
+            "CREATE TABLE grades(attempt_id, state); CREATE TABLE m8_results(attempt_id, v);"
+            "CREATE TABLE m9_classifications(attempt_id, category);"
+            "INSERT INTO attempts VALUES ('a','k'); INSERT INTO enrollments VALUES ('k','prof','professor'),('k','stu','student');")
+
+    def q(self, sql, *params):
+        return [dict(x) for x in self.db.execute(sql, params)]
+
+    def grade(self):
+        return {"total": self.value}
+
+    def classified(self):
+        return bool(self.q("SELECT * FROM m9_classifications"))
+
+    def minutes(self, kind):
+        got = [r["minutes"] for r in self.q("SELECT * FROM professor_readings WHERE kind=? ORDER BY rowid", kind)]
+        return "" if not got else got[0 if self.bug == "最初の分数を出す" else -1]
+
+    def student_get(self, path):
+        if self.bug == "学生の画面が開かない":
+            return 500, ""
+        view, shown = self.q("SELECT * FROM professor_views"), self.minutes("oral")
+        if path == "/ui/attempts/a":
+            late = self.bug == "確定のあとだけ学生に分数" and self.state == "FINAL"
+            return 200, "<p>7 of 10</p>" + (f"<p>{shown} min</p>" if self.bug == "学生の画面に分数" or late else "") + (
+                '<a href="/ui/roster/a/reading">x</a>' if self.bug == "学生の画面に入口" else "")
+        return 200, {"state": self.state, "first_viewed_at_utc": "2026-12-23T00:00:00Z", **({"x": [{"spent": shown}]} if self.bug == "学生のJSONに分数" else {}),
+                     **({"seen": view[0]["first_viewed_at_utc"]} if self.bug == "学生のJSONに閲覧の時刻" and view else {})}
+
+    def staff_get(self, path):
+        self.tick += 1
+        at = f"2026-12-23T01:02:{self.tick:02d}Z"
+        if self.bug != "閲覧を記録しない" and not self.q("SELECT * FROM professor_views"):
+            self.db.execute("INSERT INTO professor_views VALUES ('a',?,?)", ("stu" if self.bug == "閲覧者が学生" else "prof", at))
+        if self.bug == "開くたびに閲覧の時刻が変わる":
+            self.db.execute("UPDATE professor_views SET first_viewed_at_utc=?", (at,))
+        done = self.q("SELECT * FROM professor_readings WHERE kind='read'")
+        kinds = ["prep", "oral"] + ["read"] * (
+            (self.classified() and (not done or self.bug == "読了のあともフォームが残る"))
+            or (not self.classified() and self.bug == "分類の前に読了のフォームがある"))
+        if self.bug == "分類のあともフォームがない":
+            kinds = []
+        return 200, "".join(
+            f'<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="request_id" value="p{self.tick}-{k}">'
+            f'<input type="hidden" name="kind" value="{k}">'
+            + (f'<input type="number" name="minutes" value="{self.minutes(k)}">' if k != "read" else "") + "<button>Go</button></form>"
+            for k in kinds)
+
+    def post(self, who, form):
+        kind, text, rid, bug = form["kind"], form.get("minutes"), form["request_id"], self.bug
+        if who == "stu" and bug != "学生が記録できる":
+            if bug == "学生の要求を断るが書く":
+                self.add(who, kind, 5)
+            return 403, {}
+        if kind not in ("read", "prep", "oral"):
+            return 422, {}
+        if text is None and bug == "欄なしを0にする":
+            text = "0"
+        if kind == "read":
+            if text is not None and bug != "読了の分数を無視する":
+                return 422, {}
+            minutes = None
+        elif text is not None and len(text) > 4300 and bug == "長い分数で500":
+            return 500, {}
+        elif not text or not text.isdigit() or len(text) > 4 or int(text) > (999 if bug == "600を超える分数を通す" else 600):
+            return 422, {}
+        else:
+            minutes = int(text)
+        if rid in self.seen and bug != "再送で増える":
+            return (200 if self.seen[rid] == (kind, minutes) or bug == "同じIDの違う本文を通す" else 409), ""
+        if kind == "read" and not self.classified() and bug != "分類の前に読了できる":
+            return 409, {}
+        if self.state == "FINAL" and bug == "確定のあとは断る":
+            return 409, {}
+        if rid in self.seen and self.seen[rid] != (kind, minutes):
+            return 409, {}
+        self.seen[rid] = (kind, minutes)
+        if kind != "read" or bug == "読了が2行になる" or not self.q("SELECT * FROM professor_readings WHERE kind='read'"):
+            if bug == "分数を上書きする" and self.q("SELECT * FROM professor_readings WHERE kind=?", kind):
+                self.db.execute("UPDATE professor_readings SET minutes=? WHERE kind=?", (minutes, kind))
+            else:
+                self.add(who, kind, minutes)
+        self.rev += bug == "revisionが進む"
+        self.value += bug == "点が変わる"
+        if bug == "分類が変わる":
+            self.db.execute("UPDATE m9_classifications SET category='flag'")
+        return 200, ""
+
+    def add(self, who, kind, minutes):
+        n = len(self.q("SELECT * FROM professor_readings"))
+        self.db.execute("INSERT INTO professor_readings VALUES (?,'a',?,?,?,'x')", (f"rd_{n}", who, kind, minutes))
+
+    def judge(self):
+        """答案を READY から FINAL まで進めながら照合し、(状態, 外れた照合) を返す。"""
+        k = c.Checks()
+        r = g6_readings.Readings(k, self, ["/ui/attempts/a", "/attempts/a"], wait=0)
+        r.first_view()
+        r.refused("分類の前")
+        self.db.execute("INSERT INTO m9_classifications VALUES ('a','sample_pool')")
+        r.record()
+        self.state = "FINAL"
+        r.after_final()
+        self.db.close()
+        return k.status(), [x["check"] for x in k.failed]
+
+
 class G6Rules(unittest.TestCase):
     """サーバーを使わずに、G6 の行の決め方と点の計算を調べる。"""
 
@@ -694,7 +895,9 @@ class G6Rules(unittest.TestCase):
             def do_GET(self):
                 hits.append((self.server.server_port, self.path))
                 to = {"/same": "/ok", "/other": f"http://127.0.0.1:{other.server_port}/stolen",
-                      "/name": f"http://localhost:{self.server.server_port}/ok"}.get(self.path)
+                      "/name": f"http://localhost:{self.server.server_port}/ok", "/broken": "http://[himitsu/stolen",
+                      "/nfkc": "http://himitsu\u2100.example/stolen".encode().decode("latin-1"),
+                      "/loop": "/loop?token=himitsu"}.get(self.path.split("?")[0])
                 self.send_response(303 if to else 200)
                 if to:
                     self.send_header("Location", to)
@@ -718,9 +921,20 @@ class G6Rules(unittest.TestCase):
             self.assertEqual(client.get("/ok"), (200, {}))
             self.assertEqual(client.get("/same"), (200, {}))
             for path in ("/other", "/name"):
-                with self.assertRaises(g6.Stop):
+                with self.assertRaises(g6.Stop) as got:
                     client.get(path)
-        self.assertEqual(hits, [(main.server_port, p) for p in ("/ok", "/same", "/ok", "/other", "/name")])
+                self.assertEqual(str(got.exception), f"GET {path}: 追えないリダイレクト HTTP 303（オリジンは不一致）")
+            self.assertEqual(hits, [(main.server_port, p) for p in ("/ok", "/same", "/ok", "/other", "/name")])
+            for path in ("/broken", "/nfkc", "/loop"):
+                with self.assertRaises(g6.Stop) as got:
+                    client.get(path)
+                self.assertNotIn("himitsu", str(got.exception), path)
+        self.assertEqual({port for port, _ in hits}, {main.server_port})
+        self.assertNotIn("himitsu", json.dumps(client.log))
+        asked = "http://127.0.0.1:1/a"
+        for to, want in ((None, "Location なし"), ("/b", "オリジンは一致"), ("http://127.0.0.1:1/b", "オリジンは一致"),
+                         ("https://127.0.0.1:1/b", "オリジンは不一致"), ("//x/b", "オリジンは不一致"), ("http://[x", "オリジンは不一致")):
+            self.assertEqual(g6.redirect_note(asked, to), want)
 
     # ---- Quick check
 
@@ -749,6 +963,30 @@ class G6Rules(unittest.TestCase):
         for bad in ({**p, "input": p["input"][:-1]}, {**p, "mutation": {"before": "x = 1", "after": "x = 2"}}):
             with self.assertRaises(g6.Stop):
                 g6.solve(bad, known)
+
+    def test_solve_compares_the_whole_line(self):
+        """教材の変異を一部に含むだけの、別の変異を通さない。空白とコメントの違いは通す。"""
+        known = g6.load_templates(SRC / "materials")
+        for path in self.TEMPLATES:
+            t = json.loads(path.read_text("utf-8"))
+            p = self.problem(t, "yes")
+            m = p["mutation"]
+
+            def solve(before=m["before"], after=m["after"], p=p):
+                return g6.solve({**p, "mutation": {"before": before, "after": after}}, known)["template_id"]
+            self.assertEqual(solve("  " + m["before"] + "  # x", m["after"] + "  # y"), t["template_id"])
+            bad = [{"after": m["before"]}, {"before": m["after"]}, {"before": m["after"], "after": m["before"]},
+                   {"after": m["after"] + " x"}, {"before": "x = 1; " + m["before"].strip()}]
+            if not m["after"].rstrip().endswith(":"):
+                bad += [{"after": m["after"] + "; raise RuntimeError()"}, {"before": m["before"] + "; x = 1"}]
+            for x in re.findall(r"\b\d+\b", m["after"]):
+                bad.append({"after": m["after"].replace(x, x + "0")})
+            if "reverse=True" in m["after"]:
+                bad += [{"after": m["after"].replace("reverse=True", "reverse=False")},
+                        {"after": m["after"].replace("tuple(", "list(")}, {"after": m["after"].replace("rows", "rows[1:]")}]
+            for change in bad:
+                with self.assertRaises(g6.Stop, msg=(t["template_id"], change)):
+                    solve(**change)
 
     def quiz_drive(self, change=None, swap=False):
         """鍵の一部を変えた製品の代わり。出した回答を sent に残す。"""
@@ -913,7 +1151,10 @@ class G6Rules(unittest.TestCase):
         side = {"run_id": "run_s1", "purpose": "p2_contract"}
         for bad in (({"p1_side": side},), ({"p2_contract": side},), ({"f2p": None},), ({"p1_compare": {"status": "ok"}},),
                     (None, {"note": "run_s1"}), (None, {"compare": [{"purpose": "p2_contract", "status": "ok"}]}),
-                    (None, {"contracts": None}), (None, None, self.side_runs(False))):
+                    (None, {"contracts": None}), (None, None, self.side_runs(False)),
+                    (None, {"contracts": ["run_p2"]}), (None, {"p1": {"p2_contract": {"status": "ok"}}}),
+                    (None, {"compare": {"phase": "P1", "p2_contract": "ok"}}),
+                    *(({"f2p": v},) for v in ("run_f", ["run_f"], 1, True, {"run_id": ["run_f"]}, {"run_id": {"x": 1}}, {}))):
             self.assertEqual(judge(*bad), c.FAIL, bad)
         k = c.Checks()
         g6.freeze_hides_p1_side(k, "応答", "x", runs, self.SNAPS)
@@ -934,6 +1175,16 @@ class G6Rules(unittest.TestCase):
 
         self.assertEqual(judge(), c.PASS)
         self.assertEqual(judge({"/attempts/a/grade": (404, {})}), c.PASS)
+        run = {"purpose": "p2_contract", "status": "ok"}
+        for body in ({"runs": [{**run, "phase": "P2"}]}, {"runs": [{**run, "phase": "P2", "run_id": "run_p2"}], "latest": {"p2_contract": {"run_id": "run_p2"}}},
+                     {"P2": {"p2_contract": {"status": "ok"}}}, {"P1": {"p1_contract": {"status": "ok"}, "p2_contract": None}},
+                     {"phase": "P1", "runs": [{"purpose": "p1_contract", "snapshot_id": "P1"}], "later": {"phase": "P2", "runs": [run]}}):
+            self.assertEqual(judge({"/attempts/a/grade": (200, body)}), c.PASS, body)
+        for body in ({"runs": [{**run, "phase": "P1"}]}, {"runs": [{**run, "snapshot_id": "P1"}]}, {"phase": "P1", "runs": [run]},
+                     {"a": [{"b": {"P1": {"runs": [run]}}}]}, {"p1": {"p2_contract": {"status": "ok"}}}, {"P1": {"p2_contract": "ok"}},
+                     {"phase": "P1", "p2_contract": False}, {"runs": [run, run]}, [{**run, "phase": "P1"}],
+                     {"runs": [{**run, "purpose": "P2 contract", "phase": "P1"}]}):
+            self.assertEqual(judge({"/attempts/a/grade": (200, body)}), c.FAIL, body)
         for path, answer in (("/ui/attempts/a", (200, table("P1", "P2"))), ("/ui/attempts/a", (200, table("—", "P2"))),
                              ("/ui/attempts/a", (200, table("P2", "P2"))), ("/ui/attempts/a", (403, "")), ("/attempts/a", (500, {})),
                              ("/ui/attempts/a/runs", (500, "")), ("/ui/attempts/a/runs", (200, "<p>run_s1</p>")),
@@ -998,13 +1249,13 @@ class G6Rules(unittest.TestCase):
 
         self.assertEqual(judge(good), c.PASS)
         ran = {"outcome": "completed", "verdict": "fail", "n": 1}
-        for bad in (refused,{**good, "contract": {"num": 0, "den": 1}}, {**good, "contract": {"num": 10, "den": 1}}, {**good, "contract": None},
+        for bad in (refused, {**good, "after": "AUTHORING"}, {**good, "after": None}, {**good, "contract": {"num": 0, "den": 1}}, {**good, "contract": {"num": 10, "den": 1}}, {**good, "contract": None},
                     {**good, "runs": []}, {**good, "runs": [{"purpose": "p1_contract", "status": "ok"}]},
                     {**good, "outcomes": [ran]}, {**good, "outcomes": [{**ran, "outcome": "case_timeout"}]},
                     {**refused, "after": "FROZEN"}, {**refused, "runs": [{"purpose": "p1_contract", "status": "ok"}]}):
             self.assertEqual(judge(bad), c.FAIL, bad)
 
-    def no_podman(self, value, http=200, outcome="missing", run_status="infra_error", grades=0):
+    def no_podman(self, value, http=200, outcome="missing", run_status="infra_error", grades=0, after="FROZEN"):
         """T7 の隔離できない場面だけを、サーバーの代わりを使って通す。"""
         class Fake:
             def __init__(self, *args, **kw):
@@ -1032,7 +1283,7 @@ class G6Rules(unittest.TestCase):
                 return tail
 
             def post(self, *args, **kw):
-                self.state = "AUTHORING" if http >= 400 else "FROZEN"
+                self.state = "AUTHORING" if http >= 400 else after
                 return http, {}
 
             def grade(self):
@@ -1062,8 +1313,25 @@ class G6Rules(unittest.TestCase):
         self.assertEqual(self.no_podman(pending), c.PASS)
         for name, value, kw in (("0点が付いた", {"num": 0, "den": 1}, {}), ("満点が付いた", {"num": 10, "den": 1}, {}),
                                 ("コードが動いた", pending, {"outcome": "completed"}), ("Run が ok", pending, {"run_status": "ok"}),
-                                ("成績の行がある", pending, {"grades": 1}), ("要求を断った", None, {"http": 409})):
+                                ("成績の行がある", pending, {"grades": 1}), ("要求を断った", None, {"http": 409}),
+                                ("受け付けたのに FROZEN にならない", pending, {"after": "AUTHORING"})):
             self.assertEqual(self.no_podman(value, **kw), c.FAIL, name)
+
+    def test_readings_rules(self):
+        """閲覧・読了・分数の照合。決まりどおりの製品なら PASS、1か所だけ違えば FAIL。"""
+        self.assertEqual(FakeReadings().judge(), (c.PASS, []))
+        for bug in FakeReadings.BUGS:
+            self.assertEqual(FakeReadings(bug).judge()[0], c.FAIL, bug)
+
+    def test_readings_page(self):
+        """別の答案・別の送り先・押せないボタンのフォームを、記録のフォームに数えない。"""
+        page = ('<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
+                '<input name="minutes" value="5"></form><form method="post" action="/ui/roster/b/reading"><input name="kind" value="read">'
+                '</form><input name="kind" value="oral"><form action="/ui/roster/a/reading"><input name="kind" value="oral"></form>')
+        self.assertEqual(g6_readings.reading_forms(page, "a"), {"prep": {"kind": "prep", "minutes": "5"}})
+        for text, want in (("437 min", True), ("<td>437</td>", True), ('value="437"', True), ("437min", True), ("437.", True),
+                           ('{"m": 437}', True), ("a_437", False), ("1437", False), ("437.5", False), ("0.437", False), ("437ab", False)):
+            self.assertEqual(g6_readings.shows(text, 437), want, text)
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
