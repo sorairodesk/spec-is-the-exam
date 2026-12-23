@@ -28,7 +28,8 @@ def _student_cell(slot: booking.Slot) -> str:
 
 
 def _action_cell(slot: booking.Slot) -> str:
-    if slot.is_booked:
+    # 一度でも予約があった枠は履歴を残すため消せない（処理側の規則と同じ）
+    if slot.is_booked or slot.had_reservation:
         return ""
     return (f'<form class="inline" method="post" action="/ui/schedule/slots/{e(slot.slot_id)}/delete">'
             f'{button(t("booking_delete_slot"))}</form>')
@@ -46,20 +47,28 @@ def schedule_table(slots: Sequence[booking.Slot]) -> str:
     return f'<table class="booking-table"><tr>{head}</tr>{body}</table>'
 
 
+def _with_id(control: str, field_id: str) -> str:
+    """部品が出す input / select に、label の for が指す id を足す。"""
+    for tag in ("<input ", "<select "):
+        if control.startswith(tag):
+            return f'{tag}id="{e(field_id)}" ' + control[len(tag):]
+    return control
+
+
 def create_form(courses: Sequence[object]) -> str:
     """枠を作るフォーム。courses は course_id と title を持つ行。"""
     course_field = (hidden("course_id", courses[0]["course_id"]) if len(courses) == 1  # type: ignore[index]
                     else field_label(t("booking_field_course"), "booking-course")
-                    + select("course_id", [(c["course_id"], c["title"]) for c in courses], blank=""))  # type: ignore[index]
+                    + _with_id(select("course_id", [(c["course_id"], c["title"]) for c in courses], blank=""), "booking-course"))  # type: ignore[index]
     formats = [("presentation", t("booking_format_presentation")), ("interview", t("booking_format_interview"))]
     rows = [
         course_field,
-        field_label(t("booking_field_format"), "booking-format") + select("format", formats),
-        field_label(t("booking_field_start"), "booking-start") + text_input("range_start", kind="datetime-local"),
-        field_label(t("booking_field_end"), "booking-end") + text_input("range_end", kind="datetime-local"),
-        field_label(t("booking_field_length"), "booking-length") + text_input("slot_minutes", value="15", kind="number"),
-        field_label(t("booking_field_break"), "booking-break") + text_input("break_minutes", value="5", kind="number"),
-        field_label(t("booking_field_zoom"), "booking-zoom") + text_input("zoom_url", kind="url", maxlength=500),
+        field_label(t("booking_field_format"), "booking-format") + _with_id(select("format", formats), "booking-format"),
+        field_label(t("booking_field_start"), "booking-start") + _with_id(text_input("range_start", kind="datetime-local"), "booking-start"),
+        field_label(t("booking_field_end"), "booking-end") + _with_id(text_input("range_end", kind="datetime-local"), "booking-end"),
+        field_label(t("booking_field_length"), "booking-length") + _with_id(text_input("slot_minutes", value="15", kind="number"), "booking-length"),
+        field_label(t("booking_field_break"), "booking-break") + _with_id(text_input("break_minutes", value="5", kind="number"), "booking-break"),
+        field_label(t("booking_field_zoom"), "booking-zoom") + _with_id(text_input("zoom_url", kind="url", maxlength=500), "booking-zoom"),
     ]
     return ('<form method="post" action="/ui/schedule/slots">'
             + "".join(f'<div class="booking-field">{r}</div>' for r in rows)

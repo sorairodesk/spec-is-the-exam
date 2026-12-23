@@ -247,6 +247,83 @@ class ServiceTest(BookingBase):
         booking.delete_slot(self.conn, b, self.prof_id)
         self.assertEqual(len(booking.schedule_for_professor(self.conn, self.prof_id)), 1)
 
+    # ---- 12/23 の自動レビュー #44
+
+    def test_overlapping_slots_of_the_same_professor_are_refused(self):
+        s = future_jst()
+        (first,) = self.make_slots(15, start=s)
+        with self.assertRaises(StateConflict):
+            self.make_slots(15, start=s)  # 10:00-10:15 をもう一度
+        with self.assertRaises(StateConflict):
+            self.make_slots(30, start=s - dt.timedelta(minutes=5))  # 端が重なる
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM booking_slots").fetchone()[0], 1)
+        (next_slot,) = self.make_slots(15, start=s + dt.timedelta(minutes=15))  # ちょうど隣は作れる
+        self.assertNotEqual(first, next_slot)
+
+    def test_time_is_read_after_the_write_lock(self):
+        """判定に使う時刻は BEGIN IMMEDIATE のあとに読む（ロック待ちのあいだに開始時刻を過ぎる競合）。"""
+        a, b = self.make_slots(30)
+        booking.reserve(self.conn, self.attempt_id, self.student_id, a)
+        seen = []
+
+        def fake_now():
+            seen.append(self.conn.in_transaction)
+            return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+        with mock.patch.object(booking, "utcnow", side_effect=fake_now):
+            booking.reserve(self.conn, self.attempt_id, self.student_id, b)
+            booking.cancel(self.conn, self.attempt_id, self.student_id)
+        self.assertTrue(seen and all(seen), seen)
+
+    def test_start_boundary_is_decided_at_lock_time(self):
+        a, _ = self.make_slots(30)
+        start = booking.from_utc_text(self.conn.execute(
+            "SELECT starts_at_utc FROM booking_slots WHERE slot_id=?", (a,)).fetchone()[0])
+        with mock.patch.object(booking, "utcnow", return_value=start):  # ちょうど開始の時刻
+            with self.assertRaises(StateConflict):
+                booking.reserve(self.conn, self.attempt_id, self.student_id, a)
+        self.assertIsNone(booking.current_reservation(self.conn, self.attempt_id))
+
+    def test_reserve_returns_the_booking_made_in_the_same_transaction(self):
+        a, b = self.make_slots(30)
+        real = booking.current_reservation
+        calls = []
+
+        def spy(conn, attempt_id):
+            calls.append(conn.in_transaction)
+            return real(conn, attempt_id)
+
+        with mock.patch.object(booking, "current_reservation", side_effect=spy):
+            got = booking.reserve(self.conn, self.attempt_id, self.student_id, a)
+        self.assertEqual(got.slot_id, a)
+        self.assertTrue(calls and calls[-1])  # 返す予約は取引の中で読む
+
+    def test_changes_are_written_to_the_audit_log(self):
+        a, b = self.make_slots(30)
+        booking.set_zoom_url(self.conn, a, self.prof_id, "https://zoom.us/j/9")
+        booking.reserve(self.conn, self.attempt_id, self.student_id, a)
+        booking.reserve(self.conn, self.attempt_id, self.student_id, b)
+        booking.cancel(self.conn, self.attempt_id, self.student_id)
+        c = self.make_slots(15, start=future_jst(6))[0]
+        booking.delete_slot(self.conn, c, self.prof_id)
+        actions = [r[0] for r in self.conn.execute(
+            "SELECT action FROM audit_events WHERE action LIKE 'booking.%' ORDER BY rowid")]
+        self.assertEqual(actions.count("booking.slot_created"), 3)
+        self.assertEqual(actions.count("booking.slot_link_changed"), 1)
+        self.assertEqual(actions.count("booking.reserved"), 2)
+        self.assertEqual(actions.count("booking.reservation_released"), 2)  # 付け替えと取消
+        self.assertEqual(actions.count("booking.slot_deleted"), 1)
+
+    def test_rolled_back_change_leaves_no_audit_row(self):
+        a, _ = self.make_slots(30)
+        uid2, aid2 = self.second_attempt()
+        booking.reserve(self.conn, self.attempt_id, self.student_id, a)
+        before = self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'booking.%'").fetchone()[0]
+        with self.assertRaises(StateConflict):
+            booking.reserve(self.conn, aid2, uid2, a)
+        after = self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'booking.%'").fetchone()[0]
+        self.assertEqual(before, after)
+
 
 class PagesTest(BookingBase):
     def switch(self, role: str) -> None:
@@ -271,6 +348,24 @@ class PagesTest(BookingBase):
         self.assertIn("JST", page.text)
         self.assertNotIn("Oral exams", page.text)
         self.assertIn(ZOOM.replace("&", "&amp;"), page.text)
+
+    def test_no_delete_button_for_a_slot_whose_booking_was_cancelled(self):
+        self.create_via_http()
+        slot_id = self.conn.execute("SELECT slot_id FROM booking_slots ORDER BY starts_at_utc").fetchone()[0]
+        booking.reserve(self.conn, self.attempt_id, self.student_id, slot_id)
+        booking.cancel(self.conn, self.attempt_id, self.student_id)
+        self.switch("professor")
+        page = self.client.get("/ui/schedule").text
+        self.assertNotIn(f"/ui/schedule/slots/{slot_id}/delete", page)
+        other = self.conn.execute("SELECT slot_id FROM booking_slots WHERE slot_id<>?", (slot_id,)).fetchone()[0]
+        self.assertIn(f"/ui/schedule/slots/{other}/delete", page)
+
+    def test_create_form_labels_point_at_real_ids(self):
+        self.switch("professor")
+        page = self.client.get("/ui/schedule").text
+        for fid in ("booking-format", "booking-start", "booking-end", "booking-length", "booking-break", "booking-zoom"):
+            self.assertIn(f'for="{fid}"', page)
+            self.assertIn(f'id="{fid}"', page)
 
     def test_bad_zoom_link_is_rejected_on_the_page(self):
         r = self.create_via_http(zoom_url="https://evil.com/zoom.us")
