@@ -135,6 +135,27 @@ class MultipartHttpTest(TempDirTest):
                 r = client.post("/mp", body=body, headers={"Content-Type": ctype})
                 self.assertEqual(r.status, 422, label)
 
+    def test_review_28_closing_delimiter_and_quoted_param_are_checked(self):
+        ctype = "multipart/form-data; boundary=B"
+        head = b"--B\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nx"
+        for label, body in {
+            "終端の後ろに付記": head + b"\r\n--B--junk",
+            "終端の後ろに空白と付記": head + b"\r\n--B--  junk\r\n",
+            "引用符の直後に別の引数": b"--B\r\nContent-Disposition: form-data; name=\"f\"filename=\"a.py\"\r\n\r\nx\r\n--B--\r\n",
+            "引用符の後ろに文字": b"--B\r\nContent-Disposition: form-data; name=\"f\"x\r\n\r\nx\r\n--B--\r\n",
+        }.items():
+            with self.subTest(label):
+                with self.assertRaises(InvalidRequest):
+                    multipart.parse(body, ctype)
+        for label, body in {
+            "終端のあとが本文末尾": head + b"\r\n--B--",
+            "終端のあとに空白と CRLF": head + b"\r\n--B-- \t\r\n",
+            "CRLF のあとの付記": head + b"\r\n--B--\r\njunk",
+            "引用符のあとの空白と ;": b"--B\r\nContent-Disposition: form-data; name=\"f\" ; filename=\"a.py\"\r\n\r\nx\r\n--B--\r\n",
+        }.items():
+            with self.subTest(label):
+                self.assertEqual(multipart.parse(body, ctype)[0].name, "f")
+
     def test_quoted_boundary_preamble_epilogue_and_filename_star(self):
         body = (b"preamble\r\n--a b\r\n"
                 b"Content-Disposition: form-data; name=\"f\"; filename*=UTF-8''%E8%AA%B2%E9%A1%8C/a.py\r\n\r\n"
