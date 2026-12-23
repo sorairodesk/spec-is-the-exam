@@ -71,6 +71,8 @@ class RuleScreenTest(UiTest):
         self.assertIsNone(change_numbers("No numbers here."))
         self.assertIsNone(change_numbers("1, 2 and 3"))
         self.assertIsNone(change_numbers(None))
+        self.assertEqual(change_numbers("1,000円から2,000円に変更"), ("1,000", "2,000"))
+        self.assertEqual(change_numbers("Raise from 1,000 to 12,500.5."), ("1,000", "12,500.5"))
 
     def test_real_cards_c1_c6_show_text_only_and_c2_shows_the_pair(self):
         """#41：C1（1日につき100円）と C6（0日・1日の条件）は前後の対にしない。C2 だけ 14→21。"""

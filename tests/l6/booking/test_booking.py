@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sqlite3
 import threading
 import unittest
@@ -313,6 +314,21 @@ class ServiceTest(BookingBase):
         self.assertEqual(actions.count("booking.reserved"), 2)
         self.assertEqual(actions.count("booking.reservation_released"), 2)  # 付け替えと取消
         self.assertEqual(actions.count("booking.slot_deleted"), 1)
+
+    def test_audit_log_does_not_keep_the_zoom_url(self):
+        secret = "https://zoom.us/j/123?pwd=SECRETPASS"
+        a, _b = self.make_slots(30, zoom_url=secret)
+        booking.set_zoom_url(self.conn, a, self.prof_id, "https://zoom.us/j/9?pwd=OTHERSECRET")
+        booking.set_zoom_url(self.conn, a, self.prof_id, "https://zoom.us/j/9?pwd=OTHERSECRET")
+        rows = [(r["action"], r["payload_json"]) for r in self.conn.execute(
+            "SELECT action, payload_json FROM audit_events WHERE action LIKE 'booking.slot_%' ORDER BY rowid")]
+        self.assertTrue(rows)
+        for _action, payload in rows:
+            for leaked in ("SECRETPASS", "OTHERSECRET", "zoom.us"):
+                self.assertNotIn(leaked, payload)
+        changes = [json.loads(p) for a_, p in rows if a_ == "booking.slot_link_changed"]
+        self.assertEqual([c["changed"] for c in changes], [True, False])
+        self.assertTrue(all(c["has_zoom_url"] and c["had_zoom_url"] for c in changes))
 
     def test_rolled_back_change_leaves_no_audit_row(self):
         a, _ = self.make_slots(30)

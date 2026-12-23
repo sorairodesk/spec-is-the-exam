@@ -24,6 +24,7 @@ def _back(att) -> Response:
 
 
 M9_STATES = (AttemptState.READY, AttemptState.FINAL)
+M9_FINALIZABLE = ("flag", "sample_pool")
 
 
 def _m9_section(conn, services, att, request_id: str) -> tuple[str, bool | None]:
@@ -48,7 +49,8 @@ def _m9_section(conn, services, att, request_id: str) -> tuple[str, bool | None]
     except Exception:  # バッチ一覧が読めなくても、1 人分の画面全体は出す（M9 の区分とバッチを走らせる口は残す）
         batches = []
     html = page.m9_section(att, classification, batches, request_id, connected=True, batch_form=str(form))
-    return html, isinstance(classification, dict)
+    # 確定できるのは区分①②（flag・sample_pool）だけ。③（excluded）は分類済みと数えない（設計 §6.2）。
+    return html, isinstance(classification, dict) and classification.get("category") in M9_FINALIZABLE
 
 
 def _v1_m8(req: Request, conn, att) -> dict | None:
