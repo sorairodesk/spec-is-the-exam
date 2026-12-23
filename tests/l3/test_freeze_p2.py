@@ -361,6 +361,42 @@ class FreezeP2Test(P2Flow):
         self.assertEqual(self.status_of(specgate.freeze_p2, self.conn, self.aid, actor_id=self.uid,
                                         request_id="f9", expected_revision=5, **kw), 409)
 
+    # ------------------------------------------------------------ 空の提出（interfaces §9.19）
+
+    def test_ui_freeze_p2_rejects_empty_and_mixed_submissions_without_record(self):
+        self.revising()
+        self.predict()
+        tables = ("snapshots", "gate_runs", "runs", "audit_events", "idempotency", "quizzes")
+        before = {t: len(self.rows(f"SELECT * FROM {t}")) for t in tables}
+        code = {"library_submission.py": P2_CODE}
+        cases = (
+            {}, {"code_files": code}, {"test_files": P2_TESTS},
+            {"use_stored_artifact": True, "code_files": code},
+            {"use_stored_artifact": True, "test_files": P2_TESTS},
+            {"use_stored_artifact": True, "source": {"kind": "zip"}},
+        )
+        for fn in (specgate.freeze, specgate.freeze_p2):
+            for kwargs in cases:
+                with self.subTest(fn=fn.__name__, kwargs=sorted(kwargs)):
+                    self.assertEqual(self.status_of(fn, self.conn, self.aid, actor_id=self.uid, request_id="f2",
+                                                    expected_revision=4, spec_json=dev_spec(2),
+                                                    contract_run=self.contract, **kwargs), 422)
+        self.assertEqual({t: len(self.rows(f"SELECT * FROM {t}")) for t in tables}, before)
+        self.assertEqual(self.state(), ("REVISING", 4))
+
+    def test_ui_freeze_p2_accepts_stored_artifact(self):
+        self.revising()
+        self.predict()
+        provider = types.SimpleNamespace(generate=lambda *a, **k: types.SimpleNamespace(
+            files={"library_submission.py": P2_CODE}, test_files=P2_TESTS))
+        att = specgate.freeze_p2(self.conn, self.aid, actor_id=self.uid, request_id="f2", expected_revision=4,
+                                 spec_json=dev_spec(2), use_stored_artifact=True, provider=provider,
+                                 contract_run=self.contract, quiz_runner=FakeQuizRunner(self.original_sha()))
+        self.assertEqual((att.state, att.revision), (AttemptState.PREDICTING, 5))
+        snap = self.rows("SELECT git_ref FROM snapshots WHERE phase='P2'")[0]
+        stored = self.app.ctx.evidence.read(snap["git_ref"], "code/library_submission.py")
+        self.assertEqual(stored.decode("utf-8"), canonical.normalize(P2_CODE))
+
     # ------------------------------------------------------------ 準備保留
 
     def test_infra_error_in_mutation_run_holds_in_revising_and_resend_resumes(self):

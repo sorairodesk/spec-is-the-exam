@@ -119,7 +119,7 @@ class FreezeWithAssetTestsTest(ServiceTestBase):
         self.assertEqual(self.decide().status, 201)
         self.save(dev_spec(1))
         service.freeze(self.conn, self.aid, actor_id=self.uid, request_id="f1", expected_revision=1,
-                       provider=ReplayProvider(ASSET_DIR), contract_run=RecordingContract())
+                       provider=ReplayProvider(ASSET_DIR), contract_run=RecordingContract(), use_stored_artifact=True)
         entry = load_json(ASSET_DIR / "dev1-p1.json")
         tests = {p: canonical.normalize(t).encode("utf-8") for p, t in entry["x_test_files"].items()}
         row = self.rows("SELECT student_test_sha FROM snapshots WHERE phase='P1'")[0]
