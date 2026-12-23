@@ -296,6 +296,10 @@ _TABLE: dict[str, str] = {
     "{} のファイルが多すぎる（{} まで）": "{} has too many files (up to {})",
     "{} はパス→本文（文字列）": "{} must map each path to text",
     "source はオブジェクト": "source must be an object",
+    "保存済みの生成物を使う指定と、code_files・test_files・source は同時に渡せない":
+        "code_files, test_files and source cannot be sent together with the request to use the stored artifact",
+    "code_files と test_files が必要（提出するファイルがない）":
+        "code_files and test_files are required (there are no files to submit)",
     "source を正規 JSON にできない: {}": "source cannot be written as canonical JSON: {}",
     "{} を凍結できる状態ではない（{}）": "{} cannot be submitted now ({})",
     "途中で止まった凍結の {} snapshot があり、中身が違う（同じ仕様・コード・テストで凍結し直す）":

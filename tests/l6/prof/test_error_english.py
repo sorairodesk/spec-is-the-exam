@@ -113,6 +113,13 @@ class ErrorValueTest(unittest.TestCase):
                     _text_files(value, "code_files", allow_empty=allow_empty)
                 self.assertEqual(error_text(str(caught.exception)), expected)
 
+    def test_stored_artifact_messages_from_l3_are_english(self):
+        self.assertEqual(
+            error_text("保存済みの生成物を使う指定と、code_files・test_files・source は同時に渡せない"),
+            "code_files, test_files and source cannot be sent together with the request to use the stored artifact")
+        self.assertEqual(error_text("code_files と test_files が必要（提出するファイルがない）"),
+                         "code_files and test_files are required (there are no files to submit)")
+
     def test_fixed_nouns_stay_translated(self):
         self.assertEqual(error_text("GitHub からコミットを取得できない（HTTP 500）"),
                          "Could not get the commit from GitHub (HTTP 500)")
