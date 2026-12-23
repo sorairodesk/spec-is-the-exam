@@ -128,8 +128,9 @@ def in_work_area(path: Path) -> bool:
 def check_outputs(args) -> None:
     """結果の書き込み先を、実行の前と書き込みの直前に確かめる。
 
-    書けるのは /tmp/n1-l7-*/ の下と docs/reports/acceptance-* だけ。候補の作業ツリーと --sealed の中、リンク、
-    この実行器の結果ではない既存のファイルには書かない。拒否の文に置き場所のパスは出さない。
+    書けるのは /tmp/n1-l7-*/ の下と、表（Markdown）の docs/reports/acceptance-*.md だけ。JSON はリポジトリの中に書けない。
+    候補の作業ツリーと --sealed の中、リンク、この実行器の結果ではない既存のファイルには書かない。
+    拒否の文に置き場所のパスは出さない。
     """
     reports = Path(__file__).resolve().parents[1] / "docs" / "reports"
     closed = [args.src.resolve()] + ([args.sealed.resolve()] if getattr(args, "sealed", None) else [])
@@ -139,11 +140,11 @@ def check_outputs(args) -> None:
         if path is None:
             continue
         real = path.resolve()
-        is_report = real.parent == reports and real.name.startswith("acceptance-")
+        is_report = suffix == ".md" and real.parent == reports and real.name.startswith("acceptance-")
         if real.suffix != suffix:
             raise Refuse(f"{name} の拡張子は {suffix} にする")
         if not is_report and (not in_work_area(path) or any(real.is_relative_to(d) for d in closed)):
-            raise Refuse(f"{name} は /tmp/n1-l7-*/ の下か docs/reports/acceptance-*{suffix} にする")
+            raise Refuse(f"{name} は /tmp/n1-l7-*/ の下" + ("か docs/reports/acceptance-*.md" if suffix == ".md" else "") + "にする")
         if path.is_symlink() or (real.exists() and (not real.is_file() or real.stat().st_nlink != 1)):
             raise Refuse(f"{name} の先がリンクか、通常のファイルではない")
         if real.exists() and not real.read_text("utf-8", errors="replace").startswith(OWN_HEAD[suffix]):
