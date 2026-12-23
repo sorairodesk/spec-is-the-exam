@@ -45,7 +45,8 @@ class QuickCheckTest(UiTest):
     def freeze_p2(self):
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
-                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                       "use_stored_artifact": "1"})
         self.assertEqual(r.status, 303, r.text)
 
     def test_not_ready_before_the_quiz_exists(self):

@@ -136,6 +136,27 @@ class ReviewPanelTest(ReadingsBase):
             self.assertEqual(r.status, 422, r.text[:200])
         self.assertEqual(self.count("professor_readings"), 0)
 
+    def test_long_digit_strings_are_422_even_with_leading_zeros(self):
+        for minutes in ("0005", "0000", "0" * 5000):
+            r = self.reading_post({"kind": "prep", "minutes": minutes})
+            self.assertEqual(r.status, 422, (minutes[:10], r.text[:200]))
+        self.assertEqual(self.count("professor_readings"), 0)
+
+    def test_duplicated_fields_are_422(self):
+        L5.add_day4_rows(self.conn, "a1")
+        self.conn.commit()
+        cases = (
+            [("kind", "read"), ("minutes", ""), ("minutes", "5")],
+            [("kind", "prep"), ("minutes", "5"), ("minutes", "6")],
+            [("kind", "prep"), ("kind", "read"), ("minutes", "5")],
+        )
+        for fields in cases:
+            with self.subTest(fields):
+                r = form_post(self.client("p1"), "/ui/roster/a1/reading", [("request_id", self.rid())] + fields)
+                self.assertEqual(r.status, 422, r.text[:200])
+                self.assertIn("The same field was sent more than once", r.text)
+        self.assertEqual(self.count("professor_readings"), 0)
+
     def test_recording_failure_still_returns_200(self):
         self.conn.execute("DROP TABLE professor_views")
         r = self.get("p1", "/ui/roster/a1")

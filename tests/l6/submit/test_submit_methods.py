@@ -39,9 +39,10 @@ class MethodCountTest(UiTest):
         self.assertIn("Only one submission method", r.text)
 
     def test_branch_alone_without_url_is_still_refused(self):
+        # フォームの既定値の main だけは、どの方法も使っていない提出（interfaces §9.19）
         r = self.post(github_ref="main")
         self.assertEqual(r.status, 422, r.text[:300])
-        self.assertIn("repository URL is missing", r.text)
+        self.assertIn("Nothing to submit.", r.text)
 
 
 if __name__ == "__main__":

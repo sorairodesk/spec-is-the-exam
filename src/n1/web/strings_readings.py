@@ -41,6 +41,7 @@ EN: dict[str, str] = {
     "readings_cmp_undetermined": "Undetermined",
     "readings_bad_minutes": "Minutes must be a whole number from 0 to 600",
     "readings_read_has_minutes": "A read record has no minutes",
+    "readings_dup_field": "The same field was sent more than once",
     "readings_nc": "Reading record",
     "readings_summary_head": "Reading record of this exam",
     "readings_sum_attempts": "All attempts",
