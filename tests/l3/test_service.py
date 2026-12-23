@@ -111,6 +111,8 @@ class FreezeServiceTest(ServiceTestBase):
 
     def do_freeze(self, req="f1", rev=1, **kwargs):
         kwargs.setdefault("provider", ReplayProvider(REPLAY_DIR))
+        if "code_files" not in kwargs and "test_files" not in kwargs:
+            kwargs.setdefault("use_stored_artifact", True)  # 本文を渡さないテストは保存済みの生成物を使う
         return specgate.freeze(self.conn, self.aid, actor_id=self.uid, request_id=req, expected_revision=rev, **kwargs)
 
     def test_freeze_from_saved_spec_and_replayed_code(self):
@@ -145,6 +147,34 @@ class FreezeServiceTest(ServiceTestBase):
         self.assertEqual(att.state, AttemptState.FROZEN)
         snap = self.rows("SELECT * FROM snapshots WHERE phase='P1'")[0]
         self.assertNotEqual(snap["student_test_sha"], EMPTY_TREE)
+
+    def assert_rejected_without_record(self, **kwargs):
+        tables = ("snapshots", "gate_runs", "runs", "audit_events", "idempotency")
+        before = {t: len(self.rows(f"SELECT * FROM {t}")) for t in tables}
+        self.assertEqual(self.status_of(specgate.freeze, self.conn, self.aid, actor_id=self.uid, request_id="f1",
+                                        expected_revision=1, provider=ReplayProvider(REPLAY_DIR), **kwargs), 422)
+        self.assertEqual({t: len(self.rows(f"SELECT * FROM {t}")) for t in tables}, before)
+        row = self.rows("SELECT state, revision FROM attempts WHERE attempt_id=?", self.aid)[0]
+        self.assertEqual((row["state"], row["revision"]), ("AUTHORING", 1))
+
+    def test_empty_submission_is_rejected_without_record(self):
+        self.ready()
+        for kwargs in ({}, {"code_files": {"a.py": "x = 1\n"}}, {"test_files": {"test_a.py": "pass\n"}},
+                       {"source": {"kind": "zip"}}, {"use_stored_artifact": False}):
+            with self.subTest(kwargs=sorted(kwargs)):
+                self.assert_rejected_without_record(**kwargs)
+
+    def test_stored_artifact_cannot_be_mixed_with_a_submission(self):
+        self.ready()
+        for kwargs in ({"code_files": {"a.py": "x = 1\n"}}, {"test_files": {"test_a.py": "pass\n"}},
+                       {"test_files": {}}, {"source": {"kind": "zip"}}):
+            with self.subTest(kwargs=sorted(kwargs)):
+                self.assert_rejected_without_record(use_stored_artifact=True, **kwargs)
+
+    def test_stored_artifact_is_used_only_when_asked(self):
+        self.ready()
+        att = self.do_freeze(use_stored_artifact=True)
+        self.assertEqual((att.state, att.revision), (AttemptState.FROZEN, 2))
 
     def test_needs_saved_spec_decision_and_owner(self):
         self.draft()
