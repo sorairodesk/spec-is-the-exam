@@ -91,12 +91,17 @@ def record(req: Request) -> Response:
         form = common.read_form(req)
         request_id, _ = common.mutation({**form, "revision": ["0"]})
         kind = common.one(form, "kind")
+        text = common.one(form, "minutes").strip()
         minutes = None
-        if kind != "read":
-            text = common.one(form, "minutes").strip()
-            if not text.isascii() or not text.isdigit() or int(text) > 600:
+        if kind == "read":
+            if text:
+                raise InvalidRequest(t("readings_read_has_minutes"))
+        else:
+            # int() は長すぎる数字列で ValueError になるので、桁数を先に確かめる
+            digits = text.lstrip("0") or "0"
+            if not text.isascii() or not text.isdigit() or len(digits) > 3 or int(digits) > 600:
                 raise InvalidRequest(t("readings_bad_minutes"))
-            minutes = int(text)
+            minutes = int(digits)
         write = svc.require(svc.for_ctx(req.ctx).grading.record_reading, t("readings_nc"))
         write(conn, att.attempt_id, kind=kind, minutes=minutes, actor_id=user.user_id, request_id=request_id)
     return _back(att)

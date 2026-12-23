@@ -4,7 +4,7 @@ from __future__ import annotations
 
 EN: dict[str, str] = {
     "readings_head": "Reading record",
-    "readings_not_graded": "These records and times are not used for points, M8 or the reading sample.",
+    "readings_not_graded": "These records and times are not used for points, the diagnostics or the reading sample.",
     "readings_viewed": "Opened by",
     "readings_viewed_n": "{n} professor(s)",
     "readings_viewed_none": "Not yet",
@@ -24,6 +24,7 @@ EN: dict[str, str] = {
     "readings_d2_release": "Release to first view",
     "readings_d2_revision": "First view to revision submitted",
     "readings_d2_extended": "Extended",
+    "readings_d2_disrupted": "System failure",
     "readings_d2_note": "Not used for ranking or sorting.",
     "readings_d3_head": "Maintained",
     "readings_d3_label": "Fixed P2P passed in P1 and still passing in P2",
@@ -39,6 +40,7 @@ EN: dict[str, str] = {
     "readings_cmp_inherited_defect": "Inherited defect",
     "readings_cmp_undetermined": "Undetermined",
     "readings_bad_minutes": "Minutes must be a whole number from 0 to 600",
+    "readings_read_has_minutes": "A read record has no minutes",
     "readings_nc": "Reading record",
     "readings_summary_head": "Reading record of this exam",
     "readings_sum_attempts": "All attempts",
@@ -47,7 +49,7 @@ EN: dict[str, str] = {
     "readings_sum_selected": "Drawn from the pool",
     "readings_sum_excluded": "Excluded",
     "readings_sum_unclassified": "Not classified",
-    "readings_sum_valid": "Valid (M8 part-change delta)",
+    "readings_sum_valid": "Valid part-change values",
     "readings_sum_viewed": "Unique views",
     "readings_sum_read": "Read",
     "readings_sum_prep": "Preparation minutes",

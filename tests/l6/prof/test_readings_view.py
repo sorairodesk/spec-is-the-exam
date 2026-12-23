@@ -107,6 +107,35 @@ class ReviewPanelTest(ReadingsBase):
         self.assertIn("Extended", _visible(_readings_part(r.text)))
         self.assertNotIn("extra", _readings_part(r.text))
 
+    def add_infra_run(self, purpose, phase):
+        self.conn.execute(
+            "INSERT INTO runs(run_id, exam_version_id, attempt_id, purpose, phase, status, result_json, created_at_utc)"
+            " VALUES (?,'ev1','a1',?,?,'infra_error','{}','2026-12-23T00:00:00Z')", (self.rid(), purpose, phase))
+        self.conn.commit()
+
+    def test_system_failure_mark_is_separate_from_extension(self):
+        self.add_infra_run("p2_contract", "P1")
+        self.assertNotIn("System failure", _visible(_readings_part(self.review())))
+        self.add_infra_run("p1_contract", "P1")
+        text = _visible(_readings_part(self.review()))
+        self.assertIn("System failure", text)
+        self.assertNotIn("Extended", text)
+        self.assertNotIn("System failure", self.get("s1", "/ui/attempts/a1").text)
+
+    def test_read_with_minutes_is_422(self):
+        L5.add_day4_rows(self.conn, "a1")
+        self.conn.commit()
+        r = self.reading_post({"kind": "read", "minutes": "5"})
+        self.assertEqual(r.status, 422, r.text)
+        self.assertIn("A read record has no minutes", r.text)
+        self.assertEqual(self.count("professor_readings"), 0)
+
+    def test_huge_minutes_are_422_not_500(self):
+        for minutes in ("9" * 5000, "0" * 5000 + "601"):
+            r = self.reading_post({"kind": "prep", "minutes": minutes})
+            self.assertEqual(r.status, 422, r.text[:200])
+        self.assertEqual(self.count("professor_readings"), 0)
+
     def test_recording_failure_still_returns_200(self):
         self.conn.execute("DROP TABLE professor_views")
         r = self.get("p1", "/ui/roster/a1")
@@ -131,7 +160,7 @@ class RosterSummaryTest(ReadingsBase):
         self.reading_post({"kind": "prep", "minutes": "30"})
         text = _visible(self.get("p1", "/ui/roster").text)
         for label in ("Reading record of this exam", "All attempts", "Flag list", "Pool", "Excluded", "Not classified",
-                      "Valid (M8 part-change delta)", "Unique views", "Preparation minutes", "30 min over 1 attempt(s)"):
+                      "Valid part-change values", "Unique views", "Preparation minutes", "30 min over 1 attempt(s)"):
             self.assertIn(label, text)
         self.assertIsNone(JAPANESE.search(text.split("Reading record of this exam", 1)[1]))
 
