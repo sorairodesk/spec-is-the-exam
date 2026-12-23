@@ -547,8 +547,19 @@ def load_templates(materials: Path) -> list[dict]:
         t = json.loads(path.read_text("utf-8"))
         t["_cases"] = {k: {p: json.loads((materials / t["scripts"][k][p]).read_text("utf-8")) for p in ("script", "expected")}
                        for k in ("yes", "no")}
+        t["_lines"] = target_lines(t, (materials / t["reference_pair"]["base_reference"]).read_text("utf-8"))
         out.append(t)
     return out
+
+
+def target_lines(t: dict, source: str) -> tuple[str, str]:
+    """教材の変異で変わる、参照実装の1行の前と後。参照実装は文字列として読むだけで、動かさない。"""
+    tr = t["ast_transform"]
+    lines = list(zip(source.splitlines(), source.replace(tr["from"], tr["to"]).splitlines(), strict=True))
+    changed = [(old, new) for old, new in lines if old != new]
+    if source.count(tr["from"]) != 1 or len(changed) != 1:
+        raise Stop(f"{t['template_id']}: 参照実装で変異の対象の行が1つに決まらない")
+    return changed[0]
 
 
 def one_statement(line: str):
@@ -564,28 +575,12 @@ def one_statement(line: str):
 
 
 def same_change(old: str, new: str, before: str, after: str) -> bool:
-    """出題の変異（before→after）が、教材の変異（old→new）そのものか。空白とコメントのほかは違いを認めない。
+    """出題の変異（before→after）が、教材の対象行の変異（old→new）そのものか。空白とコメントのほかは違いを認めない。
 
-    教材が引数の断片のときは、その引数を持つ呼び出しがただ1つあり、そこだけを置き換えた文が after と同じことを求める。
+    行の全体を比べるので、呼び出し先や位置引数だけが違う行も外れる。
     """
-    shown = [one_statement(before), one_statement(after)]
-    if None in shown:
-        return False
-    want = [one_statement(old), one_statement(new)]
-    if None not in want:
-        return [ast.dump(x) for x in shown] == [ast.dump(x) for x in want]
-    part = [one_statement(f"f({x}") for x in (old, new)]
-    if not all(isinstance(x, ast.Expr) and isinstance(x.value, ast.Call) and x.value.keywords and not x.value.args for x in part):
-        return False
-
-    def named(call):
-        return [ast.dump(k) for k in call.keywords]
-
-    calls = [x for x in ast.walk(shown[0]) if isinstance(x, ast.Call) and named(x) == named(part[0].value)]
-    if len(calls) != 1:
-        return False
-    calls[0].keywords = part[1].value.keywords
-    return ast.dump(shown[0]) == ast.dump(shown[1])
+    shown, want = ([one_statement(x) for x in pair] for pair in ((before, after), (old, new)))
+    return None not in shown + want and [ast.dump(x) for x in shown] == [ast.dump(x) for x in want]
 
 
 def solve(problem: dict, templates: list[dict]) -> dict:
@@ -593,12 +588,8 @@ def solve(problem: dict, templates: list[dict]) -> dict:
     def shown(script):
         return [{k: s[k] for k in ("call", "args", "bind") if k in s} for s in script["steps"]]
 
-    def same_line(tr):  # 複数行の変異では、変わった行だけを比べる
-        old, new = next((x.strip(), y.strip()) for x, y in zip(tr["from"].splitlines(), tr["to"].splitlines()) if x != y)
-        return same_change(old, new, problem["mutation"]["before"], problem["mutation"]["after"])
-
     hits = [(t, k) for t in templates for k in ("yes", "no") if shown(t["_cases"][k]["script"]) == problem["input"]
-            and same_line(t["ast_transform"])]
+            and same_change(*t["_lines"], problem["mutation"]["before"], problem["mutation"]["after"])]
     if len(hits) != 1:
         raise Stop(f"出題と一致する教材が {len(hits)} 件ある（1件のはず）")
     t, kind = hits[0]

@@ -21,6 +21,7 @@ import tempfile
 import threading
 import unittest
 import unittest.mock
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -721,15 +722,18 @@ class FakeReadings:
             "分類のあともフォームがない", "読了が2行になる", "読了のあともフォームが残る", "最初の分数を出す", "分数を上書きする",
             "再送で増える", "同じIDの違う本文を通す", "600を超える分数を通す", "長い分数で500", "読了の分数を無視する", "欄なしを0にする",
             "学生が記録できる", "学生の要求を断るが書く", "revisionが進む", "点が変わる", "分類が変わる", "確定のあとは断る",
-            "学生の画面に分数", "学生のJSONに分数", "学生のJSONに閲覧の時刻", "学生の画面に入口", "確定のあとだけ学生に分数", "学生の画面が開かない")
+            "学生の画面に分数", "学生のJSONに分数", "学生のJSONに閲覧の時刻", "学生の画面に入口", "確定のあとだけ学生に分数", "学生の画面が開かない",
+            "初めて開くと点が変わる", "初めて開くとrevisionが進む", "開き直すと点が変わる", "再送を500で返す", "再送を409で断る",
+            "再送の応答が最初の分数", "学生のJSONに読了の有無", "学生の画面に閲覧の有無", "確定のあとの記録だけ学生に印",
+            "分数の欄がない", "分数の欄が隠し欄", "分数の欄が読み取り専用", "分数の欄が無効", "口頭だけ分数の欄がない")
 
     def __init__(self, bug=None):
         assert bug is None or bug in self.BUGS, bug
         self.bug, self.name, self.att, self.state, self.rev, self.value = bug, "合成", "a", "READY", 7, 50
         self.stu = argparse.Namespace(get=self.student_get, post=lambda path, form: self.post("stu", form))
         self.prof = argparse.Namespace(get=self.staff_get, post=lambda path, form: self.post("prof", form))
-        self.s, self.seen, self.tick = self, {}, 0
-        self.db = sqlite3.connect(":memory:")
+        self.s, self.seen, self.tick, self.after_final = self, {}, 0, False
+        self.db =sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
         self.db.executescript(
             "CREATE TABLE attempts(attempt_id, course_id); CREATE TABLE enrollments(course_id, user_id, role);"
@@ -758,16 +762,34 @@ class FakeReadings:
         view, shown = self.q("SELECT * FROM professor_views"), self.minutes("oral")
         if path == "/ui/attempts/a":
             late = self.bug == "確定のあとだけ学生に分数" and self.state == "FINAL"
-            return 200, "<p>7 of 10</p>" + (f"<p>{shown} min</p>" if self.bug == "学生の画面に分数" or late else "") + (
-                '<a href="/ui/roster/a/reading">x</a>' if self.bug == "学生の画面に入口" else "")
+            marked = (self.bug == "学生の画面に閲覧の有無" and view) or (self.bug == "確定のあとの記録だけ学生に印" and self.after_final)
+            # 要求 ID は、製品と同じく開くたびに変わる
+            return 200, f'<p>7 of 10</p><input type="hidden" name="request_id" value="ui-{uuid.uuid4().hex}">' + (
+                f"<p>{shown} min</p>" if self.bug == "学生の画面に分数" or late else "") + (
+                '<a href="/ui/roster/a/reading">x</a>' if self.bug == "学生の画面に入口" else "") + ("<p>Opened</p>" if marked else "")
         return 200, {"state": self.state, "first_viewed_at_utc": "2026-12-23T00:00:00Z", **({"x": [{"spent": shown}]} if self.bug == "学生のJSONに分数" else {}),
-                     **({"seen": view[0]["first_viewed_at_utc"]} if self.bug == "学生のJSONに閲覧の時刻" and view else {})}
+                     **({"seen": view[0]["first_viewed_at_utc"]} if self.bug == "学生のJSONに閲覧の時刻" and view else {}),
+                     **({"professor_read": bool(self.q("SELECT * FROM professor_readings WHERE kind='read'"))}
+                        if self.bug == "学生のJSONに読了の有無" else {})}
 
-    def staff_get(self, path):
+    def minutes_field(self, kind, first=False):
+        """分数の入力欄。first なら最後ではなく最初の分数を出す。"""
+        attrs = {"分数の欄が隠し欄": 'type="hidden"', "分数の欄が読み取り専用": 'type="number" readonly',
+                 "分数の欄が無効": 'type="number" disabled'}.get(self.bug, 'type="number"')
+        if kind == "read" or self.bug == "分数の欄がない" or (self.bug == "口頭だけ分数の欄がない" and kind == "oral"):
+            return ""
+        value = self.q("SELECT minutes FROM professor_readings WHERE kind=? ORDER BY rowid", kind)[0]["minutes"] if first else self.minutes(kind)
+        return f'<input {attrs} name="minutes" value="{value}">'
+
+    def staff_get(self, path, stale=False):
         self.tick += 1
         at = f"2026-12-23T01:02:{self.tick:02d}Z"
         if self.bug != "閲覧を記録しない" and not self.q("SELECT * FROM professor_views"):
             self.db.execute("INSERT INTO professor_views VALUES ('a',?,?)", ("stu" if self.bug == "閲覧者が学生" else "prof", at))
+            self.value += self.bug == "初めて開くと点が変わる"
+            self.rev += self.bug == "初めて開くとrevisionが進む"
+        elif self.bug == "開き直すと点が変わる" and not self.classified():
+            self.value += 1
         if self.bug == "開くたびに閲覧の時刻が変わる":
             self.db.execute("UPDATE professor_views SET first_viewed_at_utc=?", (at,))
         done = self.q("SELECT * FROM professor_readings WHERE kind='read'")
@@ -779,7 +801,7 @@ class FakeReadings:
         return 200, "".join(
             f'<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="request_id" value="p{self.tick}-{k}">'
             f'<input type="hidden" name="kind" value="{k}">'
-            + (f'<input type="number" name="minutes" value="{self.minutes(k)}">' if k != "read" else "") + "<button>Go</button></form>"
+            + self.minutes_field(k, stale and k == "prep") + "<button>Go</button></form>"
             for k in kinds)
 
     def post(self, who, form):
@@ -803,7 +825,11 @@ class FakeReadings:
         else:
             minutes = int(text)
         if rid in self.seen and bug != "再送で増える":
-            return (200 if self.seen[rid] == (kind, minutes) or bug == "同じIDの違う本文を通す" else 409), ""
+            if self.seen[rid] != (kind, minutes) and bug != "同じIDの違う本文を通す":
+                return 409, {}
+            if bug in ("再送を500で返す", "再送を409で断る"):
+                return (500 if bug == "再送を500で返す" else 409), {}
+            return self.staff_get("", stale=bug == "再送の応答が最初の分数")
         if kind == "read" and not self.classified() and bug != "分類の前に読了できる":
             return 409, {}
         if self.state == "FINAL" and bug == "確定のあとは断る":
@@ -820,7 +846,8 @@ class FakeReadings:
         self.value += bug == "点が変わる"
         if bug == "分類が変わる":
             self.db.execute("UPDATE m9_classifications SET category='flag'")
-        return 200, ""
+        self.after_final = self.state == "FINAL"
+        return self.staff_get("")  # 製品と同じく、記録のあとは1人分の画面へ戻る
 
     def add(self, who, kind, minutes):
         n = len(self.q("SELECT * FROM professor_readings"))
@@ -984,9 +1011,19 @@ class G6Rules(unittest.TestCase):
             if "reverse=True" in m["after"]:
                 bad += [{"after": m["after"].replace("reverse=True", "reverse=False")},
                         {"after": m["after"].replace("tuple(", "list(")}, {"after": m["after"].replace("rows", "rows[1:]")}]
+                # 変異の前後をそろえて変え、並べ替える対象や呼び出し先だけを教材と違うものにする
+                bad += [{k: m[k].replace(x, y) for k in ("before", "after")} for x, y in (
+                    ("sorted(rows", "sorted(rows[1:]"), ("sorted(rows", "sorted(other"), ("sorted(rows", "sorted(rows, None"),
+                    ("sorted(rows", "sorted(*rows"), ("sorted(", "max("), ("sorted(", "self.sorted("), ("tuple(", "list("),
+                    ("l.as_record()", "l"))]
+            passed = []
             for change in bad:
-                with self.assertRaises(g6.Stop, msg=(t["template_id"], change)):
+                try:
                     solve(**change)
+                    passed.append(change)
+                except g6.Stop:
+                    pass
+            self.assertEqual(passed, [], t["template_id"])
 
     def quiz_drive(self, change=None, swap=False):
         """鍵の一部を変えた製品の代わり。出した回答を sent に残す。"""
@@ -1320,8 +1357,7 @@ class G6Rules(unittest.TestCase):
     def test_readings_rules(self):
         """閲覧・読了・分数の照合。決まりどおりの製品なら PASS、1か所だけ違えば FAIL。"""
         self.assertEqual(FakeReadings().judge(), (c.PASS, []))
-        for bug in FakeReadings.BUGS:
-            self.assertEqual(FakeReadings(bug).judge()[0], c.FAIL, bug)
+        self.assertEqual([bug for bug in FakeReadings.BUGS if FakeReadings(bug).judge()[0] != c.FAIL], [])
 
     def test_readings_page(self):
         """別の答案・別の送り先・押せないボタンのフォームを、記録のフォームに数えない。"""
