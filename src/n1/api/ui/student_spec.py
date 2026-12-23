@@ -11,7 +11,7 @@ from n1.api.deps import open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import _detail as detail_tools
-from n1.contracts import SPEC_SCHEMA, Attempt, InvalidRequest, StateConflict
+from n1.contracts import SPEC_SCHEMA, Attempt, AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
 from n1.web.format import state_label
@@ -39,7 +39,13 @@ def _reject_float(text: str):
     raise InvalidRequest(t("msg_json_no_float"))
 
 
-def spec_from_form(form: dict[str, list[str]]) -> dict:
+def p1_spec_sha(conn, attempt_id: str) -> str | None:
+    """凍結した P1 の spec_sha（P2 の仕様の親。学生の入力ではなくサーバーが決める。interfaces §9.14）。"""
+    row = conn.execute("SELECT spec_sha FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+    return row["spec_sha"] if row is not None else None
+
+
+def spec_from_form(form: dict[str, list[str]], conn=None, att: Attempt | None = None) -> dict:
     spec: dict[str, Any] = {"schema": SPEC_SCHEMA, "fields": {key: common.one(form, key) for key, _, _ in views.SPEC_FIELDS}}
     for table in views.SPEC_TABLES:
         text = common.one(form, table).strip()
@@ -53,8 +59,8 @@ def spec_from_form(form: dict[str, list[str]]) -> dict:
         if not isinstance(value, list):
             raise InvalidRequest(t("msg_json_not_array", table=table))
         spec[table] = value
-    spec["revision"] = {"parent_spec_sha": common.one(form, "parent_spec_sha") or None,
-                        "note": common.one(form, "revision_note")}
+    parent = p1_spec_sha(conn, att.attempt_id) if conn is not None and att is not None and att.state == AttemptState.REVISING else None
+    spec["revision"] = {"parent_spec_sha": parent, "note": common.one(form, "revision_note")}
     return spec
 
 
@@ -74,7 +80,7 @@ def run_gate(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         att, is_owner, is_prof = owner_in_spec_state(req, conn, user)
-        spec_json = spec_from_form(form)
+        spec_json = spec_from_form(form, conn, att)
         gate = svc.for_ctx(req.ctx).spec
         parse = svc.require(gate.parse, t("nc_parse"))
         run = svc.require(gate.run_gate, t("nc_run_gate"))
@@ -93,7 +99,7 @@ def save_spec(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         att, _, _ = owner_in_spec_state(req, conn, user)
-        spec_json = spec_from_form(form)
+        spec_json = spec_from_form(form, conn, att)
         save = svc.require(svc.for_ctx(req.ctx).spec.save_spec, t("nc_save_spec"))
         save(conn, att.attempt_id, spec_json, actor_id=user.user_id, request_id=request_id, expected_revision=revision)
     if common.one(form, "next") == "again":  # 5 段階目の画面から送ったとき
@@ -116,7 +122,7 @@ def generate(req: Request) -> Response:
         att, is_owner, is_prof = owner_in_spec_state(req, conn, user)
         services = svc.for_ctx(req.ctx)
         do_generate = svc.require(services.spec.generate, t("nc_generate"))
-        spec_json = spec_from_form(form)
+        spec_json = spec_from_form(form, conn, att)
         artifact = do_generate(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id,
                                spec_json=spec_json, expected_revision=revision,
                                provider=services.generation.provider)

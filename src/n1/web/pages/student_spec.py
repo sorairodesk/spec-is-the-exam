@@ -84,7 +84,6 @@ def spec_editor(att: Any, spec: dict | None, request_id: str, *, gate_connected:
     parts.append(field_label(t("spec_revision_note"), "s-note"))
     parts.append(textarea("revision_note", value=revision.get("note", "") if isinstance(revision, dict) else "",
                           rows=2, field_id="s-note"))
-    parts.append(hidden("parent_spec_sha", revision.get("parent_spec_sha") or "" if isinstance(revision, dict) else ""))
     buttons = []
     buttons.append(button(t("spec_run_gate")) if gate_connected
                    else f'<span class="not-connected">{e(t("spec_gate_what"))}: {e(NOT_CONNECTED)}</span>')
