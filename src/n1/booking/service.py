@@ -160,7 +160,7 @@ def create_slots(conn: sqlite3.Connection, course_id: str, professor_id: str, *,
             ids.append(slot_id)
             _audit(conn, professor_id, "booking.slot_created", slot_id,
                    {"course_id": course_id, "format": format, "starts_at_utc": to_utc_text(start),
-                    "ends_at_utc": to_utc_text(end), "zoom_url": link}, moment)
+                    "ends_at_utc": to_utc_text(end), "has_zoom_url": bool(link)}, moment)
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -188,7 +188,8 @@ def set_zoom_url(conn: sqlite3.Connection, slot_id: str, professor_id: str, zoom
         old = _professor_slot(conn, slot_id, professor_id)
         conn.execute("UPDATE booking_slots SET zoom_url=? WHERE slot_id=?", (link, slot_id))
         _audit(conn, professor_id, "booking.slot_link_changed", slot_id,
-               {"before": old.zoom_url, "after": link}, to_utc_text(utcnow()))
+               {"had_zoom_url": bool(old.zoom_url), "has_zoom_url": bool(link),
+                "changed": old.zoom_url != link}, to_utc_text(utcnow()))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")

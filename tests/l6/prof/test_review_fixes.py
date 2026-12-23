@@ -149,6 +149,29 @@ class FinalizeDecisionTest(unittest.TestCase):
         self.assertIn("not in a reading sample", html)
 
 
+class AmendmentAndM9ExcludedTest(unittest.TestCase):
+    def test_amendment_pending_blocker_is_shown_in_english(self):
+        can, reasons = page.finalize_decision({"can_finalize": True, "finalize_blockers": ["amendment_pending"]}, True)
+        self.assertFalse(can)
+        self.assertEqual(reasons, ["An answer-key amendment for this student is still being recalculated."])
+
+    def test_m9_hint_points_above_not_below(self):
+        from n1.web.strings import t
+        self.assertNotIn("below", t("prof_blocker_m9_unclassified"))
+        self.assertNotIn("below", t("prof_m9_needed"))
+
+    def test_excluded_classification_does_not_count_as_classified(self):
+        from n1.api.ui import prof_review as ui
+        att = SimpleNamespace(attempt_id="a1", exam_version_id="ev", revision=1, state=SimpleNamespace(value="READY"))
+        for category, expected in (("flag", True), ("sample_pool", True), ("excluded", False)):
+            grading = SimpleNamespace(
+                run_batch=None, batch_count=None, list_batches=lambda c, e: [],
+                classification=lambda c, a, category=category: {"batch_id": "b", "category": category, "reason": "",
+                                                                "cutoff_jst": "", "selected": False})
+            _html, classified = ui._m9_section(None, SimpleNamespace(grading=grading), att, "r1")
+            self.assertEqual(classified, expected, category)
+
+
 class FinalizeThroughScreenTest(InputsThroughScreensTest):
     def test_ready_but_unclassified_finalize_is_disabled_on_the_page(self):
         self._score_everything_else()

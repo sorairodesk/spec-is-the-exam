@@ -39,7 +39,7 @@ PART_CSS_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 def part_css_names() -> list[str]:
     """static/parts/<名前>.css の名前を、名前の順で返す。担当ごとの CSS はここに置く。"""
     folder = STATIC / "parts"
-    if not folder.is_dir():
+    if folder.is_symlink() or not folder.is_dir():
         return []
     return sorted(p.stem for p in folder.glob("*.css") if PART_CSS_NAME.match(p.stem) and is_servable(p))
 
@@ -47,7 +47,7 @@ def part_css_names() -> list[str]:
 def is_servable(path: Path) -> bool:
     """公開してよいのは、フォルダの中の通常のファイルだけ（ディレクトリとシンボリックリンクは拒否）。"""
     try:
-        return path.is_file() and not path.is_symlink()
+        return path.is_file() and not path.is_symlink() and not path.parent.is_symlink()
     except OSError:
         return False
 
