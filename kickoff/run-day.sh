@@ -40,8 +40,17 @@ if ! git pull --rebase --quiet >>"$LOG" 2>&1; then
   echo "$STAMP git pull failed (see $LOG); continuing on local HEAD $(git rev-parse --short HEAD)" | tee -a "$LOGDIR/errors.log" >>"$LOG"
 fi
 
+# レビューのスクリプトは、アセンブラが動く前の版（pull した main の版）を写して使う。
+# アセンブラが作業ツリーで書き換えた版を、そのまま実行しないため。
+REVIEW_SNAP="$LOGDIR/.review-prs.snapshot.sh"
+rm -f "$REVIEW_SNAP"
+[[ -f kickoff/review-prs.sh ]] && git show HEAD:kickoff/review-prs.sh >"$REVIEW_SNAP" 2>/dev/null || rm -f "$REVIEW_SNAP"
+
 # API キーを渡さない（サブスクリプションのログインで動かす。API クレジットは枯渇）
 unset ANTHROPIC_API_KEY
+
+# 本体の応答が終わっても、裏で動く担当が終わるまで待つ（既定は10分で打ち切り。上限は systemd の12時間）
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 
 claude -p "$(cat kickoff/opus-assembler-prompt.md)
 
@@ -49,4 +58,12 @@ claude -p "$(cat kickoff/opus-assembler-prompt.md)
   --model opus \
   --permission-mode acceptEdits \
   --output-format stream-json --verbose \
-  >>"$LOG" 2>&1
+  >>"$LOG" 2>&1 && opus_rc=0 || opus_rc=$?
+
+# 実装レビュー（review:astra の PR を codex、使えなければ Opus で）。同じロックの中で走らせる。
+# レビューが失敗しても、この回の結果（Opus の終了コード）は変えない。
+if [[ -s "$REVIEW_SNAP" ]]; then
+  bash "$REVIEW_SNAP" >>"$LOG" 2>&1 \
+    || echo "$STAMP review-prs.sh failed (see $LOGDIR/review-*.log)" >>"$LOGDIR/errors.log"
+fi
+exit "$opus_rc"
