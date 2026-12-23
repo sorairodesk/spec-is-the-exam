@@ -4,12 +4,15 @@
 学生コードはすべて container の中の学生プロセスで動く。ホストでは import も exec もしない。
 期待値（dummy.expected.json）は監督側の compare だけが読み、worker には渡さない。
 """
+import atexit
 import dataclasses
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import uuid
@@ -27,6 +30,10 @@ LIM = limits.get(LID)
 STAMP = "%s-%s" % (time.strftime("%Y%m%dT%H%M%S"), uuid.uuid4().hex[:6])
 # このテストの実行が作るコンテナ名の接頭辞（supervisor は n1-run-<run_id>-<乱数> と名付ける）
 MINE = "n1-run-poc-%s-" % STAMP
+# 監督記録の置き場所。常用のデータディレクトリには書かない（N1_DATA_DIR があればそちらを使う）
+_TMP_DATA = tempfile.mkdtemp(prefix="n1l2data-", dir="/var/tmp")
+atexit.register(shutil.rmtree, _TMP_DATA, ignore_errors=True)
+DATA = supervisor.resolve_data_dir(_TMP_DATA)
 
 
 def my_containers():
@@ -48,7 +55,7 @@ def rid(tag):
 
 
 def rdir(run_id):
-    return os.path.join(supervisor.data_dir(), "runs", run_id)
+    return os.path.join(DATA, "runs", run_id)
 
 
 def synth(tag, code, lim=LIM, wall_s=None, inspect_oom=False):
@@ -79,7 +86,7 @@ def script(case_id, *calls):
 
 def run(tag, code, scripts, code_files=None):
     return run_cases(code_files=code_files or student(code), case_scripts=scripts, limits_id=LID,
-                     run_meta=RunMeta(rid(tag)), retry_timeouts=False)
+                     run_meta=RunMeta(rid(tag)), data_dir=DATA, retry_timeouts=False)
 
 
 def record(res):
@@ -122,7 +129,7 @@ class IsolationTest(unittest.TestCase):
         res = run_cases(code_files={"library_contract.py": CONTRACT,
                                     "library_submission.py": read("library_submission.py")},
                         case_scripts=[json.loads(read("dummy.case.json"))], limits_id=LID,
-                        run_meta=RunMeta(rid("dummy")))
+                        run_meta=RunMeta(rid("dummy")), data_dir=DATA, retry_timeouts=False)
         rec = self.assertOkRun(res)
         self.assertEqual(res.schema, "n1.run/v1")
         self.assertEqual(res.limits_id, LID)
@@ -383,7 +390,7 @@ class IsolationTest(unittest.TestCase):
     def test_p1_7_unsafe_case_id_rejected(self):
         with self.assertRaises(ValueError):
             run("p17", "x = 1\n", [script("../../../etc/n1", "fine")])
-        self.assertFalse(os.path.exists(os.path.join(supervisor.data_dir(), "etc")))
+        self.assertFalse(os.path.exists(os.path.join(DATA, "etc")))
 
     # ------------------------------------------------------------ P1-8・P1-9 学生が結果の形を崩そうとする
     def test_p1_9_weird_return_values_do_not_break_supervisor(self):
@@ -698,7 +705,7 @@ class IsolationTest(unittest.TestCase):
             supervisor.IMAGE = old
 
     def test_persistent_disk(self):
-        d = supervisor.data_dir()
+        d = DATA
         os.makedirs(d, exist_ok=True)
         marker = os.path.join(d, "persist-probe-%s.txt" % STAMP)
         with open(marker, "w") as f:

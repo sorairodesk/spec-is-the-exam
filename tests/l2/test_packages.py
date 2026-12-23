@@ -12,14 +12,14 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
 
 from n1.runner import RunMeta, run_cases  # noqa: E402
-from test_isolation import LID, have_image, my_containers, rid, script  # noqa: E402
+from test_isolation import DATA, LID, have_image, my_containers, rid, script  # noqa: E402
 
 OK = "OK"
 
 
 def run(tag, files, *calls):
     return run_cases(code_files=files, case_scripts=[script("K-" + tag, *calls)], limits_id=LID,
-                     run_meta=RunMeta(rid("pkg-" + tag)))
+                     run_meta=RunMeta(rid("pkg-" + tag)), data_dir=DATA, retry_timeouts=False)
 
 
 def values(res):

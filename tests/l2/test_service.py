@@ -715,10 +715,14 @@ class PodmanServiceTest(ServiceTestBase):
         left = [n for n in out if any(n.startswith("n1-run-%s-" % rid) for rid in mine)]
         self.assertEqual(left, [], "container left behind")
 
+    def acceptance_runner(self):
+        """検収用の実行器（時間切れを再実行しない）。監督記録は "podman" 指定と同じく DB のディレクトリに置く。"""
+        return service.PodmanRunner(service._data_dir_of(self.conn), retry_timeouts=False)
+
     def test_p1_contract_on_p1_reference(self):
         a, s = self.setup_p1()
-        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
-                                   store=self.store)
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract",
+                                   runner=self.acceptance_runner(), store=self.store)
         self.assertEqual(rec.status, "ok", rec.infra_reason)
         self.assertEqual(rec.runner, "podman")
         self.assertEqual(rec.image_digest, IMAGE_ID)
@@ -737,8 +741,8 @@ class PodmanServiceTest(ServiceTestBase):
             with self.subTest(case=c.case_id):
                 self.assertEqual((c.outcome, c.verdict), ("completed", "pass"), c.observation)
         # 2 回目は同じ行を返し、コンテナを動かさない
-        again = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
-                                     store=self.store)
+        again = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract",
+                                     runner=self.acceptance_runner(), store=self.store)
         self.assertEqual(again.run_id, rec.run_id)
 
     def test_p1_contract_on_reference_split_into_packages(self):
@@ -747,8 +751,8 @@ class PodmanServiceTest(ServiceTestBase):
         a = self.make_attempt(ev)
         files = split_reference("p1")
         s = self.make_snapshot(a, "P1", files)
-        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract", runner="podman",
-                                   store=self.store)
+        rec = service.contract_run(self.conn, attempt_id=a, snapshot_id=s, purpose="p1_contract",
+                                   runner=self.acceptance_runner(), store=self.store)
         self.assertEqual(rec.status, "ok", rec.infra_reason)
         self.assertEqual(rec.image_digest, IMAGE_ID)
         self.assertEqual(rec.result["code_files"], sorted(files))
@@ -771,7 +775,8 @@ class PodmanServiceTest(ServiceTestBase):
         ev = self.make_exam(card=base.upper() if base.startswith("c") else "C2")
         a = self.make_attempt(ev)
         s = self.make_snapshot(a, "P2", submission(base))
-        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner="podman", store=self.store)
+        run = service.mutation_runner(self.conn, attempt_id=a, snapshot_id=s, runner=self.acceptance_runner(),
+                                      store=self.store)
         pairs = []
         for tid in tids:
             with self.subTest(template=tid):
