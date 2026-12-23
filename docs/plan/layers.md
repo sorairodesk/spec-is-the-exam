@@ -105,3 +105,9 @@ M9 の統合後の追加（`3cd77b5` から切る。仕様は `interfaces.md` §
 |---|---|---|
 | L3・L6（1担当、Sonnet） | `layer/L3-p1-compare` | `src/n1/specgate/service.py`、`src/n1/api/`（P1 側の Run を学生に出さない処理に限る）、`src/n1/web/`、`tests/l3/`、`tests/l5/`（比較の読み出しのテストの追加だけ）、`tests/l6/` |
 | L7（Opus、実装とは別） | `layer/L7-p1-compare` | `acceptance/` |
+
+利用者の決定（12/23 15:10）を受けた検収の実行器の修正（完了。#74）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L7（Opus、実装とは別） | `layer/L7-decisions` | `acceptance/` |
