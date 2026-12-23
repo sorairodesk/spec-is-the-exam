@@ -25,9 +25,9 @@ class DbTest(TempDirTest):
         from_schema_d = set()
         for f in db.schema_d_files():
             for st in db._statements(f.read_text(encoding="utf-8")):
-                m = db._CREATE_TABLE_NAME.match(st)
-                if m:
-                    from_schema_d.add(m.group(1))
+                name = db._table_name(st)
+                if name:
+                    from_schema_d.add(name)
         self.assertEqual(names - from_schema_d, EXPECTED_TABLES)
         self.assertTrue(from_schema_d <= names)
         for table in names:

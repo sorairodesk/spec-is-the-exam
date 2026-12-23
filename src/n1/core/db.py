@@ -32,7 +32,7 @@ def _install_append_only_triggers(conn: sqlite3.Connection, mutable: frozenset[s
     tables = [
         row[0]
         for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
         )
     ]
     for table in tables:
@@ -116,25 +116,80 @@ class SchemaDError(RuntimeError):
     """schema.d のファイルに、許していない文がある。"""
 
 
-def _statements(sql: str) -> list[str]:
-    """SQL を文に分ける（コメントは落とす。文字列中の ; では分けない）。"""
-    out: list[str] = []
-    buf = ""
-    for line in sql.splitlines(keepends=True):
-        buf += line
-        if sqlite3.complete_statement(buf):
-            out.append(buf)
-            buf = ""
-    if buf.strip():
-        out.append(buf)  # 末尾の ; がない文。検査で判定する
-    cleaned = []
-    for st in out:
-        st = re.sub(r"/\*.*?\*/", " ", st, flags=re.DOTALL)
-        st = "\n".join(re.sub(r"--.*$", "", ln) for ln in st.splitlines())
-        st = st.strip().rstrip(";").strip()
+# `-- n1:mutable` を許す表（interfaces §9.14）。ここにない表の指定は拒否する。
+MUTABLE_ALLOWED = frozenset({"booking_slots", "booking_reservations"})
+
+_DIRECTIVE = re.compile(r"^\s*n1:mutable\s+(\S+)\s*$")
+
+
+def _split_sql(sql: str, where: str = "SQL") -> tuple[list[str], list[str]]:
+    """SQL を文に分け、`-- n1:mutable <表>` の指定を集める。
+
+    文字列（' " `）・[識別子]・コメントを区別する。コメントは空白 1 つに置き換え、
+    文字列の中身は変えない。閉じていない引用符・コメントは SchemaDError にする。
+    """
+    stmts: list[str] = []
+    directives: list[str] = []
+    buf: list[str] = []
+    n = len(sql)
+    i = 0
+    line_start = 0
+
+    def flush() -> None:
+        st = "".join(buf).strip()
+        buf.clear()
         if st:
-            cleaned.append(st)
-    return cleaned
+            stmts.append(st)
+
+    while i < n:
+        c = sql[i]
+        if c in "'\"`":
+            j = i + 1
+            while True:
+                j = sql.find(c, j)
+                if j < 0:
+                    raise SchemaDError(f"{where}: 閉じていない引用符 {c}")
+                if j + 1 < n and sql[j + 1] == c:  # 二重にした引用符は文字として続く
+                    j += 2
+                    continue
+                break
+            buf.append(sql[i : j + 1])
+            i = j + 1
+        elif c == "[":
+            j = sql.find("]", i)
+            if j < 0:
+                raise SchemaDError(f"{where}: 閉じていない [")
+            buf.append(sql[i : j + 1])
+            i = j + 1
+        elif sql.startswith("--", i):
+            j = sql.find("\n", i)
+            j = n if j < 0 else j
+            m = _DIRECTIVE.match(sql[i + 2 : j])
+            if m and sql[line_start:i].strip() == "":
+                directives.append(m.group(1))
+            buf.append(" ")
+            i = j
+        elif sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            if j < 0:
+                raise SchemaDError(f"{where}: 閉じていない /* コメント")
+            buf.append(" ")
+            i = j + 2
+        elif c == ";":
+            flush()
+            i += 1
+        else:
+            if c == "\n":
+                line_start = i + 1
+            buf.append(c)
+            i += 1
+    flush()
+    return stmts, directives
+
+
+def _statements(sql: str) -> list[str]:
+    """SQL を文に分ける（コメントは落とす。文字列・引用符の中では分けない）。"""
+    return _split_sql(sql)[0]
 
 
 def schema_d_files(directory: Path | None = None) -> list[Path]:
@@ -142,10 +197,18 @@ def schema_d_files(directory: Path | None = None) -> list[Path]:
     return sorted(d.glob("*.sql"), key=lambda p: p.name) if d.is_dir() else []
 
 
-_MUTABLE_LINE = re.compile(r"^[ \t]*--[ \t]*n1:mutable[ \t]+(\S+)[ \t]*$", re.MULTILINE)
 _CREATE_TABLE_NAME = re.compile(
-    r"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+[\"`\[]?(\w+)", re.IGNORECASE
+    r"^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+    r"(?:\"([^\"]+)\"|`([^`]+)`|\[([^\]]+)\]|(\w+))\s*\(",
+    re.IGNORECASE,
 )
+
+
+def _table_name(stmt: str) -> str | None:
+    m = _CREATE_TABLE_NAME.match(stmt)
+    if not m:
+        return None
+    return next(g for g in m.groups() if g is not None).lower()
 
 
 def _apply_schema_d(
@@ -153,35 +216,62 @@ def _apply_schema_d(
 ) -> frozenset[str]:
     """schema.d/*.sql を名前の順に適用する。CREATE TABLE/INDEX IF NOT EXISTS 以外の文は止める。
 
-    先にすべてのファイルを検査してから適用するので、禁止の文があれば何も適用しない。
-    `-- n1:mutable <表>` の行は、同じファイルで作る表だけを指せる。指された表の集合を返す。
+    先にすべてのファイルを文単位で検査し、通ってから 1 つの取引で適用する。禁止の文があれば何も適用しない。
+    表名は schema.sql の表と、ほかの schema.d の表とぶつかってはならない。
+    `-- n1:mutable <表>` は MUTABLE_ALLOWED の表で、同じファイルで作る表だけを指せる。指された表の集合を返す。
     """
-    plan: list[tuple[Path, list[str]]] = []
+    reserved = {
+        name
+        for st in _statements(SCHEMA_PATH.read_text(encoding="utf-8"))
+        if (name := _table_name(st))
+    }
+    owner: dict[str, str] = {}
+    plan: list[list[str]] = []
     mutable: set[str] = set()
     for f in schema_d_files(directory):
-        text = f.read_text(encoding="utf-8")
-        stmts = _statements(text)
-        own = set()
-        for st in stmts:
-            m = _CREATE_TABLE_NAME.match(st)
-            if m:
-                own.add(m.group(1))
-        for name in _MUTABLE_LINE.findall(text):
-            if name not in own:
-                raise SchemaDError(
-                    f"{f.name}: n1:mutable で指せるのは同じファイルで作る表だけ（{name}）"
-                )
-            mutable.add(name)
+        stmts, directives = _split_sql(f.read_text(encoding="utf-8"), f.name)
+        own: set[str] = set()
         for st in stmts:
             if not _ALLOWED_SCHEMA_D.match(st):
                 head = " ".join(st.split())[:60]
                 raise SchemaDError(
                     f"{f.name}: 使えるのは CREATE TABLE / INDEX / UNIQUE INDEX の IF NOT EXISTS だけ（見つかった文: {head}）"
                 )
-        plan.append((f, stmts))
-    for _f, stmts in plan:
-        for st in stmts:
-            conn.execute(st)
+            if re.match(r"^CREATE\s+TABLE\b", st, re.IGNORECASE):
+                name = _table_name(st)
+                if name is None:
+                    raise SchemaDError(f"{f.name}: 表名を読み取れない CREATE TABLE")
+                if name.startswith("sqlite_"):
+                    raise SchemaDError(f"{f.name}: sqlite_ で始まる表名は使えない（{name}）")
+                if name in reserved:
+                    raise SchemaDError(f"{f.name}: schema.sql の表は再定義できない（{name}）")
+                if name in owner:
+                    raise SchemaDError(f"{f.name}: 表 {name} は {owner[name]} でも作っている")
+                owner[name] = f.name
+                own.add(name)
+        for name in directives:
+            name = name.lower()
+            if name not in MUTABLE_ALLOWED:
+                raise SchemaDError(f"{f.name}: n1:mutable を許していない表（{name}）")
+            if name not in own:
+                raise SchemaDError(
+                    f"{f.name}: n1:mutable で指せるのは同じファイルで作る表だけ（{name}）"
+                )
+            mutable.add(name)
+        plan.append(stmts)
+    started = not conn.in_transaction
+    if started:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        for stmts in plan:
+            for st in stmts:
+                conn.execute(st)
+    except BaseException:
+        if started:
+            conn.execute("ROLLBACK")
+        raise
+    if started:
+        conn.execute("COMMIT")
     return frozenset(mutable)
 
 
@@ -204,14 +294,15 @@ def connect(path: str | Path) -> sqlite3.Connection:
         conn.close()
         raise
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    conn.execute("BEGIN IMMEDIATE")  # 表とトリガを1つの取引で。途中で止まれば何も残らない
     try:
         mutable = _apply_schema_d(conn)
+        _install_append_only_triggers(conn, mutable)
     except BaseException:
+        conn.execute("ROLLBACK")
         conn.close()
         raise
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA recursive_triggers=ON")
-    _install_append_only_triggers(conn, mutable)
+    conn.execute("COMMIT")
     if conn.execute("PRAGMA recursive_triggers").fetchone()[0] != 1:
         conn.close()
         raise RuntimeError("PRAGMA recursive_triggers を有効にできない")
