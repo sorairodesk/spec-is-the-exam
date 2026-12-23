@@ -12,8 +12,8 @@
 更新や削除が要る表には、同じファイルに `-- n1:mutable <表の名前>` の行を書く。その表にだけ UPDATE・DELETE を拒否するトリガを付けない。
 
 ```sql
--- n1:mutable exam_points
-CREATE TABLE IF NOT EXISTS exam_points(...);
+-- n1:mutable booking_slots
+CREATE TABLE IF NOT EXISTS booking_slots(...);
 ```
 
 - 指せるのは `db.py` の `MUTABLE_ALLOWED`（`booking_slots`・`booking_reservations`）にある表で、同じファイルで作るものだけ。ほかの表を指すと `SchemaDError` で止める。許可の追加は L1 の変更（interfaces §9.14）。

@@ -235,8 +235,14 @@ def main() -> int:
         return 1
     OUT.mkdir(parents=True, exist_ok=True)
     for target, text, digest in planned:
-        if not target.exists():
-            target.write_text(text, encoding="utf-8")
+        # 排他的に作る。既存のファイル（symlink を含む）には書かない。内容が同じ既存ファイルはそのまま残す。
+        try:
+            with open(target, "x", encoding="utf-8") as fh:
+                fh.write(text)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file() or target.read_bytes() != text.encode("utf-8"):
+                print(f"拒否: {target.name}: 既存の出力先（symlink か内容の違うファイル）には書かない", file=sys.stderr)
+                return 1
         print(target.name, digest)
     return 0
 

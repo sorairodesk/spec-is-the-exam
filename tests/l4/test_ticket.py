@@ -145,6 +145,19 @@ class TicketHttpTest(TicketBase):
         self.assertTrue(first.json()["decision_id"])
         self.assertEqual(again.json()["decision_id"], first.json()["decision_id"])
 
+    def test_resend_returns_own_decision_id_when_another_p2_decision_came_first(self):
+        # 変更票より先に別の P2 判断が登録されていても、再送は初回と同じ decision_id を返す。
+        self.to_revising()
+        self.conn.execute(
+            "INSERT INTO decisions(decision_id, attempt_id, phase, reason, requirement_refs, rejected_alternative,"
+            " cost, server_time_utc) VALUES ('d_0000early','a1','P2','先行 R3','[\"R3\"]','x','c','2000-01-01T00:00:00Z')")
+        first = self.post(req="tk-1")
+        self.assertEqual(first.status, 201, first.text)
+        self.assertNotEqual(first.json()["decision_id"], "d_0000early")
+        again = self.post(req="tk-2")
+        self.assertEqual(again.status, 200, again.text)
+        self.assertEqual(again.json()["decision_id"], first.json()["decision_id"])
+
     def test_same_content_with_new_request_id_is_idempotent(self):
         self.to_revising()
         first = self.post(req="tk-1")
