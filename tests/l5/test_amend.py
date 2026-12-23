@@ -401,14 +401,21 @@ class RoutesAmendTest(routes_test.RoutesM9Test):
         self.assertEqual(self.client("p1").post(recalc, json_body={}).status, 422)
         self.assertEqual(self.client("p1").post(recalc, json_body={}, headers={"X-Request-Id": "rc0"}).status, 422)
         self.assertEqual(self.post("p9", recalc, {}, req="rc0", rev=0).status, 403)
-        r = self.post("p1", recalc, {}, req="rc1", rev=0)
+        # If-Match の版は GET /amendments/{id} の ETag と recalc_requests で取れる
+        got = self.client("p1").get(f"/amendments/{aid}")
+        self.assertEqual((got.header("ETag"), got.json()["recalc_requests"]), ('"0"', 0))
+        version = got.json()["recalc_requests"]
+        r = self.post("p1", recalc, {}, req="rc1", rev=version)
         self.assertEqual(r.status, 200, r.text)
         self.assertTrue(r.json()["complete"])
         self.assertEqual(r.header("ETag"), '"1"')
         again = self.post("p1", recalc, {}, req="rc1", rev=0)
         self.assertEqual((again.status, again.header("Idempotent-Replay")), (200, "true"))
         self.assertEqual(again.json(), r.json())
-        self.assertEqual(self.post("p1", recalc, {}, req="rc2", rev=0).status, 409)
+        self.assertEqual(self.post("p1", recalc, {}, req="rc2", rev=0).status, 409)      # 古い版
+        got = self.client("p1").get(f"/amendments/{aid}")
+        self.assertEqual((got.header("ETag"), got.json()["recalc_requests"]), ('"1"', 1))
+        self.assertEqual(self.post("p1", recalc, {}, req="rc3", rev=1).status, 200)      # GET で取った版
         view = self.client("p1").get(f"/amendments/{aid}").json()
         self.assertTrue(view["sha256_ok"])
         self.assertEqual(view["recalc"]["done"], ["a1"])
