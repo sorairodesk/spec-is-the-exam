@@ -181,8 +181,12 @@ def current_grade(
     *,
     resolver: Resolver | None = None,
     machine_inputs: MachineInputs | None = None,
+    key_through: str | None = None,
 ) -> dict:
-    """今の記録から計算した成績（値は Score）と、その材料の状態。"""
+    """今の記録から計算した成績（値は Score）と、その材料の状態。
+
+    key_through：M5 の鍵をこの amendment_id までの追記に固定する（RubricAmendment の再計算用）。
+    """
     att = attempts.get_attempt(conn, attempt_id)
     ev, rubric = _rubric_of(conn, att.exam_version_id, resolver)
     points = points_mod.current_points(conn, att.exam_version_id, rubric)  # v1 は None
@@ -193,7 +197,7 @@ def current_grade(
     sub: dict[str, Score] = dict(_machine_sub(raw))
 
     # M5 は台帳の鍵に承認済みの RubricAmendment を重ねた今の鍵で採点する（設計 §3.1）
-    m5 = keys_mod.score_m5(conn, attempt_id, resolver)
+    m5 = keys_mod.score_m5(conn, attempt_id, resolver, through=key_through)
     if rubric.sub("p2_predict") is not None:
         sub["p2_predict"] = m5["total"] if m5 else Pending("影響予測がない")
     else:  # v2：変更集合と不変集合を別の sub にする
@@ -328,6 +332,46 @@ def _missing_for_ready(state: Mapping) -> list[str]:
     return missing
 
 
+BLOCKER_NOT_READY = "not_ready"
+BLOCKER_PREDICTION = "prediction_not_fixed"
+BLOCKER_MISSING = "input_missing"
+BLOCKER_GRADE_CHANGED = "grade_changed_since_ready"
+BLOCKER_M9 = "m9_unclassified"
+
+
+def _finalize_checks(conn: sqlite3.Connection, att, state: Mapping) -> list[tuple[str, str]]:
+    """FINAL にできない理由を、確かめる順に (コード, 409 の文) で返す。空なら確定できる（READY → FINAL の唯一の条件）。
+
+    - not_ready：READY ではない（この場合ほかは数えない）
+    - prediction_not_fixed：影響予測が固定されていない
+    - input_missing：口頭・Quiz・教授の枠・記述の判定・機械点のどれかが未判定
+    - grade_changed_since_ready：最新の READY の成績と今の成績が違う（refresh_ready が要る）
+    - m9_unclassified：M9 の①か②に入っていない
+    """
+    if att.state != AttemptState.READY:
+        return [(BLOCKER_NOT_READY, f"{att.state.value} から FINAL へは遷移できない")]
+    out: list[tuple[str, str]] = []
+    try:
+        prediction_mod.require_prediction_fixed(conn, att.attempt_id)
+    except StateConflict as exc:
+        out.append((BLOCKER_PREDICTION, str(exc)))
+    missing = _missing_for_ready(state) + pending_slots(state["grade"])
+    if missing:
+        out.append((BLOCKER_MISSING, "確定できない（未判定・欠測）: " + "、".join(dict.fromkeys(missing))))
+    if not _same_as_latest_ready(conn, att.attempt_id, state):
+        out.append((BLOCKER_GRADE_CHANGED, "READY のあとに成績が変わった。refresh_ready で M8 を取り直してから確定する"))
+    # M9 は READY → M8 → 分類・精読／抽選 → FINAL（設計 §6.2）。①か②に入っていなければ確定しない
+    cls = m9_mod.classification(conn, att.attempt_id)
+    if cls is None or cls["category"] not in (m9_mod.FLAG, m9_mod.SAMPLE):
+        out.append((BLOCKER_M9, "M9 の分類（①フラグか②抽選の母集団）に入っていない"))
+    return out
+
+
+def finalize_blockers(conn: sqlite3.Connection, attempt_id: str, state: Mapping) -> list[str]:
+    """FINAL にできない理由のコード（空なら確定できる）。`finalize` と同じ条件。"""
+    return [code for code, _ in _finalize_checks(conn, attempts.get_attempt(conn, attempt_id), state)]
+
+
 def mark_ready(
     conn: sqlite3.Connection,
     attempt_id: str,
@@ -387,17 +431,11 @@ def finalize(
         raise Forbidden("確定できるのはコースの教授だけ")
     if att.state != AttemptState.READY:
         raise StateConflict(f"{att.state.value} から FINAL へは遷移できない")
-    prediction_mod.require_prediction_fixed(conn, attempt_id)
     state = current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
-    missing = _missing_for_ready(state) + pending_slots(state["grade"])
-    if missing:
-        raise StateConflict("確定できない（未判定・欠測）: " + "、".join(dict.fromkeys(missing)))
-    if not _same_as_latest_ready(conn, attempt_id, state):
-        raise StateConflict("READY のあとに成績が変わった。refresh_ready で M8 を取り直してから確定する")
-    # M9 は READY → M8 → 分類・精読／抽選 → FINAL（設計 §6.2）。①か②に入っていなければ確定しない
-    cls = m9_mod.classification(conn, attempt_id)
-    if cls is None or cls["category"] not in (m9_mod.FLAG, m9_mod.SAMPLE):
-        raise StateConflict("M9 の分類（①フラグか②抽選の母集団）に入っていない")
+    # 確定の条件は finalize_blockers の1か所で決める（review_view の can_finalize も同じ関数を使う）
+    blockers = _finalize_checks(conn, att, state)
+    if blockers:
+        raise StateConflict(blockers[0][1])
     sql, params, grade_id = _grade_effect(conn, attempt_id, state, grade_state="final", finalized_by=actor_id)
     response = {"grade_id": grade_id, "grade": grade_json(state["grade"])}
     new_att = attempts.transition(

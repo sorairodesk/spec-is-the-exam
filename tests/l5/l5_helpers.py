@@ -179,10 +179,13 @@ def to_predicting(conn, attempt_id: str, student_id: str) -> None:
                              expected_revision=4)
     s = p2_shas(attempt_id)
     p2 = f"snap-{attempt_id}-p2"
+    # 正規の凍結を通した答案は P1 snapshot の ID が採番されている。fixture の答案は固定名
+    row = conn.execute("SELECT snapshot_id FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+    p1 = row["snapshot_id"] if row else f"snap-{attempt_id}-p1"
     effects = [(
         "INSERT INTO snapshots(snapshot_id, attempt_id, phase, spec_sha, code_sha, student_test_sha, parent_snapshot_id, git_ref)"
         " VALUES (?,?,'P2',?,?,?,?,?)",
-        (p2, attempt_id, s["spec_sha"], s["code_sha"], s["student_test_sha"], f"snap-{attempt_id}-p1", "1" * 40),
+        (p2, attempt_id, s["spec_sha"], s["code_sha"], s["student_test_sha"], p1, "1" * 40),
     )]
     for slot, kind in ((1, "YES"), (2, "NO")):
         qid = f"quiz-{attempt_id}-{slot}"

@@ -23,6 +23,7 @@ from n1.change.materials import ExamMaterials, Resolver
 from n1.contracts import StateConflict
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
+from n1.grading.score import fraction_json
 
 PREDICTION_PREFIX = "M5:"
 
@@ -67,8 +68,11 @@ def key_version(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolv
     return rows[-1]["amendment_id"] if rows else base_key_version(conn, exam_version_id, resolver)
 
 
-def effective_prediction_keys(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolver | None = None) -> dict:
+def effective_prediction_keys(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolver | None = None,
+                              *, through: str | None = None) -> dict:
     """公開したカードの M5 の今の鍵。変更カードが未公開なら 409。
+
+    through を渡すと、その amendment_id までの追記だけを重ねた鍵になる（再計算は承認した改訂の鍵に固定する）。
 
     {"card", "item_id", "change_keys", "keep_keys", "options_presented", "amendment_ids"}
     """
@@ -79,10 +83,16 @@ def effective_prediction_keys(conn: sqlite3.Connection, exam_version_id: str, re
     keys = ledger_keys(ExamMaterials(ev.manifest, resolver).ledger(), rel["card"])
     item_id = prediction_item_id(rel["card"])
     applied = []
+    found = through is None
     for a in amendments(conn, exam_version_id, item_id):
         keys["change_keys"] = list(a["new_acceptance"]["change_keys"])
         keys["keep_keys"] = list(a["new_acceptance"]["keep_keys"])
         applied.append(a["amendment_id"])
+        if a["amendment_id"] == through:
+            found = True
+            break
+    if not found:
+        raise StateConflict("指定した追記がこの試験にない")
     return {"card": rel["card"], "item_id": item_id, **keys, "amendment_ids": applied}
 
 
@@ -93,11 +103,21 @@ def m5_points(prediction: dict, keys: dict) -> dict:
     return {"change": change, "keep": keep, "total": change + keep}
 
 
-def score_m5(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None = None) -> dict | None:
+def score_m5(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None = None,
+             *, through: str | None = None) -> dict | None:
     """固定した予測の M5（Fraction）と、使った追記。予測がなければ None。"""
     pred = prediction_mod.get_prediction(conn, attempt_id)
     if pred is None:
         return None
     att = attempts.get_attempt(conn, attempt_id)
-    keys = effective_prediction_keys(conn, att.exam_version_id, resolver)
+    keys = effective_prediction_keys(conn, att.exam_version_id, resolver, through=through)
     return {**m5_points(pred, keys), "amendment_ids": keys["amendment_ids"]}
+
+
+def score_m5_json(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None = None) -> dict | None:
+    """教授向けの予測の採点（GET /attempts/{id}/prediction の m5）。成績と同じ、承認済みの追記を重ねた鍵で採点する。"""
+    m5 = score_m5(conn, attempt_id, resolver)
+    if m5 is None:
+        return None
+    return {"change": fraction_json(m5["change"]), "keep": fraction_json(m5["keep"]),
+            "total": fraction_json(m5["total"]), "key_amendments": list(m5["amendment_ids"])}

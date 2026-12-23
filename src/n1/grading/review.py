@@ -54,6 +54,8 @@ def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver
             value = state["professor_inputs"].get(key)
             presentation[name] = None if value is None else score_json(value * rubric.factors(state["points"])[key])
     missing = grade_mod._missing_for_ready(state)
+    # FINAL の可否は grade.finalize と同じ関数で決める（機械点・READY 後の変更・M9 の分類を含む）
+    blockers = grade_mod.finalize_blockers(conn, attempt_id, state)
     return {
         "attempt_id": attempt_id,
         "state": att.state.value,
@@ -62,7 +64,8 @@ def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver
         "presentation": presentation,
         "missing": missing,
         "m8": m8_mod.m8_result(conn, attempt_id),
-        "can_finalize": att.state == AttemptState.READY and not missing,
+        "can_finalize": not blockers,
+        "finalize_blockers": blockers,
     }
 
 

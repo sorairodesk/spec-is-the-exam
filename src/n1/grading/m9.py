@@ -147,14 +147,24 @@ def _classify(conn: sqlite3.Connection, att: sqlite3.Row, cutoff: datetime.datet
     rows = _ready_m8_rows(conn, att["attempt_id"])
     if not rows:
         return EXCLUDED, "M8 の記録がない", None
-    row = rows[-1]
+    # 区分は締切以前の最新の M8 で決める（締切後に追加された M8 は、締切時点の母集団を変えない。設計 §6.2）。
+    # 締切後の変更は RubricAmendment の再計算が needs_review として教授の確認に回す。
+    before = [r for r in rows if _utc(r["created_at_utc"]) <= cutoff]
+
+    def available(r) -> bool:
+        return m8_mod.delta_available({"delta": json.loads(r["delta_json"] or "{}")})
+
+    if not before:
+        first = next((r for r in rows if available(r)), None)
+        if first is None:
+            delta = json.loads(rows[-1]["delta_json"] or "{}")
+            return EXCLUDED, f"M8 の②を算出できない（{delta.get('na') or '理由なし'}）", None
+        return EXCLUDED, "締切より後に READY になった（次のバッチ）", first["created_at_utc"]
+    row = before[-1]
     delta = json.loads(row["delta_json"] or "{}")
-    if not m8_mod.delta_available({"delta": delta}):
+    if not available(row):
         return EXCLUDED, f"M8 の②を算出できない（{delta.get('na') or '理由なし'}）", None
-    eligible_at = next(r["created_at_utc"] for r in rows
-                       if m8_mod.delta_available({"delta": json.loads(r["delta_json"] or "{}")}))
-    if _utc(eligible_at) > cutoff:
-        return EXCLUDED, "締切より後に READY になった（次のバッチ）", eligible_at
+    eligible_at = next(r["created_at_utc"] for r in before if available(r))
     result = {"format_gap": json.loads(row["format_gap_json"] or "{}"), "delta": json.loads(row["delta_json"])}
     if m8_mod.needs_review(result):
         which = [name for key, name in (("format_gap", "①"), ("delta", "②"))

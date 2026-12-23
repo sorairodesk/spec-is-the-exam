@@ -214,19 +214,6 @@ def amend(
     current = _plan(conn, exam_version_id, {k: v for k, v in body.items() if k != "plan_sha"}, resolver)
     if current["plan_sha"] != plan_sha:
         raise StateConflict("確かめた計画と今の計画が違う（対象・鍵が変わった）。計画を取り直す")
-    record = {
-        "amendment_id": new_id("amd_"),
-        "exam_version_id": exam_version_id,
-        "parent_key_version": current["parent_key_version"],
-        "item_id": current["item_id"],
-        "old_acceptance": current["old_acceptance"],
-        "new_acceptance": current["new_acceptance"],
-        "reason": current["reason"],
-        "approved_by": actor_id,
-        "approved_at_utc": utc_now(),
-    }
-    record["sha256"] = _record_sha(record)
-    response = {"amendment": record, "plan": current}
     conn.execute("BEGIN IMMEDIATE")
     try:
         replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=actor_id, operation=OPERATION)
@@ -235,6 +222,23 @@ def amend(
             return replay["response"], True
         if amendment_count(conn, exam_version_id) != expected_count:
             raise RevisionConflict("承認の途中で別の追記が入った")
+        # 書き込み取引の中で計画を取り直して照合する（確かめたあとに予測提出・READY 遷移が入った古い計画を承認しない）
+        current = _plan(conn, exam_version_id, {k: v for k, v in body.items() if k != "plan_sha"}, resolver)
+        if current["plan_sha"] != plan_sha:
+            raise StateConflict("確かめた計画と今の計画が違う（対象・状態が変わった）。計画を取り直す")
+        record = {
+            "amendment_id": new_id("amd_"),
+            "exam_version_id": exam_version_id,
+            "parent_key_version": current["parent_key_version"],
+            "item_id": current["item_id"],
+            "old_acceptance": current["old_acceptance"],
+            "new_acceptance": current["new_acceptance"],
+            "reason": current["reason"],
+            "approved_by": actor_id,
+            "approved_at_utc": utc_now(),
+        }
+        record["sha256"] = _record_sha(record)
+        response = {"amendment": record, "plan": current}
         conn.execute(
             "INSERT INTO rubric_amendments(amendment_id, exam_version_id, parent_key_version, item_id,"
             " old_acceptance_json, new_acceptance_json, reason, approved_by, approved_at_utc, sha256)"
@@ -244,6 +248,15 @@ def amend(
              canonical.dumps(record["new_acceptance"]).decode("utf-8"),
              record["reason"], actor_id, record["approved_at_utc"], record["sha256"]),
         )
+        # 承認時の対象を固定する（再計算・進捗・通知はこの集合だけを使う）
+        for t in current["targets"]:
+            conn.execute(
+                "INSERT INTO rubric_amendment_targets(amendment_id, attempt_id, state, m5_old_json, m5_new_json, changed)"
+                " VALUES (?,?,?,?,?,?)",
+                (record["amendment_id"], t["attempt_id"], t["state"],
+                 canonical.dumps(t["m5_old"]).decode("utf-8"), canonical.dumps(t["m5_new"]).decode("utf-8"),
+                 1 if t["changed"] else 0),
+            )
         _audit(conn, actor_id, "rubric.amend", record["amendment_id"], {
             "exam_version_id": exam_version_id, "item_id": record["item_id"], "plan_sha": plan_sha,
             "parent_key_version": record["parent_key_version"], "counts": current["counts"],
@@ -289,13 +302,21 @@ def _done(conn: sqlite3.Connection, amendment_id: str) -> dict[str, dict]:
     return {r["request_id"]: json.loads(r["response_json"])["response"] for r in rows}
 
 
+def frozen_targets(conn: sqlite3.Connection, amendment_id: str) -> list[dict]:
+    """承認時に固定した再計算の対象（答案 ID 順）。承認後に予測を出した答案は含まない。"""
+    rows = conn.execute("SELECT * FROM rubric_amendment_targets WHERE amendment_id=? ORDER BY attempt_id",
+                        (amendment_id,)).fetchall()
+    return [{"attempt_id": r["attempt_id"], "state": r["state"], "m5_old": json.loads(r["m5_old_json"]),
+             "m5_new": json.loads(r["m5_new_json"]), "changed": bool(r["changed"])} for r in rows]
+
+
 def recalc_status(conn: sqlite3.Connection, amendment_id: str) -> dict:
-    """済んだ答案と、まだの答案。"""
+    """済んだ答案と、まだの答案（どちらも承認時に固定した対象の中だけ）。"""
     row = conn.execute("SELECT exam_version_id FROM rubric_amendments WHERE amendment_id=?", (amendment_id,)).fetchone()
     if row is None:
         raise NotFound("RubricAmendment が見つからない")
     done = _done(conn, amendment_id)
-    pending = [r["attempt_id"] for r in _targets(conn, row["exam_version_id"]) if r["attempt_id"] not in done]
+    pending = [t["attempt_id"] for t in frozen_targets(conn, amendment_id) if t["attempt_id"] not in done]
     return {"done": sorted(done), "pending": pending, "complete": not pending,
             "m9_review": sorted(a for a, r in done.items() if (r.get("m9") or {}).get("needs_review"))}
 
@@ -315,16 +336,22 @@ def _m9_diff(conn: sqlite3.Connection, attempt_id: str, m8_new: Mapping | None) 
             "needs_review": bool(placed and would_be is not None and would_be != stored)}
 
 
-def _recalc_one(conn, amendment: Mapping, attempt_id: str, *, actor_id: str, resolver, machine_inputs) -> dict:
-    """1件の再計算。書く行（成績・M8・通知・冪等）は同じ取引。"""
+def _recalc_one(conn, amendment: Mapping, target: Mapping, *, actor_id: str, resolver, machine_inputs) -> dict:
+    """1件の再計算。書く行（成績・M8・通知・冪等）は同じ取引。
+
+    鍵はこの改訂までの追記に固定する（後の改訂が承認済みでも、この改訂の計画どおりの点になる）。
+    """
+    attempt_id = target["attempt_id"]
     att = attempts.get_attempt(conn, attempt_id)
     action = _action(att.state.value)
-    state = grade_mod.current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
-    if amendment["amendment_id"] not in state["key_amendments"]:
-        raise StateConflict("今の鍵にこの追記が入っていない")
+    state = grade_mod.current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs,
+                                    key_through=amendment["amendment_id"])
+    if state["key_amendments"][-1:] != [amendment["amendment_id"]]:
+        raise StateConflict("この追記までの鍵で計算できていない")
     m5_new = state["grade"]["slots"]["P2-PREDICT"]["value"]
     result: dict[str, Any] = {"attempt_id": attempt_id, "action": action, "state": att.state.value,
-                              "key_amendments": state["key_amendments"], "m5_new": fraction_json(m5_new)}
+                              "key_amendments": state["key_amendments"], "m5_new": fraction_json(m5_new),
+                              "m5_old": target["m5_old"], "m5_changed": target["changed"]}
     writes: list[tuple[str, tuple]] = []
     m8_new = None
     if action in (ACTION_READY, ACTION_FINAL):
@@ -348,6 +375,7 @@ def _recalc_one(conn, amendment: Mapping, attempt_id: str, *, actor_id: str, res
         new_comp = grade_mod.grade_json(state["grade"])
         result.update({
             "grade_id": grade_id,
+            "prev_grade_id": prev["grade_id"],
             "supersedes_grade_id": prev["grade_id"],
             "total_old": prev_comp.get("total"),
             "total_new": new_comp["total"],
@@ -355,8 +383,9 @@ def _recalc_one(conn, amendment: Mapping, attempt_id: str, *, actor_id: str, res
             "m8": {k: m8_new[k] for k in ("format_gap", "delta")},
         })
     else:
-        # 成績の行はまだ無い。今の成績は新しい鍵で計算される（READY のときに反映される）
-        result["changed"] = None
+        # 成績の行はまだ無い。今の成績は新しい鍵で計算される（READY のときに反映される）。
+        # 通知には、承認時の計画の M5 の新旧と変更の有無を残す（公開できる時点で本人に見せる）
+        result["changed"] = target["changed"]
     result["m9"] = _m9_diff(conn, attempt_id, m8_new)
     return {"result": result, "writes": writes}
 
@@ -372,6 +401,10 @@ def _notice(amendment: Mapping, result: Mapping) -> dict:
         "total_old": result.get("total_old"),
         "total_new": result.get("total_new"),
         "changed": result.get("changed"),
+        # 承認時の計画の M5 の新旧と、変更の有無（READY 前の答案でも残す。点が変わらない場合も説明できる）
+        "m5_old": result.get("m5_old"),
+        "m5_new": result.get("m5_new"),
+        "m5_changed": result.get("m5_changed"),
         "appeal": APPEAL,
     }
 
@@ -395,17 +428,24 @@ def recalc(
     _require_professor(conn, exam_version_id, actor_id)
     if conn.in_transaction:
         raise RuntimeError("recalc は取引の外から呼ぶ")
-    amendment = next(a for a in keys_mod.amendments(conn, exam_version_id) if a["amendment_id"] == amendment_id)
+    all_amendments = keys_mod.amendments(conn, exam_version_id)
+    amendment = next(a for a in all_amendments if a["amendment_id"] == amendment_id)
+    # 先の改訂の再計算が終わるまで、後の改訂は再計算できない（鍵の適用順と、答案ごとの前版の連鎖を守る）
+    for earlier in all_amendments:
+        if earlier["amendment_id"] == amendment_id:
+            break
+        if not recalc_status(conn, earlier["amendment_id"])["complete"]:
+            raise StateConflict(f"先の改訂 {earlier['amendment_id']} の再計算が終わっていない")
     scope = recalc_scope(amendment_id)
     results, failed = [], []
-    for target in _targets(conn, exam_version_id):
+    for target in frozen_targets(conn, amendment_id):
         attempt_id = target["attempt_id"]
         done = _done(conn, amendment_id).get(attempt_id)
         if done is not None:
             results.append({**done, "replayed": True})
             continue
         try:
-            one = _recalc_one(conn, amendment, attempt_id, actor_id=actor_id, resolver=resolver,
+            one = _recalc_one(conn, amendment, target, actor_id=actor_id, resolver=resolver,
                               machine_inputs=machine_inputs)
         except (StateConflict, NotFound, InvalidRequest) as exc:
             failed.append({"attempt_id": attempt_id, "reason": str(exc)})
@@ -419,6 +459,11 @@ def recalc(
                 continue
             if attempts.get_attempt(conn, attempt_id).state.value != result["state"]:
                 raise StateConflict("再計算の途中で Attempt の状態が変わった")
+            if result["action"] in (ACTION_READY, ACTION_FINAL):
+                # 前版として読んだ成績が今も最新か（別の接続が先に書いた結果を、古い前版のまま上書きしない）
+                latest = _latest_grade(conn, attempt_id, "ready" if result["action"] == ACTION_READY else "final")
+                if latest is None or latest["grade_id"] != result["prev_grade_id"]:
+                    raise StateConflict("再計算の途中で成績が更新された（前版が最新ではない）")
             for sql, params in one["writes"]:
                 conn.execute(sql, params)
             # 本人への通知（改訂理由・新旧・異議の窓口。点が変わらなくても残す）
@@ -452,6 +497,68 @@ def recalc(
             "complete": status["complete"], "m9_review": status["m9_review"]}
 
 
+RECALC_REQUEST_OPERATION = "rubric.recalc_request"
+
+
+def recalc_request_scope(amendment_id: str) -> str:
+    return f"amend_recalc_req:{amendment_id}"
+
+
+def recalc_request_count(conn: sqlite3.Connection, amendment_id: str) -> int:
+    """この改訂へ出した再計算の要求の数（If-Match の版）。答案単位の冪等（recalc_scope）とは別に数える。"""
+    return conn.execute("SELECT COUNT(*) FROM idempotency WHERE scope=?",
+                        (recalc_request_scope(amendment_id),)).fetchone()[0]
+
+
+def recalc_request(
+    conn: sqlite3.Connection,
+    amendment_id: str,
+    body: Any,
+    *,
+    actor_id: str,
+    request_id: str,
+    expected_count: int,
+    resolver: Resolver | None = None,
+    machine_inputs: grade_mod.MachineInputs | None = None,
+) -> tuple[dict, bool]:
+    """HTTP 向けの再計算（interfaces §8）。X-Request-Id で冪等、If-Match は要求の数。(応答, 再送か)。
+
+    再送は版の照合より先に返す。答案ごとの再試行（recalc）は、新しい要求 ID と新しい版で行う。
+    """
+    row = conn.execute("SELECT exam_version_id FROM rubric_amendments WHERE amendment_id=?", (amendment_id,)).fetchone()
+    if row is None:
+        raise NotFound("RubricAmendment が見つからない")
+    _require_professor(conn, row["exam_version_id"], actor_id)
+    if conn.in_transaction:
+        raise RuntimeError("recalc_request は取引の外から呼ぶ")
+    scope = recalc_request_scope(amendment_id)
+    body_sha = request_body_sha({"operation": RECALC_REQUEST_OPERATION, "amendment_id": amendment_id, "body": body})
+    replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=actor_id, operation=RECALC_REQUEST_OPERATION)
+    if replay is not None:
+        return replay["response"], True
+    if recalc_request_count(conn, amendment_id) != expected_count:
+        raise RevisionConflict(f"再計算の要求の数が一致しない（現在 {recalc_request_count(conn, amendment_id)}）")
+    response = recalc(conn, amendment_id, actor_id=actor_id, resolver=resolver, machine_inputs=machine_inputs)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        replay = attempts.find_replay(conn, scope, request_id, body_sha, actor_id=actor_id,
+                                      operation=RECALC_REQUEST_OPERATION)
+        if replay is not None:
+            conn.execute("ROLLBACK")
+            return replay["response"], True
+        if recalc_request_count(conn, amendment_id) != expected_count:
+            raise RevisionConflict("再計算の途中で別の要求が入った")
+        stored = {"response": response, "actor_id": actor_id, "operation": RECALC_REQUEST_OPERATION}
+        conn.execute("INSERT INTO idempotency(scope, request_id, body_sha, response_json) VALUES (?,?,?,?)",
+                     (scope, request_id, body_sha, json.dumps(stored, ensure_ascii=False)))
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    return response, False
+
+
 # ---------------------------------------------------------------- 通知
 
 def notices(conn: sqlite3.Connection, attempt_id: str, *, for_student: bool) -> list[dict]:
@@ -470,6 +577,7 @@ def notices(conn: sqlite3.Connection, attempt_id: str, *, for_student: bool) -> 
         n = {**json.loads(r["payload_json"]), "notified_at_utc": r["server_time_utc"]}
         if for_student and att.state != AttemptState.FINAL:
             n["total_old"] = n["total_new"] = n["changed"] = None
+            n["m5_old"] = n["m5_new"] = n["m5_changed"] = None
             n["old_acceptance"] = n["new_acceptance"] = None
         out.append(n)
     return out

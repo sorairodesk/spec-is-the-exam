@@ -6,10 +6,16 @@ Git の参照で行う（テスト用の差し替えはしない）。
 """
 
 import json
+import types
 from fractions import Fraction as F
 
+from n1.api.app import Config, make_app
+from n1.api.deps import COOKIE_NAME, sign_session
+from n1.api.testing import Client
 from n1.contracts import StateConflict
 from n1.core import db, manifest
+from n1.core.db import new_id
+from n1.specgate import service
 from n1.grading import grade, points as points_mod, review, rubric as rubric_mod, written
 from n1.grading.score import Pending
 
@@ -36,6 +42,29 @@ from l5_helpers import (
 )
 from n1.grading import oral, quiz
 
+SECRET = b"k" * 32
+DECISION = {"reason": "R3 の期間を一箇所で変えたい", "rejected_alternative": "画面にも14日を直書きする案",
+            "cost": "専用の方針クラスが1つ増える"}
+
+
+def read_json_file(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _contract_stub(conn, *, attempt_id, snapshot_id, purpose, runner=None):
+    """L2 の contract_run の代わりに、同じ形の runs の行を1つ書く（コンテナは動かさない）。"""
+    run_id = new_id("run_")
+    ev = conn.execute("SELECT exam_version_id FROM attempts WHERE attempt_id=?", (attempt_id,)).fetchone()[0]
+    conn.execute("BEGIN IMMEDIATE")
+    conn.execute(
+        "INSERT INTO runs(run_id, exam_version_id, attempt_id, snapshot_id, status, result_json, purpose, phase)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (run_id, ev, attempt_id, snapshot_id, "ok", json.dumps({"runner": "fake"}), purpose, "P1"),
+    )
+    conn.execute("COMMIT")
+    return types.SimpleNamespace(run_id=run_id, status="ok")
+
+
 V2_ITEM = "staff/rubric-internal-v2.json"
 PROPOSAL_ITEM = "grading/proposals/stack_rationale-dev-1.json"
 ANSWER_FILE = MATERIALS / "fixtures" / "dev" / "stack-rationale-1.txt"
@@ -53,7 +82,9 @@ def _entries() -> list[dict]:
 class V2RealFileE2ETest(TempDirTest):
     def setUp(self):
         super().setUp()
-        self.conn = db.connect(self.tmp / "t.db")
+        config = Config(data_dir=self.tmp / "data", secret=SECRET)
+        self.app = make_app(config)
+        self.conn = self.app.ctx.connect()
         self.addCleanup(self.conn.close)
         c = self.conn
         c.execute("INSERT INTO users(user_id, display_name, role, auth_kind) VALUES ('p1','教授','professor','demo')")
@@ -69,12 +100,28 @@ class V2RealFileE2ETest(TempDirTest):
         )
         self.n = 0
         # DRAFT で記述（選定理由）を書き、P1 を凍結してから P2 を進める
-        add_frozen_attempt(c, "a1", "s1")
-        c.execute("UPDATE attempts SET state='DRAFT', revision=1 WHERE attempt_id='a1'")
+        # DRAFT → AUTHORING → FROZEN は、正規の API（draft・decisions・freeze_p1）を通す（SQL で状態を書き換えない）
+        c.execute("INSERT INTO attempts(attempt_id, course_id, exam_version_id, student_id, state, revision)"
+                  " VALUES ('a1','c1','ev1','s1','DRAFT',0)")
+        student = Client(self.app)
+        student.cookies[COOKIE_NAME] = sign_session(SECRET, "s1")
+        r = student.post("/attempts/a1/draft", json_body={"fields": {"purpose": "図書館の貸出を管理する"}},
+                         headers={"X-Request-Id": "d0", "If-Match": "0"})
+        self.assertEqual(r.status, 200, r.text)
         self.answer = ANSWER_FILE.read_text(encoding="utf-8")
         written.submit_answer(c, "a1", "stack_rationale", {"body": self.answer}, actor_id="s1",
                               request_id="w1", expected_revision=1)
-        c.execute("UPDATE attempts SET state='FROZEN', revision=2 WHERE attempt_id='a1'")
+        r = student.post("/attempts/a1/decisions", json_body=DECISION,
+                         headers={"X-Request-Id": "d1", "If-Match": "1"})
+        self.assertEqual(r.status, 201, r.text)
+        service.freeze_p1(
+            c, "a1", actor_id="s1", request_id="f1", expected_revision=1,
+            spec_json=read_json_file(MATERIALS / "fixtures" / "dev" / "spec-1.json"),
+            code_files={"library_submission.py": "def borrow():\n    pass\n"},
+            test_files={"test_a.py": "def test_a():\n    pass\n"},
+            store=self.app.ctx.evidence, contract_run=_contract_stub,
+        )
+        self.assertEqual(state_of(c, "a1"), ("FROZEN", 2))
         setup_oral_pending(c, "a1", "s1")
 
     def rid(self):

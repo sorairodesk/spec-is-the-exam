@@ -198,7 +198,6 @@ def cohort_summary(conn: sqlite3.Connection, exam_version_id: str) -> dict:
         "SELECT attempt_id FROM attempts WHERE exam_version_id=? ORDER BY attempt_id", (exam_version_id,),
     ).fetchall()
     values: dict[str, dict[str, list[Fraction]]] = {s: {m: [] for m in METRICS} for s in SOURCES}
-    counts = {s: 0 for s in SOURCES}
     without_m8 = without_source = 0
     for row in rows:
         result = m8_result(conn, row["attempt_id"])
@@ -209,14 +208,14 @@ def cohort_summary(conn: sqlite3.Connection, exam_version_id: str) -> dict:
         if source not in values:
             without_source += 1
             continue
-        counts[source] += 1
         for metric in METRICS:
             v = (result.get(metric) or {}).get("value")
             if isinstance(v, Mapping) and "num" in v and "den" in v:
                 values[source][metric].append(Fraction(v["num"], v["den"]))
     out: dict[str, Any] = {"exam_version_id": exam_version_id, "sources": {}}
     for source in SOURCES:
-        entry: dict[str, Any] = {"attempts": counts[source]}
+        # 設計 §6.1：指標ごとの有効母数 n と中央値だけ。無効な答案を含む総件数は返さない
+        entry: dict[str, Any] = {}
         for metric in METRICS:
             med = _median(values[source][metric])
             entry[metric] = {"n": len(values[source][metric]), "median": None if med is None else _value(med)}

@@ -1,4 +1,4 @@
-"""M8 の表示（review の m8）と source 別の参考集計（interfaces §9.12）。"""
+"""M8 の表示（review の m8）と source 別の参考集計（設計 §6.1。指標ごとの n と中央値だけ）。"""
 
 import json
 from fractions import Fraction as F
@@ -143,7 +143,7 @@ class CohortSummaryTest(CohortBase):
         body = r.json()
         for source in ("student_revision", "reference"):
             s = body["sources"][source]
-            self.assertEqual(s["attempts"], 0)
+            self.assertNotIn("attempts", s)       # 設計 §6.1：総件数は返さない
             for metric in ("format_gap", "delta"):
                 self.assertEqual(s[metric], {"n": 0, "median": None})
 
@@ -151,7 +151,6 @@ class CohortSummaryTest(CohortBase):
         for i, d in enumerate((F(1), F(5), F(3))):
             self.ready_with_m8(f"a{i}", STUDENTS[i], gap=d, delta=d)
         s = self.summary().json()["sources"]["student_revision"]
-        self.assertEqual(s["attempts"], 3)
         self.assertEqual(s["delta"]["n"], 3)
         self.assertEqual((s["delta"]["median"]["num"], s["delta"]["median"]["den"]), (3, 1))
         self.ready_with_m8("a3", "s4", gap=F(10), delta=F(10))
@@ -172,7 +171,7 @@ class CohortSummaryTest(CohortBase):
         self.ready_with_m8("a1", "s2", gap=F(8), delta=None)
         self.ready_with_m8("a2", "s3", gap=None, delta=None)
         s = self.summary().json()["sources"]["student_revision"]
-        self.assertEqual(s["attempts"], 3)
+        self.assertNotIn("attempts", s)
         self.assertEqual(s["format_gap"]["n"], 1)
         self.assertEqual(s["format_gap"]["median"]["num"], 8)       # 0 で埋めていれば 0
         self.assertEqual(s["delta"]["n"], 1)
@@ -181,8 +180,10 @@ class CohortSummaryTest(CohortBase):
     def test_all_na_gives_null(self):
         self.ready_with_m8("a0", "s1", gap=None, delta=None)
         s = self.summary().json()["sources"]["student_revision"]
-        self.assertEqual(s["attempts"], 1)
+        # 両指標が N/A の答案が1件でも、総件数は出ない（n は有効母数だけ）
+        self.assertEqual(set(s), {"format_gap", "delta"})
         self.assertEqual(s["delta"], {"n": 0, "median": None})
+        self.assertEqual(s["format_gap"], {"n": 0, "median": None})
 
     def test_sources_are_separate(self):
         self.ready_with_m8("a0", "s1", gap=F(10), delta=F(10))
@@ -191,7 +192,7 @@ class CohortSummaryTest(CohortBase):
         body = self.summary().json()
         self.assertEqual(body["sources"]["student_revision"]["delta"]["median"]["num"], 15)
         self.assertEqual(body["sources"]["reference"]["delta"]["median"]["num"], 100)
-        self.assertEqual(body["sources"]["reference"]["attempts"], 1)
+        self.assertEqual(body["sources"]["reference"]["delta"]["n"], 1)
         self.assertEqual(set(body["sources"]), {"student_revision", "reference"})  # 混合の欄がない
         self.assertNotIn("median", body)
 
@@ -201,7 +202,6 @@ class CohortSummaryTest(CohortBase):
             self.m8_row("a0", self.grade("a0"), delta=d)
         self.ready_with_m8("a1", "s2", delta=F(10))
         s = self.summary().json()["sources"]["student_revision"]
-        self.assertEqual(s["attempts"], 2)
         self.assertEqual(s["delta"]["n"], 2)
         self.assertEqual(s["delta"]["median"]["num"], 20)  # (30+10)/2。古い 1・2 は混ざらない
 
@@ -212,14 +212,14 @@ class CohortSummaryTest(CohortBase):
         self.attempt("a2", "s3")
         self.grade("a2")                                    # m8_results の行がない
         body = self.summary().json()
-        self.assertEqual(body["sources"]["student_revision"]["attempts"], 0)
+        self.assertEqual(body["sources"]["student_revision"]["delta"]["n"], 0)
         self.assertEqual(body["without_m8"], 3)
 
     def test_other_exam_version_excluded(self):
         self.ready_with_m8("a0", "s1", delta=F(10))
         self.ready_with_m8("a1", "s2", delta=F(1000), ev="ev2")
         s1 = self.summary().json()["sources"]["student_revision"]
-        self.assertEqual((s1["attempts"], s1["delta"]["median"]["num"]), (1, 10))
+        self.assertEqual((s1["delta"]["n"], s1["delta"]["median"]["num"]), (1, 10))
         s2 = self.summary(path="/exam_versions/ev2/m8-summary").json()
         self.assertEqual(s2["exam_version_id"], "ev2")
         self.assertEqual(s2["sources"]["student_revision"]["delta"]["median"]["num"], 1000)
