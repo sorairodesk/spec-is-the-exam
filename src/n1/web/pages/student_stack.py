@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import advance_button, hidden, textarea, text_input
+from n1.web.components import advance_button, hidden, link_button, textarea, text_input
 from n1.web.strings import t
 
 STACK_STAGE = 3
@@ -36,4 +36,5 @@ def stack_form(attempt_id: str, *, stack: str, body: str, request_id: str, revis
         f'<p><label class="field" for="stack-body">{e(t("student_stack_answer_label"))}</label>'
         f'{textarea("body", value=body, rows=8, field_id="stack-body", maxlength=ANSWER_MAX_CHARS)}</p>'
         f'<p>{advance_button(t("student_stack_save"))}</p></form>'
+        f'<p>{link_button(t("student_stack_back"), f"/ui/attempts/{attempt_id}/submit")}</p>'
     )

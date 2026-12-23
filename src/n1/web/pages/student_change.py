@@ -23,13 +23,20 @@ MAX_REASON_CHARS = 4000  # L4 の上限と同じ
 
 
 RULE_STAGE = 4
-NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_N = r"(\d+(?:\.\d+)?)"
+_UNIT = r"[^\d\s、。,.;]{0,3}"  # 日・円・個などの単位
+# 前→後を文が明示しているときだけ数字の対にする（「14日から21日に」「14→21」「from 14 to 21」）
+EXPLICIT_CHANGE = re.compile(
+    rf"{_N}\s*{_UNIT}\s*(?:から|→|->|=>)\s*{_N}|\bfrom\s+{_N}\s*{_UNIT}\s+to\s+{_N}", re.IGNORECASE)
 
 
 def change_numbers(variant: Any) -> tuple[str, str] | None:
-    """変更カードの variant から「前→後」の数字を取る。数字がちょうど 2 つあるときだけ（教材の文から読み、値は持たない）。"""
-    found = NUMBER.findall(variant) if isinstance(variant, str) else []
-    return (found[0], found[1]) if len(found) == 2 else None
+    """変更カードの variant から「前→後」の数字を取る。前後を明示した文があるときだけで、
+    数字が並んでいるだけの文（「1日につき100円」「0日は拒否、1日は可」）は対にしない。"""
+    if not isinstance(variant, str):
+        return None
+    pairs = {tuple(g for g in m.groups() if g is not None) for m in EXPLICIT_CHANGE.finditer(variant)}
+    return next(iter(pairs)) if len(pairs) == 1 else None
 
 
 def rule_headline(card: Any) -> Raw:
