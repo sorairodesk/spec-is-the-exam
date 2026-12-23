@@ -68,6 +68,15 @@ def _scripts(*ids):
             for c in ids]
 
 
+def _full_disk_for(fragment):
+    """fragment を含むパスへの書き込みだけを、容量不足で失敗させる open。"""
+    def fake(path, mode="r", *args, **kwargs):
+        if "w" in mode and fragment in str(path):
+            raise OSError(28, "No space left on device")
+        return open(path, mode, *args, **kwargs)
+    return fake
+
+
 class RetryFakeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="n1retry")
@@ -184,6 +193,54 @@ class RetryFakeTest(unittest.TestCase):
             res = self.go([{"c2": "case_timeout"}, {}])
         self.assertEqual(res.status, "infra_error")
 
+    def test_retry_output_save_failure_keeps_first_results(self):
+        with mock.patch.object(supervisor, "open", _full_disk_for(os.sep + supervisor.RETRY_DIR + os.sep + "c2."),
+                               create=True):
+            res = self.go([{"c2": "case_timeout"}, {}])
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("could not be saved", res.infra_reason)
+        self.assertEqual(res.run_id, "r1")
+        self.assertEqual(self.outcomes(res), {"c1": "completed", "c2": "case_timeout", "c3": "completed"})
+        self.assertEqual(self.record(res)["retry"]["second_status"], "infra_error")
+
+    def test_first_run_output_save_failure_is_infra_error(self):
+        with mock.patch.object(supervisor, "open", _full_disk_for("c2.stdout"), create=True):
+            res = self.go([{"c2": "case_timeout"}])
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("could not be saved", res.infra_reason)
+        self.assertEqual(self.outcomes(res), {"c1": "completed", "c2": "case_timeout", "c3": "completed"})
+        self.assertEqual([c.stdout_ref for c in res.cases if c.case_id == "c2"], [None])
+
+    def test_first_run_final_record_save_failure_is_infra_error(self):
+        orig = supervisor._write_record
+
+        def flaky(record_dir, rec):
+            if rec.cases:  # 偽の container が書いたあと、ケースの記録を足して確定させる保存
+                raise OSError(28, "No space left on device")
+            return orig(record_dir, rec)
+
+        with mock.patch.object(supervisor, "_write_record", flaky):
+            res = self.go([{}])
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("record", res.infra_reason)
+        self.assertEqual(len(res.cases), 3)
+
+    def test_record_update_failure_with_retry_disabled_is_infra_error(self):
+        orig = supervisor._write_record
+
+        def flaky(record_dir, rec):
+            if rec.retry:
+                raise OSError(28, "No space left on device")
+            return orig(record_dir, rec)
+
+        with mock.patch.object(supervisor, "_write_record", flaky):
+            res = self.go([{"c2": "case_timeout"}], retry_timeouts=False)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("record", res.infra_reason)
+        self.assertEqual(self.outcomes(res)["c2"], "case_timeout")
+
     def test_image_digest_mismatch_does_not_merge(self):
         orig = supervisor._run_once
         n = []
@@ -298,6 +355,24 @@ def my_containers():
 
 @unittest.skipUnless(have_image(), "worker image not built")
 class RetryPodmanTest(unittest.TestCase):
+    def test_retry_output_save_failure_leaves_no_container(self):
+        contract = open(os.path.join(HERE, "dummy", "library_contract.py"), "rb").read()
+        code = b"def init_library(**k): return None\ndef spin(**k):\n    while True: pass\n"
+        scripts = [{"schema": "n1.case/v1", "case_id": "K-spin", "purpose": "F2P", "card": None, "ac_ids": [],
+                    "steps": [{"call": "spin", "args": {}}]}]
+        tmp = tempfile.mkdtemp(prefix="n1retrypm")
+        run_id = "retry-%s-full" % STAMP
+        with mock.patch.dict(os.environ, {}), \
+                mock.patch.object(supervisor, "open", _full_disk_for(os.sep + supervisor.RETRY_DIR + os.sep + "K-"),
+                                  create=True):
+            os.environ.pop("N1_DATA_DIR", None)
+            res = run_cases(code_files={"library_contract.py": contract, "library_submission.py": code},
+                            case_scripts=scripts, limits_id=LID, run_meta=RunMeta(run_id), data_dir=tmp)
+        self.assertEqual(res.status, "infra_error", res.infra_reason)
+        self.assertIn("could not be saved", res.infra_reason)
+        self.assertEqual([(c.case_id, c.outcome) for c in res.cases], [("K-spin", "case_timeout")])
+        self.assertEqual(my_containers(), [], "container left behind")
+
     def test_infinite_loop_times_out_twice_and_nothing_is_left(self):
         contract = open(os.path.join(HERE, "dummy", "library_contract.py"), "rb").read()
         code = ("def init_library(**k): return None\n"
