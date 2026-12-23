@@ -18,7 +18,7 @@
       "version": "1",
       "path": "CHANGELOG.md",
       "immutable_ref": "path:materials/CHANGELOG.md",
-      "sha256": "2bec020beefd12b693c3c1a253f9a8fad18dde408ae441fb0c3811a0c197d51b",
+      "sha256": "13ecda1c580c2b96d1df956b5117bcd504c8950292dfa3523ab28069676e7693",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2811,7 +2811,7 @@
       "version": "1",
       "path": "tools/build_proposals.py",
       "immutable_ref": "path:materials/tools/build_proposals.py",
-      "sha256": "9c51cbc960d7501e5aa6036bb32dee7f748ebb6e7812a49ade2c4271d6b1f34a",
+      "sha256": "3b355e2eb184457e8f9c63889f287f73263a66211476d536417d37cc55a3e7dd",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff",
