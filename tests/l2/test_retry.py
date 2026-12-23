@@ -3,6 +3,7 @@
 偽の実行（run_container を差し替える）で分岐を確かめ、podman のテストで本物の container の後始末を確かめる。
 """
 import base64
+import dataclasses
 import json
 import os
 import subprocess
@@ -76,11 +77,11 @@ class RetryFakeTest(unittest.TestCase):
         os.environ.pop("N1_DATA_DIR", None)
         self.calls = []
 
-    def go(self, plan, ids=("c1", "c2", "c3"), run_id="r1"):
+    def go(self, plan, ids=("c1", "c2", "c3"), run_id="r1", **kw):
         with mock.patch.object(supervisor, "run_container", _fake_container(plan, self.calls)):
             return run_cases(code_files={"library_submission.py": b"x = 1\n"}, case_scripts=_scripts(*ids),
                              limits_id=LID, run_meta=RunMeta(run_id), contract=CONTRACT, image="img1",
-                             data_dir=self.tmp)
+                             data_dir=self.tmp, **kw)
 
     def record(self, res, sub=""):
         with open(os.path.join(os.path.dirname(res.supervisor_log_ref), sub, "supervisor.json")) as f:
@@ -106,8 +107,10 @@ class RetryFakeTest(unittest.TestCase):
         first, second = self.calls
         self.assertEqual(second["case_ids"], ["c2"])
         # 上限・イメージ・コードは同じ。nonce は新しい。記録の置き場所は別
-        self.assertEqual((second["limits_id"], second["image"], second["code_files"], second["limits"]),
-                         (first["limits_id"], first["image"], first["code_files"], first["limits"]))
+        self.assertEqual((second["limits_id"], second["code_files"], second["limits"]),
+                         (first["limits_id"], first["code_files"], first["limits"]))
+        # イメージは初回に使った Image ID に固定する（タグではなく ID）
+        self.assertEqual(second["image"], "a" * 64)
         self.assertNotEqual(second["run_nonce"], first["run_nonce"])
         self.assertNotEqual(second["nonces"]["c2"], first["nonces"]["c2"])
         self.assertNotEqual(second["record_dir"], first["record_dir"])
@@ -123,6 +126,43 @@ class RetryFakeTest(unittest.TestCase):
         self.assertIn("retry of r1: c2", rec2["note"])
         self.assertTrue(os.path.exists(os.path.join(os.path.dirname(res.supervisor_log_ref), supervisor.RETRY_DIR,
                                                     "c2.stdout")))
+
+    def test_retry_has_its_own_run_id_and_is_linked_to_first(self):
+        res = self.go([{"c2": "case_timeout"}, {}])
+        first, second = self.calls
+        self.assertEqual(first["run_id"], "r1")
+        self.assertEqual(second["run_id"], "r1-retry1")
+        self.assertNotEqual(second["run_id"], first["run_id"])
+        self.assertEqual(res.run_id, "r1")
+        rec = self.record(res)
+        self.assertEqual((rec["retry"]["first_run_id"], rec["retry"]["retry_run_id"]), ("r1", "r1-retry1"))
+        self.assertEqual(self.record(res, supervisor.RETRY_DIR)["run_id"], "r1-retry1")
+
+    def test_image_digest_mismatch_does_not_merge(self):
+        orig = supervisor._run_once
+        n = []
+
+        def once(**kw):
+            res, rec = orig(**kw)
+            n.append(1)
+            if len(n) == 2:
+                res = dataclasses.replace(res, image_digest="sha256:" + "b" * 64)
+            return res, rec
+
+        with mock.patch.object(supervisor, "_run_once", once):
+            res = self.go([{"c2": "case_timeout"}, {}])
+        self.assertEqual(res.status, "infra_error")
+        self.assertIn("digest", res.infra_reason)
+        self.assertEqual(self.outcomes(res)["c2"], "case_timeout")
+
+    def test_retry_can_be_disabled_and_first_timeout_is_recorded(self):
+        res = self.go([{"c2": "case_timeout"}], retry_timeouts=False)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(res.status, "ok")
+        self.assertEqual(self.outcomes(res)["c2"], "case_timeout")
+        rec = self.record(res)["retry"]
+        self.assertFalse(rec["enabled"])
+        self.assertEqual(rec["first_outcomes"], {"c2": "case_timeout"})
 
     def test_several_timeouts_share_one_second_run(self):
         res = self.go([{"c1": "case_timeout", "c3": "case_timeout"}, {"c1": "completed", "c3": "case_timeout"}])
@@ -169,6 +209,22 @@ class RetryFakeTest(unittest.TestCase):
 
 
 class RetryRemoteTest(unittest.TestCase):
+    def test_retry_flag_goes_through_the_request(self):
+        from n1.runner import remote
+        seen = {}
+
+        def run(**kw):
+            seen.update(kw)
+            raise ValueError("stop")
+
+        req = {"protocol": remote.PROTOCOL, "image": "a" * 64, "run_meta": {"run_id": "r"}, "case_scripts": [],
+               "limits_id": LID, "contract": "", "code_files": {}}
+        remote.handle_request(dict(req), run)
+        self.assertNotIn("retry_timeouts", seen)
+        remote.handle_request(dict(req, retry_timeouts=False), run)
+        self.assertIs(seen.get("retry_timeouts"), False)
+        self.assertEqual(remote.handle_request(dict(req, retry_timeouts="no"), run)["error"], "ValueError")
+
     def test_socket_wait_covers_two_runs(self):
         from n1.runner import remote
         lim = limits.get(LID)
