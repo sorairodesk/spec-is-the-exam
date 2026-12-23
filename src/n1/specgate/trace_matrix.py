@@ -302,10 +302,23 @@ class _Modules:
             ns.unparsed = ns.path
             ns.uncertain = f"{ns.path} の構文を解析できない"
             return
-        for node in _top_statements(tree.body):
+        self._run(ns, tree.body)
+
+    def _run(self, ns: _NS, body: Iterable[ast.stmt]) -> None:
+        """文を順に評価する。if は、定数条件なら到達する側だけ、判定できなければ両側を評価して束縛を合わせる。"""
+        for node in body:
             if self._tick(ns):
                 return
-            if isinstance(node, _DEF_TYPES):
+            if isinstance(node, ast.If):
+                self._branch(ns, node)
+            elif isinstance(node, ast.Try):
+                for part in (node.body, node.orelse, node.finalbody):
+                    self._run(ns, part)
+                for handler in node.handlers:
+                    self._run(ns, handler.body)
+            elif isinstance(node, ast.With):
+                self._run(ns, node.body)
+            elif isinstance(node, _DEF_TYPES):
                 self._bind(ns, node.name, _Bind("def", ns.path, node))
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
                 self._assign(ns, node)
@@ -322,6 +335,52 @@ class _Modules:
                         ns.names.pop(t.id, None)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 self._call(ns, node.value)
+
+    def _branch(self, ns: _NS, node: ast.If) -> None:
+        truth = _const_truth(node.test)
+        if truth is True:
+            self._run(ns, node.body)
+            return
+        if truth is False:
+            self._run(ns, node.orelse)
+            return
+        before = dict(ns.names)
+        all_before = (ns.all_list, ns.all_dynamic)
+        self._run(ns, node.body)
+        side_a, all_a = ns.names, (ns.all_list, ns.all_dynamic)
+        ns.names = dict(before)
+        ns.all_list, ns.all_dynamic = all_before
+        self._run(ns, node.orelse)
+        side_b, all_b = ns.names, (ns.all_list, ns.all_dynamic)
+        merged: dict[str, _Bind] = {}
+        differ: list[str] = []
+        order = sorted(side_a.keys() | side_b.keys(),
+                       key=lambda n: max(getattr(side_a.get(n), "seq", 0), getattr(side_b.get(n), "seq", 0)))
+        for name in order:
+            a, b = side_a.get(name), side_b.get(name)
+            if a is None or b is None:
+                if name in before:  # 片側で消えた（del）。残った側と同じとは言えない
+                    differ.append(name)
+                else:  # 片側でだけ定義した名前。これまでどおり、定義ありとして数える
+                    merged[name] = a or b
+            elif a.kind == b.kind and a.file == b.file and a.node is b.node and a.reason == b.reason:
+                merged[name] = b
+            else:
+                differ.append(name)
+        ns.names = merged
+        for name in differ:
+            self._bind(ns, name, _Bind("unknown", reason="条件分岐で束縛が違う"))
+        if all_a == all_b:
+            ns.all_list, ns.all_dynamic = all_a
+        else:
+            ns.all_list, ns.all_dynamic = None, True
+
+    def _taint(self, ns: _NS, reason: str) -> None:
+        """静的に解決できない上書き。それより前の束縛も、上書きされたかもしれないので不確定にする。
+        あとの明示的な再束縛で、その名前だけは確定に戻る。"""
+        ns.uncertain = ns.uncertain or reason
+        for name in list(ns.names):
+            self._bind(ns, name, _Bind("unknown", reason=reason))
 
     # ---- 代入・__all__
 
@@ -340,7 +399,7 @@ class _Modules:
                 if isinstance(key, ast.Constant) and isinstance(key.value, str) and value is not None:
                     self._bind(ns, key.value, self._value_bind(ns, value))
                 else:
-                    ns.uncertain = ns.uncertain or "globals()[...] の代入先を静的に決められない"
+                    self._taint(ns, "globals()[...] の代入先を静的に決められない")
 
     def _extend_all(self, ns: _NS, value: ast.expr | None, known: bool) -> None:
         names = _const_strings(value) if value is not None else None
@@ -362,7 +421,7 @@ class _Modules:
             if len(call.args) == 1 and not call.keywords:
                 self._merge(ns, call.args[0])
             else:
-                ns.uncertain = ns.uncertain or "globals().update の引数を静的に決められない"
+                self._taint(ns, "globals().update の引数を静的に決められない")
 
     # ---- import
 
@@ -448,14 +507,16 @@ class _Modules:
                 or len(tgt.elts) != 2 or not all(isinstance(e, ast.Name) for e in tgt.elts)
                 or not (isinstance(expr.key, ast.Name) and expr.key.id == tgt.elts[0].id)
                 or not (isinstance(expr.value, ast.Name) and expr.value.id == tgt.elts[1].id)):
-            ns.uncertain = ns.uncertain or "globals().update の内包表記を静的に決められない"
+            self._taint(ns, "globals().update の内包表記を静的に決められない")
             return
         self._absorb(ns, mod)
-        if self._tick(ns, len(mod.names)):
-            return
         var = tgt.elts[0].id
+        conds = [_compile_condition(c, var) for c in gen.ifs]
+        per_name = 1 + sum(c.unit for c in conds)  # 名前1つあたりの評価量
+        if self._tick(ns, sum(c.setup for c in conds) + len(mod.names) * per_name):
+            return
         for name, bind in sorted(mod.names.items(), key=lambda kv: kv[1].seq):
-            verdicts = [_condition(c, var, name) for c in gen.ifs]
+            verdicts = [c.fn(name) for c in conds]
             if None in verdicts:
                 self._bind(ns, name, _Bind("unknown", reason="内包表記の条件を静的に決められない"))
             elif all(verdicts):
@@ -478,12 +539,12 @@ class _Modules:
                 elif isinstance(key, ast.Constant) and isinstance(key.value, str):
                     self._bind(ns, key.value, self._value_bind(ns, value))
                 else:
-                    ns.uncertain = ns.uncertain or "globals().update の辞書のキーを静的に決められない"
+                    self._taint(ns, "globals().update の辞書のキーを静的に決められない")
         elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "dict" \
                 and len(expr.args) == 1 and not expr.keywords:
             self._merge(ns, expr.args[0])
         else:
-            ns.uncertain = ns.uncertain or "globals().update の引数を静的に決められない"
+            self._taint(ns, "globals().update の引数を静的に決められない")
 
     def _value_bind(self, ns: _NS, expr: ast.expr) -> _Bind:
         """辞書の値や globals()[k] の右辺が指す束縛。決められなければ unknown。"""
@@ -505,30 +566,81 @@ def _const_strings(expr: ast.expr | None) -> list[str] | None:
     return None
 
 
-def _condition(node: ast.expr, var: str, name: str) -> bool | None:
-    """変数 var に文字列 name を入れたときの条件の値。静的に決められなければ None。"""
+@dataclass(frozen=True)
+class _Cond:
+    """内包表記の条件を、名前を入れる前に解析したもの。fn(name) は True・False・None（静的に決められない）。
+    setup は解析にかかった量、unit は名前1つを評価する量（どちらも探索量の上限に数える）。"""
+    fn: object
+    setup: int = 0
+    unit: int = 0
+
+
+def _const_truth(node: ast.expr) -> bool | None:
+    """変数を含まない条件の値。静的に決められなければ None。"""
+    if isinstance(node, ast.Constant):
+        return bool(node.value)
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        inner = _condition(node.operand, var, name)
+        inner = _const_truth(node.operand)
         return None if inner is None else not inner
     if isinstance(node, ast.BoolOp):
-        values = [_condition(v, var, name) for v in node.values]
-        if None in values:
-            return None
-        return all(values) if isinstance(node.op, ast.And) else any(values)
+        values = [_const_truth(v) for v in node.values]
+        if isinstance(node.op, ast.And):
+            return False if False in values else (None if None in values else True)
+        return True if True in values else (None if None in values else False)
+    return None
+
+
+def _compile_condition(node: ast.expr, var: str) -> _Cond:
+    """変数 var に文字列を入れたときの条件。定数のリストは先に集合にして、名前ごとに作り直さない。"""
+    const = _const_truth(node)
+    if const is not None:
+        return _Cond(lambda name: const, 1, 0)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        inner = _compile_condition(node.operand, var)
+        return _Cond(lambda name: None if (r := inner.fn(name)) is None else not r, inner.setup + 1, inner.unit + 1)
+    if isinstance(node, ast.BoolOp):
+        parts = [_compile_condition(v, var) for v in node.values]
+        is_and = isinstance(node.op, ast.And)
+
+        def bool_fn(name):
+            values = [p.fn(name) for p in parts]
+            if None in values:
+                return None
+            return all(values) if is_and else any(values)
+
+        return _Cond(bool_fn, sum(p.setup for p in parts) + 1, sum(p.unit for p in parts) + 1)
     if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith")
             and isinstance(node.func.value, ast.Name) and node.func.value.id == var and len(node.args) == 1
             and not node.keywords and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
-        return getattr(name, node.func.attr)(node.args[0].value)
-    if (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.left, ast.Name) and node.left.id == var):
-        right, op = node.comparators[0], node.ops[0]
-        consts = _const_strings(right) if isinstance(right, (ast.List, ast.Tuple)) else (
-            [right.value] if isinstance(right, ast.Constant) and isinstance(right.value, str) else None)
-        if consts is None:
-            return None
-        if isinstance(op, (ast.Eq, ast.In)):
-            return name in consts
-        if isinstance(op, (ast.NotEq, ast.NotIn)):
-            return name not in consts
+        arg, attr = node.args[0].value, node.func.attr
+        return _Cond(lambda name: getattr(name, attr)(arg), 1, len(arg) // 32 + 1)
+    if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.left, ast.Name) and node.left.id == var:
+        compiled = _compile_compare(node.ops[0], node.comparators[0])
+        if compiled is not None:
+            return compiled
+    return _Cond(lambda name: None, 1, 1)
+
+
+def _compile_compare(op: ast.cmpop, right: ast.expr) -> _Cond | None:
+    """`k <op> right`（k は文字列）。== と in は別物として、Python の規則で評価する。"""
+    is_str = isinstance(right, ast.Constant) and isinstance(right.value, str)
+    if isinstance(op, (ast.Eq, ast.NotEq)):
+        negate = isinstance(op, ast.NotEq)
+        if is_str:
+            const = right.value
+            return _Cond(lambda name: (name == const) != negate, 1, len(const) // 32 + 1)
+        if isinstance(right, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.Constant)):  # 文字列は文字列以外と等しくならない
+            return _Cond(lambda name: negate, 1, 0)
+        return None
+    if isinstance(op, (ast.In, ast.NotIn)):
+        negate = isinstance(op, ast.NotIn)
+        if is_str:  # 文字列の右辺は部分文字列の判定
+            const = right.value
+            return _Cond(lambda name: (name in const) != negate, 1, len(const) // 32 + 1)
+        if isinstance(right, (ast.List, ast.Tuple, ast.Set)) and all(
+                isinstance(e, ast.Constant) and isinstance(e.value, str) for e in right.elts):
+            members = frozenset(e.value for e in right.elts)
+            return _Cond(lambda name: (name in members) != negate, len(right.elts) + 1, 1)
     return None
 
 
