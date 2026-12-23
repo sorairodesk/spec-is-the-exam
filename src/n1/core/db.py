@@ -38,7 +38,7 @@ def _install_append_only_triggers(conn: sqlite3.Connection, mutable: frozenset[s
     for table in tables:
         if table in _CUSTOM_GUARD:
             continue
-        if table in mutable:  # schema.d の `-- n1:mutable` 指定の表。追記のみの制限を付けない
+        if table.lower() in mutable:  # schema.d の `-- n1:mutable` 指定の表。追記のみの制限を付けない
             conn.execute(f'DROP TRIGGER IF EXISTS "{table}_no_update"')
             conn.execute(f'DROP TRIGGER IF EXISTS "{table}_no_delete"')
             continue

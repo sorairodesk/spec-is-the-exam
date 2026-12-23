@@ -200,6 +200,25 @@ class ReviewFixTest(TempDirTest):
         conn.execute("INSERT INTO booking_slots(id, v) VALUES (1,'a')")
         conn.execute("UPDATE booking_slots SET v='b'")
 
+    def test_mutable_table_name_case_is_the_same_at_trigger_install(self):
+        # 表名の大文字小文字が指定と違っても、mutable の表に追記のみのトリガを付けない。
+        _write(
+            self.sd,
+            "010-a.sql",
+            "-- n1:mutable booking_slots\nCREATE TABLE IF NOT EXISTS Booking_Slots(id INTEGER PRIMARY KEY, v TEXT);",
+        )
+        conn = db.connect(self.tmp / "case.db")
+        self.addCleanup(conn.close)
+        conn.execute("INSERT INTO Booking_Slots(id, v) VALUES (1,'a')")
+        conn.execute("UPDATE Booking_Slots SET v='b'")
+        conn.execute("DELETE FROM Booking_Slots")
+
+    def test_readme_example_uses_an_allowed_table(self):
+        readme = (Path(db.__file__).parent / "schema.d" / "README.md").read_text(encoding="utf-8")
+        import re
+        for name in re.findall(r"-- n1:mutable (\w+)", readme):
+            self.assertIn(name, db.MUTABLE_ALLOWED)
+
     def test_shipped_mutable_tables_are_in_allow_list(self):
         conn = db.connect.__globals__["sqlite3"].connect(":memory:")
         self.addCleanup(conn.close)
