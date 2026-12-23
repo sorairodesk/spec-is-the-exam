@@ -204,7 +204,7 @@ def submit_ticket(
         if existing is not None:
             if not _same_content(existing, clean):
                 raise StateConflict("変更票は確定済み（別の内容には変えられない）")
-            decision_id = _ticket_decision_id(conn, attempt_id)
+            decision_id = _ticket_decision_id(conn, attempt_id, existing["ticket_id"])
             response = {**existing, "decision_id": decision_id, "revision": att.revision}
             _store_idempotency(conn, attempt_id, request_id, body_sha, actor_id, response)
             conn.execute("COMMIT")
@@ -250,12 +250,23 @@ def submit_ticket(
     return response, False
 
 
-def _ticket_decision_id(conn: sqlite3.Connection, attempt_id: str) -> str | None:
-    """初回に変更票と同じ取引で書いた P2 の判断ログの ID。"""
-    row = conn.execute(
-        "SELECT decision_id FROM decisions WHERE attempt_id=? AND phase='P2' ORDER BY server_time_utc, decision_id LIMIT 1",
-        (attempt_id,)).fetchone()
-    return row["decision_id"] if row else None
+def _ticket_decision_id(conn: sqlite3.Connection, attempt_id: str, ticket_id: str) -> str | None:
+    """初回に変更票と同じ取引で書いた P2 の判断ログの ID。
+
+    先に別の P2 判断が登録されていても取り違えないよう、初回に audit_events へ残した
+    ticket_id と decision_id の対応から引く。
+    """
+    rows = conn.execute(
+        "SELECT payload_json FROM audit_events WHERE action=? AND target=? ORDER BY server_time_utc, event_id",
+        (OPERATION, attempt_id)).fetchall()
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, ValueError):
+            continue
+        if isinstance(payload, dict) and payload.get("ticket_id") == ticket_id:
+            return payload.get("decision_id")
+    return None
 
 
 def get_ticket_by_id(conn: sqlite3.Connection, ticket_id: str) -> dict:
