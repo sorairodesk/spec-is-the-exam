@@ -17,12 +17,14 @@ from common import JST, Checks
 KINDS = ("read", "prep", "oral")
 # §9.18：0〜600 の整数でない分数は 422。int() が扱えない桁数も、500 や別のエラーにしない
 BAD_MINUTES = {"601": "601", "空": "", "文字": "abc", "負の数": "-1", "小数": "1.5", "5000桁": "9" * 5000}
+# 学生向けの応答を前後で比べるときに除く値。開くたびに作り直す、フォームの隠し欄の要求 ID だけ
+VOLATILE = re.compile(r'(?<=<input type="hidden" name="request_id" value=")ui-[0-9a-f]{32}(?=")')
 
 
 class _Forms(HTMLParser):
     def __init__(self, action: str):
         super().__init__()
-        self.action, self.forms, self._open = action, [], None
+        self.action, self.forms, self.typed, self._open, self._off = action, [], [], None, 0
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -30,19 +32,36 @@ class _Forms(HTMLParser):
             self._open = {} if a.get("action") == self.action and (a.get("method") or "").lower() == "post" else None
             if self._open is not None:
                 self.forms.append(self._open)
-        elif self._open is not None and tag in ("input", "button") and a.get("name") and "disabled" not in a:
+                self.typed.append(set())
+        elif tag == "fieldset":  # 無効な fieldset の中の欄も、入力も送信もできない
+            self._off += bool(self._off or "disabled" in a)
+        elif self._open is not None and tag in ("input", "button") and a.get("name") and "disabled" not in a and not self._off:
             self._open[a["name"]] = a.get("value") or ""
+            if tag == "input" and (a.get("type") or "text").lower() in ("text", "number") and not {"readonly", "hidden"} & set(a):
+                self.typed[-1].add(a["name"])
 
     def handle_endtag(self, tag):
         if tag == "form":
             self._open = None
+        elif tag == "fieldset":
+            self._off = max(0, self._off - 1)
+
+
+def _parsed(page, att: str) -> _Forms:
+    p = _Forms(f"/ui/roster/{att}/reading")
+    p.feed(str(page))
+    return p
 
 
 def reading_forms(page, att: str) -> dict[str, dict]:
     """1人分の画面にある記録のフォームを、kind → {name: value} にする。"""
-    p = _Forms(f"/ui/roster/{att}/reading")
-    p.feed(str(page))
-    return {f.get("kind", ""): f for f in p.forms}
+    return {f.get("kind", ""): f for f in _parsed(page, att).forms}
+
+
+def minutes_editable(page, att: str) -> list[str]:
+    """分数の欄（name=minutes）を人が書き換えられる記録のフォームの kind。"""
+    p = _parsed(page, att)
+    return sorted(f.get("kind", "") for f, typed in zip(p.forms, p.typed) if "minutes" in typed)
 
 
 def shows(text: str, n: int) -> bool:
@@ -81,8 +100,20 @@ class Readings:
             out[path] = (st, body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
         return out
 
+    def student_shot(self) -> dict[str, tuple[int, str]]:
+        """学生向けの応答から、開くたびに変わる値だけを除いたもの。前後の比較に使う。"""
+        return {p: (st, VOLATILE.sub("*", t)) for p, (st, t) in self.student_bodies().items()}
+
+    def post(self, who, form: dict) -> tuple[int, object]:
+        return who.post(f"/ui/roster/{self.d.att}/reading", form=form)
+
     def send(self, who, form: dict) -> int:
-        return who.post(f"/ui/roster/{self.d.att}/reading", form=form)[0]
+        return self.post(who, form)[0]
+
+    def minutes_in(self, page) -> list:
+        """画面に出ている、準備と口頭の分数。"""
+        forms = reading_forms(page, self.d.att)
+        return [(forms.get(k) or {}).get("minutes") for k in ("prep", "oral")]
 
     def new(self, kind: str, minutes=None, rid: str | None = None) -> dict:
         form = {"request_id": rid or f"g6-reading-{uuid.uuid4().hex}", "kind": kind}
@@ -93,6 +124,8 @@ class Readings:
     def first_view(self) -> None:
         """READY の答案を教授が画面で初めて開いたときだけ、閲覧が1行記録されること。"""
         c, n = self.c, self.d.name
+        self.student_bodies()  # 学生自身が初めて開いたことによる変化を、比べる前に済ませる
+        before, student = self.shot(), self.student_shot()
         c.eq(f"{n}: 教授が開く前は、閲覧の記録がない", 0, len(self.views()))
         time.sleep(self.wait)  # 閲覧の時刻を、前後の操作と秒の単位で分ける
         st, _ = self.page()
@@ -103,8 +136,11 @@ class Readings:
             "SELECT e.role FROM enrollments e JOIN attempts a ON a.course_id=e.course_id WHERE a.attempt_id=? AND e.user_id=?",
             self.d.att, r["professor_id"])]
         c.eq(f"{n}: 閲覧の記録は、その授業の教授のもの", ["professor"], roles)
+        self.unchanged("初回閲覧", before)
         self.page()
         c.true(f"{n}: 開き直しても、初回閲覧の行と時刻が変わらない", rows and self.views() == rows, {"rows": len(self.views())})
+        self.unchanged("初回閲覧と開き直し", before)
+        self.same_for_student("教授の閲覧", student)
 
     def refused(self, when: str) -> None:
         """分類の前と対象外の答案では、読了を記録できないこと。"""
@@ -122,14 +158,17 @@ class Readings:
         # 学生の画面にもともと出ている数を避けて選び、あとで漏れを探す目印にする
         self.values = [v for v in range(599, 400, -1) if not any(shows(t, v) for t in texts)][:4]
         prep1, oral, prep2, _ = self.values
-        before, start = self.shot(), len(self.rows())
+        before, student, start = self.shot(), self.student_shot(), len(self.rows())
         viewer = [r["professor_id"] for r in self.views()]
 
-        forms = reading_forms(self.page()[1], d.att)
+        page = self.page()[1]
+        forms = reading_forms(page, d.att)
         c.eq(f"{n}: 分類のあと、画面に読了・準備・口頭の3つのフォームがある", sorted(KINDS), sorted(forms))
+        c.eq(f"{n}: 準備と口頭のフォームに、書き換えられる分数の欄がある", ["oral", "prep"], minutes_editable(page, d.att))
         fields = lambda kind, **kw: {**(forms.get(kind) or self.new(kind)), **kw}  # noqa: E731  画面のフォームの値で送る
-        got = [self.send(d.prof, fields("read")), self.send(d.prof, fields("prep", minutes=str(prep1))),
-               self.send(d.prof, fields("oral", minutes=str(oral)))]
+        got = [self.send(d.prof, fields("read"))]
+        self.same_for_student("読了の記録", student)
+        got += [self.send(d.prof, fields("prep", minutes=str(prep1))), self.send(d.prof, fields("oral", minutes=str(oral)))]
         added = self.rows()[start:]
         c.eq(f"{n}: 画面のフォームのとおりに、読了と分数を記録できる",
              [[200] * 3, [["read", None], ["prep", prep1], ["oral", oral]]], [got, [[r["kind"], r["minutes"]] for r in added]])
@@ -138,14 +177,17 @@ class Readings:
         self.send(d.prof, self.new("read"))
         c.eq(f"{n}: 読了は1人1答案1行で、2回目では増えない", 1, sum(r["kind"] == "read" for r in self.rows()))
         rid = f"g6-reading-{uuid.uuid4().hex}"
-        st = self.send(d.prof, self.new("prep", prep2, rid))
-        forms = reading_forms(self.page()[1], d.att)
+        st, first = self.post(d.prof, self.new("prep", prep2, rid))
+        page = self.page()[1]
+        forms = reading_forms(page, d.att)
         c.eq(f"{n}: 分数は追記され、画面には最後に記録した値が出る", [200, 4, str(prep2), str(oral)],
-             [st, len(self.rows()) - start, *((forms.get(k) or {}).get("minutes") for k in ("prep", "oral"))])
+             [st, len(self.rows()) - start, *self.minutes_in(page)])
         c.true(f"{n}: 読了を記録したあとは、読了のフォームが消える", "read" not in forms and forms, sorted(forms))
 
         kept = self.rows()
-        self.send(d.prof, self.new("prep", prep2, rid))
+        st, again = self.post(d.prof, self.new("prep", prep2, rid))
+        c.eq(f"{n}: 同じ要求の再送は、初回と同じ成功の応答になる", [[200, str(prep2), str(oral)]] * 2,
+             [[200, *self.minutes_in(first)], [st, *self.minutes_in(again)]])
         c.eq(f"{n}: 同じ要求の再送で、行が増えない", kept, self.rows())
         st = self.send(d.prof, self.new("prep", prep1, rid))
         c.eq(f"{n}: 同じ要求 ID で分数が違えば 409 で、行が増えない", [409, kept], [st, self.rows()])
@@ -158,22 +200,31 @@ class Readings:
         denied = [self.send(d.stu, self.new(k, None if k == "read" else 5)) for k in KINDS]
         c.eq(f"{n}: 学生の記録の要求は 403 で、行が増えない", [[403] * 3, kept], [denied, self.rows()])
         self.unchanged("読了と分数の記録", before)
+        self.same_for_student("読了と分数の記録", student)
         self.hidden("確定の前")
 
     def after_final(self) -> None:
         """確定のあとも分数を記録でき、確定した点が変わらないこと。"""
-        before, start = self.shot(), len(self.rows())
+        self.student_bodies()
+        before, student, start = self.shot(), self.student_shot(), len(self.rows())
         last = self.values[3]
         st = self.send(self.d.prof, self.new("oral", last))
         self.c.eq(f"{self.d.name}: 確定のあとも分数を記録できる", ["FINAL", 200, [["oral", last]]],
                   [before["state"], st, [[r["kind"], r["minutes"]] for r in self.rows()[start:]]])
         self.unchanged("確定のあとの記録", before)
+        self.same_for_student("確定のあとの記録", student)
         self.hidden("確定のあと")
 
     def unchanged(self, what: str, before: dict) -> None:
         now = self.shot()
         self.c.eq(f"{self.d.name}: {what}の前後で、状態・revision・点・M8・M9 の分類が変わらない", [],
                   [k for k in before if before[k] != now[k]])
+
+    def same_for_student(self, what: str, before: dict) -> None:
+        """記録したという事実だけの漏れ（真偽の印など）も見つけるため、学生向けの応答を前後で比べる。"""
+        now = self.student_shot()
+        self.c.eq(f"{self.d.name}: {what}の前後で、学生の画面と JSON が変わらない（除くのは隠し欄の要求 ID だけ）", [],
+                  [p for p in before if before[p] != now[p]])
 
     def hidden(self, when: str) -> None:
         """学生の画面と JSON に、閲覧・読了・分数の記録が出ないこと。"""
