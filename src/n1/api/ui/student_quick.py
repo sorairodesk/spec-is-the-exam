@@ -10,7 +10,7 @@ from n1.api.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui.student_quiz import answers_from_form
-from n1.contracts import AttemptState, InvalidRequest, StateConflict
+from n1.contracts import AttemptState, InvalidRequest, RevisionConflict, StateConflict
 from n1.web import services as svc
 from n1.web.components import not_connected
 from n1.web.pages.student_quick import (
@@ -73,18 +73,23 @@ def quick_post(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
-        if att.state != AttemptState.PREDICTING:
-            raise StateConflict(t("msg_quiz_state", state=state_label(att.state.value)))
         quiz = svc.for_ctx(req.ctx).quiz
         svc.require(quiz.student_quiz, t("nc_quiz_show"))
         submit = svc.require(quiz.submit_answers, t("nc_quiz_submit"))
         problems = _problems(conn, req, att.attempt_id)
         if not problems:
+            if att.state != AttemptState.PREDICTING:
+                raise StateConflict(t("msg_quiz_state", state=state_label(att.state.value)))
             return _page(title, quick_not_ready(), user, status=409)
         if not 1 <= step <= len(problems):
             raise InvalidRequest(t("student_quick_bad_step"))
         if step < len(problems):
+            if att.state != AttemptState.PREDICTING:
+                raise StateConflict(t("msg_quiz_state", state=state_label(att.state.value)))
+            if revision != att.revision:
+                raise RevisionConflict(t("student_quick_stale"))
             return _page(title, quick_step(att, problems, step, request_id, carried=carried_fields(form)), user)
+        # 最後の問題：状態の確認より先に L4 の再送判定（同じ request_id・本文なら保存した応答）を通す
         submit(conn, att.attempt_id, {"answers": answers_from_form(form, problems)},
                actor_id=user.user_id, request_id=request_id, expected_revision=revision)
     return Response.redirect(f"/ui/attempts/{att.attempt_id}/quick")

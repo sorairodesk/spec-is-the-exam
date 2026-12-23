@@ -51,21 +51,28 @@ def quick_inputs(problem: Any) -> str:
     slot = get(problem, "slot")
     prefix = f"p{slot}"
     q1, q2, q3, q4 = (get(problem, k) or {} for k in ("q1", "q2", "q3", "q4"))
-    parts = [f'<fieldset class="quick-q"><legend>{e(en(get(q1, "prompt")))}</legend>']
+    pts = get(problem, "points") or {}
+
+    def legend(q: Any, key: str) -> str:
+        n = get(pts, key)
+        suffix = f' <span class="quick-points">({e(t("student_quick_points", n=n))})</span>' if n is not None else ""
+        return f"<legend>{e(en(get(q, 'prompt')))}{suffix}</legend>"
+
+    parts = [f'<fieldset class="quick-q">{legend(q1, "q1")}']
     parts += [choice(str(en(c)), name=f"{prefix}_q1", value=str(c)) for c in get(q1, "choices") or []]
     parts.append("</fieldset>")
     items = get(get(q2, "format") or {}, "items") or []
-    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q2, "prompt")))}</legend>')
+    parts.append(f'<fieldset class="quick-q">{legend(q2, "q2")}')
     for i, item in enumerate(items):
         parts.append(f'<label class="field">{e(en(item))} {text_input(f"{prefix}_q2_{i}")}</label>')
     parts.append("</fieldset>")
-    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q3, "prompt")))}</legend>')
+    parts.append(f'<fieldset class="quick-q">{legend(q3, "q3")}')
     for o in get(q3, "options") or []:
         op = get(o, "op")
         label = f'{get(o, "id")}  {op + "  " if op else ""}{en(get(o, "text")) or ""}'
         parts.append(choice(label, name=f"{prefix}_q3", value=str(get(o, "id"))))
     parts.append("</fieldset>")
-    parts.append(f'<fieldset class="quick-q"><legend>{e(en(get(q4, "prompt")))}</legend>'
+    parts.append(f'<fieldset class="quick-q">{legend(q4, "q4")}'
                  f'{textarea(f"{prefix}_q4", rows=4, maxlength=MAX_REASON_CHARS, aria_label=en(get(q4, "prompt")) or "")}</fieldset>')
     return "".join(parts)
 
