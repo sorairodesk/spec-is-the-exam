@@ -527,3 +527,9 @@ PC が混むと、正しい答案の1ケースが実時間の上限（3秒）に
 - 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `specgate.decisions` の公開関数にする（L4 の L3 への依存を、この1モジュールに限って認める）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
 - P2 の仕様（L6）：`parent_spec_sha` は、凍結した P1 の `spec_sha` をサーバーが入れる。
 - 時間切れの再実行（L2、#56）：再実行は別の `run_id` を持ち、初回との対応を記録する。イメージは初回の Image ID に固定する。検収では再実行を切れるようにし、初回の時間切れを必ず結果に出す。承認待ちは変わらない。
+
+**実装を見て追認したこと（12/23）**
+- 凍結の `source_verified` の既定は `True` で、サーバーの中から呼ぶ取り込み（ZIP・フォルダ・GitHub）用とする。HTTP の本文から `source` を受ける経路は、必ず `False` を渡す（今は `routes_spec.py` の1か所）。経路を足すときも同じにする。
+- `GET /amendments/{id}` は `recalc_requests` と同じ値の `ETag` を返す。`POST /amendments/{id}/recalc` の `If-Match` にはこの値を使う。
+- 対象の表ができる前に承認した改訂は、承認の応答に残る計画の対象を使う。行は書き足さない。
+- 配点の PUT の再送は `Idempotent-Replay` を付けて、最初の応答を返す。
