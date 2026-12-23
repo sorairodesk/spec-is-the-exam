@@ -17,8 +17,11 @@ import io
 import json
 import re
 import stat
+import socket
+import threading
 import time
 import zipfile
+import zlib
 from typing import Callable, Iterable
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -111,6 +114,12 @@ def _recipe_pattern(name: str) -> re.Pattern:
 
 
 _RECIPE_PATTERNS = {name: _recipe_pattern(name) for name in _RECIPES}
+# 複数行になりうる文字列（三連の引用符、バッククォート）。中の行は recipe の定義ではない。
+_MULTILINE_STRINGS = re.compile(r'("""|\'\'\'|```|`)(.*?)\1', re.DOTALL)
+
+
+def _without_strings(text: str) -> str:
+    return _MULTILINE_STRINGS.sub(lambda m: m.group(1) * 2, text)
 
 
 def inspect_justfile(items: list[tuple[list[str], bytes]]) -> dict:
@@ -119,15 +128,18 @@ def inspect_justfile(items: list[tuple[list[str], bytes]]) -> dict:
     {"justfile": bool, "recipes": {"setup": bool, "run": bool} | None}。
     recipes が None なのは、justfile はあるが大きすぎるか UTF-8 で読めず、調べていないとき。
     """
-    for parts, data in items:
-        if len(parts) == 1 and parts[0] in JUSTFILE_NAMES:
-            if len(data) > JUSTFILE_BYTES:
-                return {"justfile": True, "recipes": None}
-            try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError:
-                return {"justfile": True, "recipes": None}
-            return {"justfile": True, "recipes": {n: bool(p.search(text)) for n, p in _RECIPE_PATTERNS.items()}}
+    found = [(parts, data) for parts, data in items if len(parts) == 1 and parts[0] in JUSTFILE_NAMES]
+    if len(found) > 1:  # 入力の順で結果が変わらないよう、曖昧な提出は拒否する
+        raise IntakeError("最上位に justfile と Justfile の両方がある（どちらか1つにする）")
+    if found:
+        data = found[0][1]
+        if len(data) > JUSTFILE_BYTES:
+            return {"justfile": True, "recipes": None}
+        try:
+            text = _without_strings(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            return {"justfile": True, "recipes": None}
+        return {"justfile": True, "recipes": {n: bool(p.search(text)) for n, p in _RECIPE_PATTERNS.items()}}
     return {"justfile": False, "recipes": {n: False for n in _RECIPES}}
 
 
@@ -153,7 +165,7 @@ def from_entries(entries: Iterable[tuple[str, bytes]], *, source: dict | None = 
         raise IntakeError("ファイルが1つもない")
 
     tops = {parts[0] for parts, _ in items}
-    if len(tops) == 1 and all(len(parts) > 1 for parts, _ in items):
+    if len(tops) == 1 and all(len(parts) > 1 for parts, _ in items) and not _is_ignored([next(iter(tops))]):
         items = [(parts[1:], data) for parts, data in items]
 
     code: dict[str, str] = {}
@@ -209,6 +221,8 @@ def _zip_entries(data: bytes) -> list[tuple[str, bytes]]:
             name = info.orig_filename
             if "\0" in name:
                 raise IntakeError("ZIP のエントリ名に NUL がある")
+            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise IntakeError(f"この圧縮方式の ZIP は使えない（無圧縮か deflate だけ）: {name}")
             if info.flag_bits & 0x1:
                 raise IntakeError("暗号化した ZIP は使えない")
             if stat.S_ISLNK(info.external_attr >> 16):
@@ -236,7 +250,7 @@ def _zip_entries(data: bytes) -> list[tuple[str, bytes]]:
                         chunks.append(chunk)
             except IntakeError:
                 raise
-            except (zipfile.BadZipFile, NotImplementedError, RuntimeError, ValueError, EOFError, OSError) as exc:
+            except (zipfile.BadZipFile, NotImplementedError, RuntimeError, ValueError, EOFError, OSError, zlib.error) as exc:
                 raise IntakeError(f"ZIP のエントリを読めない: {info.orig_filename}") from exc
             out.append((info.orig_filename, b"".join(chunks)))
     return out
@@ -301,6 +315,20 @@ def _default_fetch(deadline: float, limit: int) -> Fetch:
         if remaining <= 0:
             raise TimeoutError("時間切れ")
         conn = http.client.HTTPSConnection(parts.hostname, timeout=remaining)
+        expired = threading.Event()
+
+        def cut() -> None:  # 期限が来たら、読み出しで待っているソケットを閉じて起こす
+            expired.set()
+            sock = getattr(conn, "sock", None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+        timer = threading.Timer(remaining, cut)
+        timer.daemon = True
+        timer.start()
         try:
             path = parts.path + (f"?{parts.query}" if parts.query else "")
             conn.request("GET", path or "/", headers={
@@ -312,9 +340,13 @@ def _default_fetch(deadline: float, limit: int) -> Fetch:
                 return resp.status, headers, b""
             chunks, size = [], 0
             while True:
-                if time.monotonic() > deadline:
+                left = deadline - time.monotonic()
+                if left <= 0:
                     raise TimeoutError("時間切れ")
-                chunk = resp.read(64 * 1024)
+                sock = getattr(conn, "sock", None)
+                if sock is not None:
+                    sock.settimeout(left)
+                chunk = resp.read1(64 * 1024)  # 1回の recv だけ。read(n) は n バイト揃うまで待つ
                 if not chunk:
                     break
                 size += len(chunk)
@@ -322,7 +354,12 @@ def _default_fetch(deadline: float, limit: int) -> Fetch:
                 if size > limit:  # 上限を1バイトでも超えたら読むのをやめる（呼び出し側が拒否する）
                     break
             return resp.status, headers, b"".join(chunks)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if expired.is_set() and not isinstance(exc, TimeoutError):
+                raise TimeoutError("時間切れ") from exc
+            raise
         finally:
+            timer.cancel()
             conn.close()
 
     return fetch

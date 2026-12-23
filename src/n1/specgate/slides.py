@@ -1,11 +1,14 @@
 """発表用スライドの PDF の提出（interfaces §9.9「スライドの PDF（L3）」）。
 
-- 本文は証拠の Git に置き、refs/attempts/<id>/SLIDES で指す。中身は読まない・変換しない・実行しない。
+- 本文は証拠の Git に置き、提出ごとに不変の ref refs/attempts/<id>/SLIDES-<n> で指す（interfaces §9.14）。
+  n は提出の順に 1 から増える番号で、最新は audit_events の記録の順（時刻ではなく rowid）で決める。
+  中身は読まない・変換しない・実行しない。
 - 受け付ける状態は FROZEN・CHANGE_OPEN・REVISING（P1 の凍結のあとから P2 の凍結の前まで）。
   P2 の snapshot があれば（REVISING のまま準備待ちでも）、PREDICTING 以降と同じく 409。
-- 同じ内容の再送は今の版をそのまま返し、違う内容は置き換える。置き換えた commit は親に前の commit を持つので、
-  前の版も履歴に残る。メタ情報（uploaded_at など）は audit_events（action "slides.upload"）に書く。
-- Git の ref は DB の確定のあとに動かす。DB が正本で、ref が遅れていれば読み出しのときに張り直す。
+- 同じ内容の再送は今の版をそのまま返し、違う内容は新しい番号の版として足す。新しい commit は親に前の
+  commit を持ち、前の版の ref もそのまま残る（ref を書き換えない）。メタ情報（uploaded_at など）は audit_events（action "slides.upload"）に書く。
+- Git の ref は DB の確定のあとに作る。DB が正本で、ref が欠けていれば読み出しのときに同じ commit で作り直す
+  （既存の ref は動かさない。GET が ref を書き換えることはない）。
 """
 
 from __future__ import annotations
@@ -53,10 +56,14 @@ def _info_from_row(row) -> dict | None:
 def _latest_payload(conn, attempt_id: str) -> dict | None:
     row = conn.execute(
         "SELECT payload_json FROM audit_events WHERE action=? AND target=?"
-        " ORDER BY server_time_utc DESC, rowid DESC LIMIT 1",
+        " ORDER BY rowid DESC LIMIT 1",  # 時刻は時計の巻き戻りで逆転しうる。記録の順で決める
         (ACTION, attempt_id),
     ).fetchone()
-    return _info_from_row(row)
+    payload = _info_from_row(row)
+    if payload is not None and "n" not in payload:  # 番号を持たない古い記録
+        payload["n"] = conn.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE action=? AND target=?", (ACTION, attempt_id)).fetchone()[0]
+    return payload
 
 
 def _public(payload: dict) -> dict:
@@ -72,7 +79,7 @@ def slides_info(conn, attempt_id: str, *, store: EvidenceStore | None = None) ->
     if payload is None:
         return None
     if store is not None:
-        _publish_quietly(store, attempt_id, payload["commit"])
+        _publish_quietly(store, attempt_id, payload)
     return _public(payload)
 
 
@@ -82,7 +89,7 @@ def read_slides(conn, attempt_id: str, *, store: EvidenceStore | None = None) ->
     if payload is None:
         raise NotFound("スライドはまだ提出されていない")
     store = store or service.evidence_store_for(conn)
-    _publish_quietly(store, attempt_id, payload["commit"])
+    _publish_quietly(store, attempt_id, payload)
     try:
         data = store.read(payload["commit"], FILE_NAME)
     except EvidenceError as exc:
@@ -90,25 +97,12 @@ def read_slides(conn, attempt_id: str, *, store: EvidenceStore | None = None) ->
     return _public(payload), data
 
 
-def _publish_quietly(store: EvidenceStore, attempt_id: str, commit: str) -> None:
-    """ref を commit に合わせる（なければ作り、別の commit を指していれば進める）。失敗しても握りつぶして記録する。"""
+def _publish_quietly(store: EvidenceStore, attempt_id: str, payload: dict) -> None:
+    """この版の ref（SLIDES-<n>）を作る。すでにあれば何もしない。別の commit を指していても動かさない。失敗は記録する。"""
     try:
-        _move_ref(store, attempt_id, commit)
+        store.publish_ref(attempt_id, f"{PHASE}-{payload['n']}", payload["commit"])  # 中で attempt_lock を取る
     except EvidenceError:
-        log.exception("SLIDES の ref を動かせない: attempt=%s", attempt_id)
-
-
-def _move_ref(store: EvidenceStore, attempt_id: str, commit: str) -> None:
-    ref = ref_name(attempt_id, PHASE)
-    current = store.resolve(ref)
-    if current == commit:
-        return
-    if current is None:
-        store.publish_ref(attempt_id, PHASE, commit)  # 中で attempt_lock を取る（二重に取ると止まる）
-        return
-    # 置き換え。旧値を渡して、並行して別の更新が入っていれば失敗させる。
-    with store.attempt_lock(attempt_id):
-        store._git("update-ref", ref, commit, current)
+        log.exception("SLIDES の ref を作れない: attempt=%s n=%s", attempt_id, payload["n"])
 
 
 def upload_slides(conn, attempt_id: str, data, *, actor_id: str, request_id: str, expected_revision: int | None,
@@ -143,7 +137,9 @@ def upload_slides(conn, attempt_id: str, data, *, actor_id: str, request_id: str
         commit = store.make_commit(tree, parent, f"slides {sha}")  # ref はまだ動かさない
         made["commit"] = commit
         now = utc_now()
-        payload = {"sha256": sha, "size": len(body), "uploaded_at": now, "commit": commit, "request_id": request_id}
+        n = (latest["n"] if latest is not None else 0) + 1
+        payload = {"sha256": sha, "size": len(body), "uploaded_at": now, "commit": commit, "request_id": request_id,
+                   "n": n}
         effect = (
             "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc)"
             " VALUES (?,?,?,?,?,?)",
@@ -155,10 +151,7 @@ def upload_slides(conn, attempt_id: str, data, *, actor_id: str, request_id: str
         conn, attempt_id, user_id=actor_id, request_id=request_id, revision=expected_revision,
         body_sha=request_sha, operation=OP_SLIDES, check=check, build=build,
     )
-    commit = made.get("commit")
-    if commit is None:  # 冪等の再送。記録済みの最新の commit に ref を合わせるだけ
-        latest = _latest_payload(conn, attempt_id)
-        commit = latest["commit"] if latest else None
-    if commit is not None:
-        _publish_quietly(store, attempt_id, commit)
+    latest = _latest_payload(conn, attempt_id)  # 記録済みの最新の版（冪等の再送でも同じ）。ref を足すだけ
+    if latest is not None:
+        _publish_quietly(store, attempt_id, latest)
     return response, replayed

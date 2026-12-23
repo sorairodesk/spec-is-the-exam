@@ -291,7 +291,8 @@ def freeze_p1(req: Request) -> Response:
       state は REVISING、quiz.pending が True。同じ本文の再送で準備をやり直す。
     契約実行は Config.runner_mode（podman・fake）で動かす。重複 ID（F13 blocking）は凍結しない。
     本文の source（任意。n1.specgate.intake の Submission の source）は、凍結版の commit に
-    submission_source.json として残す。取り込み自体は画面（L6）が intake を呼んで行う。
+    submission_source.json として残す。ここで受け取る source は自己申告なので verified: false を付ける
+    （サーバーが取り込んだものは画面（L6）が intake を呼び、verified: true で残る）。
     """
     with open_db(req) as conn:
         user, att = _load_attempt_for_owner(req, conn)
@@ -304,6 +305,7 @@ def freeze_p1(req: Request) -> Response:
             conn, att.attempt_id, actor_id=user.user_id, request_id=request_id, expected_revision=revision,
             spec_json=body.get("spec"), code_files=body.get("code_files"), test_files=body.get("test_files"),
             store=req.ctx.evidence, runner=_runner_mode(req), source=body.get("source"),
+            source_verified=False,  # HTTP の本文の source は自己申告（interfaces §9.14）
         )
         pending = bool(final.get("quiz", {}).get("pending"))
         return _json_response(final, replayed=replayed, status=202 if pending else 200)

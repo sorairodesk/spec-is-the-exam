@@ -165,13 +165,16 @@ class _Code:
     functions: list = field(default_factory=list)  # 公開のトップレベル関数（行順）
     used_inside: set = field(default_factory=set)  # 同じモジュールの別の場所から参照される名前
     unparsed_imports: dict = field(default_factory=dict)  # import した名前 → 解析できなかった定義先のファイル
+    unknown_names: dict = field(default_factory=dict)  # 静的に束縛を決められない名前 → 理由
+    uncertain: str | None = None  # 名前表に載らない名前が公開されているかもしれない理由
+    unparsed_file: str | None = None  # uncertain の原因になった、解析できないファイル
 
     def source(self) -> dict:
         return {"file": self.file, "status": self.status, "error": self.error}
 
 
 _DEF_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-_IMPORT_DEPTH = 16  # re-export をたどる段数の上限（循環 import でも止まる）
+_MAX_STEPS = 20000  # 1回の解析で評価する文と名前の総数の上限。超えたら、それ以降は unknown にする。
 
 
 def _depth(path: str) -> int:
@@ -191,17 +194,46 @@ def _find_entry(code_files: dict) -> tuple[str | None, _Code | None]:
     return shallowest[0], None
 
 
-class _Modules:
-    """提出したファイルの間の `from X import name` を、定義のあるファイルまでたどる（AST だけ）。
+@dataclass(frozen=True)
+class _Bind:
+    """名前表の1件。kind は def / assign / module / external / unparsed / unknown。
+    external は提出に含まれないモジュール由来（標準ライブラリなど）、unknown は静的に決められない束縛。"""
+    kind: str
+    file: str | None = None
+    node: ast.AST | None = None
+    reason: str | None = None
+    seq: int = 0
 
-    モジュール名は library_submission.py のあるフォルダを起点に、`a.b` → `a/b.py` か `a/b/__init__.py`。
-    起点にないモジュール（標準ライブラリなど）はたどらない。
+
+class _NS:
+    """1つのモジュールを文の順に評価した名前表（静的。実行はしない）。"""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.names: dict[str, _Bind] = {}
+        self.all_list: list[str] | None = None  # 静的に決まる __all__
+        self.all_dynamic = False  # __all__ を静的に決められない
+        self.uncertain: str | None = None  # 名前表に載らない名前が公開されているかもしれない理由
+        self.unparsed: str | None = None  # 構文を解析できなかったファイル
+
+
+class _Modules:
+    """提出したファイルの間の import を、文の順に解決する（AST だけ）。
+
+    モジュール名は library_submission.py のあるフォルダを起点に、`a.b` → `a/b/__init__.py`（通常パッケージ）
+    を先、`a/b.py` を後に探す（Python と同じ順）。起点にないモジュール（標準ライブラリなど）はたどらない。
+    名前表はモジュールごとに1度だけ作る。作っている最中のモジュールへ戻る import（循環）は、
+    その時点までの名前表を使う。評価する量の総数に上限がある。
     """
 
     def __init__(self, code_files: dict, entry: str):
         self.files = code_files
         self.root = entry.rsplit("/", 1)[0] + "/" if "/" in entry else ""
         self._trees: dict[str, ast.Module | None] = {}
+        self._ns: dict[str, _NS] = {}
+        self._seq = 0
+        self._steps = 0
+        self._exhausted = False
 
     def tree(self, path: str) -> ast.Module | None:
         if path not in self._trees:
@@ -210,7 +242,7 @@ class _Modules:
                 text = text.decode("utf-8", "replace")
             try:
                 self._trees[path] = ast.parse(text, filename=path)
-            except (SyntaxError, ValueError):
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
                 self._trees[path] = None
         return self._trees[path]
 
@@ -218,7 +250,7 @@ class _Modules:
         if not dotted or not all(p.isidentifier() for p in dotted.split(".")):
             return None
         base = self.root + dotted.replace(".", "/")
-        for cand in (base + ".py", base + "/__init__.py"):
+        for cand in (base + "/__init__.py", base + ".py"):
             if cand in self.files:
                 return cand
         return None
@@ -235,26 +267,274 @@ class _Modules:
         parts = package[: len(package) - up] + (node.module.split(".") if node.module else [])
         return self._path_for(".".join(parts))
 
-    def find(self, path: str, name: str, depth: int = 0) -> tuple[str, ast.AST] | None | str:
-        """path で name に束縛される定義（ファイル, 節点）。解析できないファイルに当たったら、そのパス（str）。"""
-        if depth > _IMPORT_DEPTH:
-            return None
-        tree = self.tree(path)
+    def _sub_module(self, path: str, node: ast.ImportFrom, name: str) -> str | None:
+        """`from X import name` の name が、X の下のモジュールを指すときのファイル。"""
+        probe = ast.ImportFrom(module=f"{node.module}.{name}" if node.module else name, names=[], level=node.level)
+        return self.target(path, probe)
+
+    # ---- 名前表
+
+    def namespace(self, path: str) -> _NS:
+        if path in self._ns:  # 作成済み、または作成中（循環）
+            return self._ns[path]
+        ns = _NS(path)
+        if self._exhausted:
+            ns.uncertain = "探索量の上限を超えた"
+            return ns
+        self._ns[path] = ns
+        self._evaluate(ns)
+        return ns
+
+    def _tick(self, ns: _NS, n: int = 1) -> bool:
+        self._steps += n
+        if self._steps > _MAX_STEPS:
+            self._exhausted = True
+            ns.uncertain = ns.uncertain or "探索量の上限を超えた"
+        return self._exhausted
+
+    def _bind(self, ns: _NS, name: str, bind: _Bind) -> None:
+        self._seq += 1
+        ns.names[name] = _Bind(bind.kind, bind.file, bind.node, bind.reason, self._seq)
+
+    def _evaluate(self, ns: _NS) -> None:
+        tree = self.tree(ns.path)
         if tree is None:
-            return path
+            ns.unparsed = ns.path
+            ns.uncertain = f"{ns.path} の構文を解析できない"
+            return
         for node in _top_statements(tree.body):
-            if isinstance(node, _DEF_TYPES) and node.name == name:
-                return path, node
-            if isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    if alias.name == "*" or (alias.asname or alias.name) == name:
-                        target = self.target(path, node)
-                        if target is None:
-                            continue
-                        found = self.find(target, alias.name if alias.name != "*" else name, depth + 1)
-                        if found is not None:
-                            return found
+            if self._tick(ns):
+                return
+            if isinstance(node, _DEF_TYPES):
+                self._bind(ns, node.name, _Bind("def", ns.path, node))
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                self._assign(ns, node)
+            elif isinstance(node, ast.AugAssign):
+                if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+                    self._extend_all(ns, node.value, ns.all_list is not None)
+            elif isinstance(node, ast.ImportFrom):
+                self._from_import(ns, node)
+            elif isinstance(node, ast.Import):
+                self._import(ns, node)
+            elif isinstance(node, ast.Delete):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        ns.names.pop(t.id, None)
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                self._call(ns, node.value)
+
+    # ---- 代入・__all__
+
+    def _assign(self, ns: _NS, node: ast.stmt) -> None:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        value = node.value
+        for target in targets:
+            if isinstance(target, ast.Name):
+                if target.id == "__all__":
+                    names = _const_strings(value) if value is not None else None
+                    ns.all_list, ns.all_dynamic = names, names is None
+                else:
+                    self._bind(ns, target.id, _Bind("assign", ns.path, node))
+            elif isinstance(target, ast.Subscript) and _is_globals_call(target.value):
+                key = target.slice
+                if isinstance(key, ast.Constant) and isinstance(key.value, str) and value is not None:
+                    self._bind(ns, key.value, self._value_bind(ns, value))
+                else:
+                    ns.uncertain = ns.uncertain or "globals()[...] の代入先を静的に決められない"
+
+    def _extend_all(self, ns: _NS, value: ast.expr | None, known: bool) -> None:
+        names = _const_strings(value) if value is not None else None
+        if known and names is not None and ns.all_list is not None:
+            ns.all_list = ns.all_list + names
+        else:
+            ns.all_list, ns.all_dynamic = None, True
+
+    def _call(self, ns: _NS, call: ast.Call) -> None:
+        func = call.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "__all__":
+            if func.attr == "append" and len(call.args) == 1:
+                self._extend_all(ns, ast.List(elts=[call.args[0]], ctx=ast.Load()), ns.all_list is not None)
+            elif func.attr == "extend" and len(call.args) == 1:
+                self._extend_all(ns, call.args[0], ns.all_list is not None)
+            else:
+                ns.all_list, ns.all_dynamic = None, True
+        elif isinstance(func, ast.Attribute) and func.attr == "update" and _is_globals_call(func.value):
+            if len(call.args) == 1 and not call.keywords:
+                self._merge(ns, call.args[0])
+            else:
+                ns.uncertain = ns.uncertain or "globals().update の引数を静的に決められない"
+
+    # ---- import
+
+    def _from_import(self, ns: _NS, node: ast.ImportFrom) -> None:
+        target = self.target(ns.path, node)
+        for alias in node.names:
+            if alias.name == "*":
+                if target is not None:
+                    self._star(ns, self.namespace(target))
+                continue
+            exported = alias.asname or alias.name
+            sub = self._sub_module(ns.path, node, alias.name)
+            if target is None:
+                self._bind(ns, exported, _Bind("module", sub) if sub else _Bind("external"))
+                continue
+            tns = self.namespace(target)
+            if alias.name in tns.names:
+                self._bind(ns, exported, tns.names[alias.name])
+            elif sub is not None:
+                self._bind(ns, exported, _Bind("module", sub))
+            elif tns.unparsed:
+                self._bind(ns, exported, _Bind("unparsed", tns.unparsed))
+            elif tns.uncertain:
+                self._bind(ns, exported, _Bind("unknown", reason=tns.uncertain))
+            else:
+                self._bind(ns, exported, _Bind("external"))
+
+    def _import(self, ns: _NS, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.asname:
+                exported, file = alias.asname, self._path_for(alias.name)
+            else:  # `import a.b` は a に束縛される
+                exported = alias.name.split(".")[0]
+                file = self._path_for(exported)
+            self._bind(ns, exported, _Bind("module", file) if file else _Bind("external"))
+
+    def _star(self, ns: _NS, tns: _NS) -> None:
+        if tns.unparsed:
+            ns.unparsed = ns.unparsed or tns.unparsed
+        if tns.uncertain or tns.all_dynamic:
+            ns.uncertain = ns.uncertain or tns.uncertain or f"{tns.path} の __all__ を静的に決められない"
+        if tns.all_dynamic:
+            return
+        if tns.all_list is not None:
+            names = [n for n in tns.all_list if n in tns.names]
+        else:
+            names = [n for n in tns.names if not n.startswith("_")]
+        if self._tick(ns, len(names)):
+            return
+        for name in sorted(names, key=lambda n: tns.names[n].seq):
+            self._bind(ns, name, tns.names[name])
+
+    # ---- globals().update(...)
+
+    def _module_of(self, ns: _NS, expr: ast.expr) -> _NS | None:
+        """`vars(m)`・`m.__dict__` が指すモジュールの名前表。"""
+        inner = None
+        if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "vars" \
+                and len(expr.args) == 1 and not expr.keywords:
+            inner = expr.args[0]
+        elif isinstance(expr, ast.Attribute) and expr.attr == "__dict__":
+            inner = expr.value
+        if isinstance(inner, ast.Name):
+            bind = ns.names.get(inner.id)
+            if bind is not None and bind.kind == "module" and bind.file:
+                return self.namespace(bind.file)
         return None
+
+    def _absorb(self, ns: _NS, mod: _NS) -> None:
+        if mod.unparsed:
+            ns.unparsed = ns.unparsed or mod.unparsed
+        if mod.uncertain:
+            ns.uncertain = ns.uncertain or mod.uncertain
+
+    def _merge_filtered(self, ns: _NS, expr: ast.DictComp) -> None:
+        """`{k: v for k, v in vars(m).items() if <k だけの条件>}`。条件を名前ごとに静的に評価する。"""
+        gen = expr.generators[0]
+        it, tgt = gen.iter, gen.target
+        mod = None
+        if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr == "items" and not it.args:
+            mod = self._module_of(ns, it.func.value)
+        if (mod is None or len(expr.generators) != 1 or gen.is_async or not isinstance(tgt, ast.Tuple)
+                or len(tgt.elts) != 2 or not all(isinstance(e, ast.Name) for e in tgt.elts)
+                or not (isinstance(expr.key, ast.Name) and expr.key.id == tgt.elts[0].id)
+                or not (isinstance(expr.value, ast.Name) and expr.value.id == tgt.elts[1].id)):
+            ns.uncertain = ns.uncertain or "globals().update の内包表記を静的に決められない"
+            return
+        self._absorb(ns, mod)
+        if self._tick(ns, len(mod.names)):
+            return
+        var = tgt.elts[0].id
+        for name, bind in sorted(mod.names.items(), key=lambda kv: kv[1].seq):
+            verdicts = [_condition(c, var, name) for c in gen.ifs]
+            if None in verdicts:
+                self._bind(ns, name, _Bind("unknown", reason="内包表記の条件を静的に決められない"))
+            elif all(verdicts):
+                self._bind(ns, name, bind)
+
+    def _merge(self, ns: _NS, expr: ast.expr) -> None:
+        mod = self._module_of(ns, expr)
+        if mod is not None:
+            self._absorb(ns, mod)
+            if self._tick(ns, len(mod.names)):
+                return
+            for name, bind in sorted(mod.names.items(), key=lambda kv: kv[1].seq):
+                self._bind(ns, name, bind)
+        elif isinstance(expr, ast.DictComp):
+            self._merge_filtered(ns, expr)
+        elif isinstance(expr, ast.Dict):
+            for key, value in zip(expr.keys, expr.values):
+                if key is None:
+                    self._merge(ns, value)
+                elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    self._bind(ns, key.value, self._value_bind(ns, value))
+                else:
+                    ns.uncertain = ns.uncertain or "globals().update の辞書のキーを静的に決められない"
+        elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "dict" \
+                and len(expr.args) == 1 and not expr.keywords:
+            self._merge(ns, expr.args[0])
+        else:
+            ns.uncertain = ns.uncertain or "globals().update の引数を静的に決められない"
+
+    def _value_bind(self, ns: _NS, expr: ast.expr) -> _Bind:
+        """辞書の値や globals()[k] の右辺が指す束縛。決められなければ unknown。"""
+        if isinstance(expr, ast.Name) and expr.id in ns.names:
+            return ns.names[expr.id]
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            owner = ns.names.get(expr.value.id)
+            if owner is not None and owner.kind == "module" and owner.file:
+                tns = self.namespace(owner.file)
+                if expr.attr in tns.names:
+                    return tns.names[expr.attr]
+        return _Bind("unknown", reason="束縛する値を静的に決められない")
+
+
+def _const_strings(expr: ast.expr | None) -> list[str] | None:
+    if isinstance(expr, (ast.List, ast.Tuple)) and all(
+            isinstance(e, ast.Constant) and isinstance(e.value, str) for e in expr.elts):
+        return [e.value for e in expr.elts]
+    return None
+
+
+def _condition(node: ast.expr, var: str, name: str) -> bool | None:
+    """変数 var に文字列 name を入れたときの条件の値。静的に決められなければ None。"""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        inner = _condition(node.operand, var, name)
+        return None if inner is None else not inner
+    if isinstance(node, ast.BoolOp):
+        values = [_condition(v, var, name) for v in node.values]
+        if None in values:
+            return None
+        return all(values) if isinstance(node.op, ast.And) else any(values)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("startswith", "endswith")
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == var and len(node.args) == 1
+            and not node.keywords and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+        return getattr(name, node.func.attr)(node.args[0].value)
+    if (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.left, ast.Name) and node.left.id == var):
+        right, op = node.comparators[0], node.ops[0]
+        consts = _const_strings(right) if isinstance(right, (ast.List, ast.Tuple)) else (
+            [right.value] if isinstance(right, ast.Constant) and isinstance(right.value, str) else None)
+        if consts is None:
+            return None
+        if isinstance(op, (ast.Eq, ast.In)):
+            return name in consts
+        if isinstance(op, (ast.NotEq, ast.NotIn)):
+            return name not in consts
+    return None
+
+
+def _is_globals_call(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "globals" \
+        and not node.args and not node.keywords
 
 
 def _add_definition(code: _Code, exported: str, file: str, node: ast.AST) -> None:
@@ -269,75 +549,6 @@ def _add_definition(code: _Code, exported: str, file: str, node: ast.AST) -> Non
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
             qual = f"{exported}.{item.name}"
             code.symbols.setdefault(qual, _Symbol(qual, "method", file, item.lineno, item.end_lineno or item.lineno))
-
-
-def _add_imports(code: _Code, modules: _Modules, path: str, node: ast.ImportFrom) -> None:
-    """library_submission.py の from-import のうち、提出したファイルに定義のあるものを公開シンボルにする。"""
-    target = modules.target(path, node)
-    if target is None:
-        return
-    _add_names(code, modules, target, node.names)
-
-
-def _add_star_module(code: _Code, modules: _Modules, target: str) -> None:
-    """`from <target のモジュール> import *` と同じ扱いにする。"""
-    _add_names(code, modules, target, [ast.alias(name="*")])
-
-
-def _module_aliases(modules: _Modules, path: str, tree: ast.Module) -> dict[str, str]:
-    """入口のファイルで、提出したモジュールを指す名前 → そのファイル。
-    `from pkg import mod [as m]`・`import pkg.mod as m` の形（`import pkg.mod` は pkg に束縛されるので数えない）。"""
-    out: dict[str, str] = {}
-    for node in _top_statements(tree.body):
-        if isinstance(node, ast.ImportFrom):
-            for alias in node.names:
-                if alias.name == "*":
-                    continue
-                sub = _sub_module(modules, path, node, alias.name)
-                if sub is not None:
-                    out[alias.asname or alias.name] = sub
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    sub = modules._path_for(alias.name)  # noqa: SLF001
-                    if sub is not None:
-                        out[alias.asname] = sub
-    return out
-
-
-def _sub_module(modules: _Modules, path: str, node: ast.ImportFrom, name: str) -> str | None:
-    """`from X import name` の name が、X の下のモジュール（name.py か name/__init__.py）を指すときのファイル。"""
-    probe = ast.ImportFrom(module=f"{node.module}.{name}" if node.module else name, names=[], level=node.level)
-    return modules.target(path, probe)
-
-
-def _updates_globals_from(node: ast.stmt, aliases: dict[str, str]) -> list[str]:
-    """`globals().update(...)` の引数に出てくるモジュール名の指すファイル（vars(m)・m.__dict__ など）。"""
-    call = node.value if isinstance(node, ast.Expr) else None
-    if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "update"):
-        return []
-    owner = call.func.value
-    if not (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "globals"):
-        return []
-    return [aliases[n] for n in sorted(_loaded_names(call)) if n in aliases]
-
-
-def _add_names(code: _Code, modules: _Modules, target: str, names_: list) -> None:
-    for alias in names_:
-        if alias.name == "*":
-            tree = modules.tree(target)
-            names = [n.name for n in _top_statements(tree.body) if isinstance(n, _DEF_TYPES)] if tree else []
-        else:
-            names = [alias.name]
-        for name in names:
-            exported = alias.asname or name
-            if exported.startswith("_"):
-                continue
-            found = modules.find(target, name)
-            if isinstance(found, str):
-                code.unparsed_imports.setdefault(exported, found)
-            elif found is not None and exported not in code.symbols:
-                _add_definition(code, exported, *found)
 
 
 def _scan_code(code_files: dict) -> _Code:
@@ -355,24 +566,27 @@ def _scan_code(code_files: dict) -> _Code:
 
     code = _Code(status="parsed", file=path)
     modules = _Modules(code_files, path)
-    aliases = _module_aliases(modules, path, tree)
+    ns = modules.namespace(path)
+    for name, bind in sorted(ns.names.items(), key=lambda kv: kv[1].seq):
+        if name.startswith("_"):
+            continue
+        if bind.kind == "def":
+            _add_definition(code, name, bind.file, bind.node)
+        elif bind.kind == "assign":
+            code.symbols[name] = _Symbol(name, "assign", bind.file, bind.node.lineno,
+                                         bind.node.end_lineno or bind.node.lineno)
+        elif bind.kind == "unparsed":
+            code.unparsed_imports[name] = bind.file
+        elif bind.kind == "unknown":
+            code.unknown_names[name] = bind.reason or "静的に決められない"
+    code.uncertain = ns.uncertain
+    code.unparsed_file = ns.unparsed
+
     defs: list[tuple[str, ast.AST]] = []
     for node in _top_statements(tree.body):
-        for module_file in _updates_globals_from(node, aliases):
-            _add_star_module(code, modules, module_file)
         if isinstance(node, _DEF_TYPES):
             defs.append((node.name, node))
-            if node.name.startswith("_"):
-                continue
-            _add_definition(code, node.name, path, node)
-        elif isinstance(node, ast.ImportFrom):
-            _add_imports(code, modules, path, node)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for target in targets:
-                if isinstance(target, ast.Name) and not target.id.startswith("_"):
-                    code.symbols.setdefault(
-                        target.id, _Symbol(target.id, "assign", path, node.lineno, node.end_lineno or node.lineno))
             code.used_inside |= _loaded_names(node)
         elif not isinstance(node, (ast.If, ast.Try, ast.With, ast.Import, ast.ImportFrom)):
             code.used_inside |= _loaded_names(node)
@@ -544,6 +758,12 @@ def matrix(spec: SpecDoc, code_files: dict, test_files: dict, ledger: dict, *, s
                     unknowns.append(("code_unparsed",
                                      f"{code.unparsed_imports[symbol.split('.')[1]]} の構文を解析できないため、"
                                      f"{symbol} を確かめられない"))
+                elif sym is None and code.unparsed_file:
+                    unknowns.append(("code_unparsed",
+                                     f"{code.unparsed_file} の構文を解析できないため、{symbol} を確かめられない"))
+                elif sym is None and (symbol.split(".")[1] in code.unknown_names or code.uncertain):
+                    why = code.unknown_names.get(symbol.split(".")[1]) or code.uncertain
+                    unknowns.append(("symbol_unresolved", f"{why}ため、{symbol} を確かめられない"))
                 elif sym is None:
                     gaps.append(("symbol_not_found", f"{symbol} が {code.file} の公開シンボルにない"))
                 else:
