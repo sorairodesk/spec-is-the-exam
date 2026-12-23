@@ -236,10 +236,14 @@ def matches_existing(dir_fd: int, name: str, expected: bytes) -> bool | None:
         return None
     except OSError:
         return False
-    with open(fd, "rb") as fh:
+    try:
+        # ディレクトリの記述子は open() に渡すと IsADirectoryError になるため、先に種別を確かめる。
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return False
-        return fh.read(len(expected) + 1) == expected
+        with open(fd, "rb", closefd=False) as fh:
+            return fh.read(len(expected) + 1) == expected
+    finally:
+        os.close(fd)
 
 
 def refuse_out_dir(error: OSError) -> int:

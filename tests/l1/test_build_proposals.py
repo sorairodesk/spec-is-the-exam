@@ -118,3 +118,15 @@ class BuildProposalsWriteTest(TempDirTest):
         self.out.mkdir()
         os.mkfifo(self.out / self.mod.PROPOSALS[0]["file"])
         self.assert_refused_in_child()
+
+    def test_directory_target_is_refused_and_no_descriptor_leaks(self):
+        self.out.mkdir()
+        target = self.out / self.mod.PROPOSALS[0]["file"]
+        target.mkdir()
+        before = len(os.listdir("/proc/self/fd"))
+        rc, err = self.run_main()
+        self.assertEqual(rc, 1, err)
+        self.assertIn("拒否", err)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        self.assertEqual(list(self.out.iterdir()), [target])
+        self.assertEqual(list(target.iterdir()), [])
