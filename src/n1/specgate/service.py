@@ -835,40 +835,42 @@ def freeze_phase_for(conn, att: Attempt, request_id: str) -> str:
 def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
            spec_json: dict | None = None, code_files: dict | None = None, test_files: dict | None = None,
            store: EvidenceStore | None = None, provider=None, contract_run=None, runner=None,
-           quiz_runner=None, source: dict | None = None, source_verified: bool = True) -> Attempt:
+           quiz_runner=None, source: dict | None = None, source_verified: bool = True,
+          use_stored_artifact: bool = False) -> Attempt:
     """AUTHORING -> FROZEN、または REVISING -> PREDICTING（UI 向けの形）。凍結後の Attempt を返す。
 
     REVISING では freeze_p2 を呼ぶ。出題の準備が保留になったら REVISING のままの Attempt を返す。
 
-    省いた入力は次で補う。
-    - spec_json: latest_spec（一時保存がなければ 409）。
-    - code_files・test_files: 保存した仕様を provider（既定は n1.generation.default_provider()）で再生した
-      生成物を split_generated で分けたもの。学生テストには再生データの x_test_files も加える。
-      生成物にテストがなければ、テストは空の tree として固定する。
-    - store: evidence_store_for(conn)。
+    spec_json を省くと latest_spec（一時保存がなければ 409）、store を省くと evidence_store_for(conn) を使う。
+    code_files と test_files は両方とも必須で、どちらかが None なら 422（何も記録せず、状態も変えない。
+    interfaces §9.19）。
+    use_stored_artifact=True のときだけ、保存した仕様を provider（既定は n1.generation.default_provider()）で
+    再生した生成物を split_generated で分けて使う。学生テストには再生データの x_test_files も加え、生成物に
+    テストがなければ空の tree として固定する。このとき code_files・test_files・source を一緒に渡すと 422。
     contract_run・runner は freeze_p1 にそのまま渡す（既定は L2 の contract_run と Config.runner_mode）。
     source（intake の Submission の source）は freeze_p1・freeze_p2 にそのまま渡す。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
+    if use_stored_artifact:
+        if code_files is not None or test_files is not None or source is not None:
+            raise InvalidRequest("保存済みの生成物を使う指定と、code_files・test_files・source は同時に渡せない")
+    elif code_files is None or test_files is None:
+        raise InvalidRequest("code_files と test_files が必要（提出するファイルがない）")
     p2 = freeze_phase_for(conn, att, request_id) == "P2"
     if spec_json is None:
         spec_json = latest_spec(conn, attempt_id)
         if spec_json is None:
             raise StateConflict("保存した仕様がない（先に仕様を保存する）")
     require_tests = True
-    if code_files is None or test_files is None:
+    if use_stored_artifact:
         if provider is None:
             provider = default_provider()
         artifact = provider.generate(spec_json, attempt_id=attempt_id, phase="P2" if p2 else "P1",
                                      request_id=request_id)
-        gen_code, gen_tests = split_generated(dict(artifact.files))
-        gen_tests.update(artifact.test_files)  # 再生データの x_test_files（student_test_sha の元）
-        if code_files is None:
-            code_files = gen_code
-        if test_files is None:
-            test_files = gen_tests
-            require_tests = False
+        code_files, test_files = split_generated(dict(artifact.files))
+        test_files.update(artifact.test_files)  # 再生データの x_test_files（student_test_sha の元）
+        require_tests = False
     store = store or evidence_store_for(conn)
     if p2:
         freeze_p2(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
@@ -884,11 +886,12 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
 
 
 def freeze_revised(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
-                   **options) -> Attempt:
+                   use_stored_artifact: bool = False, **options) -> Attempt:
     """REVISING -> PREDICTING（UI 向けの形）。n1.specgate.freeze_p2 として公開する。
 
     REVISING 以外は 409（ただし P2 の凍結として記録済みの要求 ID の再送は、冪等の再送として通す）。
-    そのほかは freeze と同じで、options も freeze にそのまま渡す。
+    そのほかは freeze と同じ（code_files・test_files が必須で、保存済みの生成物を使うのは
+    use_stored_artifact=True のときだけ）。options は freeze にそのまま渡す。
     出題の準備が保留になったら、REVISING のままの Attempt を返す（audit に quiz.pending が残る）。
     """
     att = attempts.get_attempt(conn, attempt_id)
@@ -896,4 +899,4 @@ def freeze_revised(conn, attempt_id: str, *, actor_id: str, request_id: str, exp
     if freeze_phase_for(conn, att, request_id) != "P2":
         raise StateConflict(f"P2 の凍結は REVISING でだけできる（今は {att.state}）")
     return freeze(conn, attempt_id, actor_id=actor_id, request_id=request_id,
-                  expected_revision=expected_revision, **options)
+                  expected_revision=expected_revision, use_stored_artifact=use_stored_artifact, **options)

@@ -128,7 +128,7 @@ class FreezeContractTest(ServiceTestBase):
         self.ready()
         contract = RecordingContract()
         att = specgate.freeze(self.conn, self.aid, actor_id=self.uid, request_id="f1", expected_revision=1,
-                              provider=ReplayProvider(REPLAY_DIR), contract_run=contract)
+                              provider=ReplayProvider(REPLAY_DIR), contract_run=contract, use_stored_artifact=True)
         self.assertEqual(att.state, AttemptState.FROZEN)
         self.assertEqual(len(contract.calls), 1)
 
