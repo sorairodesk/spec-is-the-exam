@@ -453,6 +453,20 @@ def _run_contract(conn, attempt_id: str, snapshot_id: str, purpose: str, *, cont
     }
 
 
+def _run_p1_comparison(conn, attempt_id: str, p1_snapshot_id: str, *, contract_run=None, runner=None) -> None:
+    """P1 の snapshot に purpose p2_contract の Run を作る（P1 と P2 の比較用。結果は診断だけに使う）。
+
+    infra_error でも例外でも凍結・出題・遷移・点を止めない。例外はログに残し、取引を開いたままにしない。
+    応答の contracts には入れない。再送では L2 が ok の Run を使い直す。
+    """
+    try:
+        _run_contract(conn, attempt_id, p1_snapshot_id, "p2_contract", contract_run=contract_run, runner=runner)
+    except Exception:  # 診断用の Run なので、失敗は凍結を止めない
+        log.exception("P1 側の比較用 Run が失敗した: attempt=%s snapshot=%s", attempt_id, p1_snapshot_id)
+        if conn.in_transaction:
+            conn.rollback()
+
+
 # 冪等記録に応答と一緒に置く、遷移を書いた要求の印。応答には出さない。
 # 同じ要求 ID の2本が並行に来ると、後の1本は遷移の取引の中で再送と判定される。その1本にも
 # Idempotent-Replay を付けるため、記録の印が自分の出したものかで再送かを決める。
@@ -727,6 +741,8 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         purpose: _run_contract(conn, att.attempt_id, snapshot_id, purpose, contract_run=contract_run, runner=runner)
         for purpose in CONTRACT_PURPOSES_P2
     }
+    # 2b. P1 の snapshot にも p2_contract を1回動かす（比較の診断だけ。interfaces §9.17）。
+    _run_p1_comparison(conn, att.attempt_id, p1["snapshot_id"], contract_run=contract_run, runner=runner)
     base = {
         "attempt_id": att.attempt_id,
         "snapshot_id": snapshot_id,

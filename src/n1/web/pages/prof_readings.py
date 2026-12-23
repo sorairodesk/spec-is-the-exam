@@ -33,6 +33,31 @@ def d3_text(d3: Any) -> str:
     return f'{d3["numerator"]}/{d3["denominator"]}'
 
 
+COMPARE_NAMES = {
+    "achieved": "readings_cmp_achieved", "already_satisfied": "readings_cmp_already_satisfied",
+    "not_achieved": "readings_cmp_not_achieved", "kept": "readings_cmp_kept",
+    "new_regression": "readings_cmp_new_regression", "fixed_existing": "readings_cmp_fixed_existing",
+    "inherited_defect": "readings_cmp_inherited_defect", "undetermined": "readings_cmp_undetermined",
+}
+COMPARE_SUITES = {"f2p": "readings_cmp_f2p", "p2p": "readings_cmp_p2p"}
+
+
+def compare_rows(maintenance: Any) -> list[tuple[str, str]]:
+    """F2P・P2P の結果名ごとの件数（0 件の区分は省く）。比較できなければ N/A の1行。"""
+    if not isinstance(maintenance, dict) or not any(isinstance(maintenance.get(k), dict) for k in ("f2p", "p2p")):
+        return [(t("readings_cmp_label"), e(t("readings_none")))]
+    rows = []
+    for key, suite_key in COMPARE_SUITES.items():
+        counts = maintenance.get(key)
+        if not isinstance(counts, dict):
+            continue
+        for name, name_key in COMPARE_NAMES.items():
+            n = counts.get(name)
+            if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+                rows.append((f"{t(suite_key)}: {t(name_key)}", e(str(n))))
+    return rows or [(t("readings_cmp_label"), e(t("readings_none")))]
+
+
 def _minutes_form(att: Any, kind: str, label: str, request_id: str, current: Any) -> str:
     shown = "" if current is None else str(current)
     mine = hint(t("readings_mine", n=current)) if current is not None else ""
@@ -44,8 +69,10 @@ def _minutes_form(att: Any, kind: str, label: str, request_id: str, current: Any
 
 
 def reading_section(att: Any, state: dict | None, timing: dict | None, d3: Any, request_id: str, *,
-                    professor_id: str, readable: bool) -> str:
-    """1 人分の画面の記録欄。state が None なら閲覧・読了の欄だけ出さず、D2・D3 は出す。"""
+                    professor_id: str, readable: bool, maintenance: Any = None) -> str:
+    """1 人分の画面の記録欄。state が None なら閲覧・読了の欄だけ出さず、D2・D3 は出す。
+
+    maintenance は P1・P2 の比較の結果名ごとの件数（grade の machine.maintenance）。"""
     timing = timing or {}
     d2_rows = [
         (t("readings_d2_release"), e(duration_text(timing.get("release_to_first_view_seconds")))),
@@ -55,7 +82,7 @@ def reading_section(att: Any, state: dict | None, timing: dict | None, d3: Any, 
     body = [hint(t("readings_not_graded")),
             f'<h3>{e(t("readings_d2_head"))} {extended}</h3>', hint(t("readings_d2_note")), str(kv_table(d2_rows)),
             f'<h3>{e(t("readings_d3_head"))}</h3>',
-            str(kv_table([(t("readings_d3_label"), e(d3_text(d3)))]))]
+            str(kv_table([(t("readings_d3_label"), e(d3_text(d3)))] + compare_rows(maintenance)))]
     if state is not None:
         views = state["views"]
         viewed = t("readings_viewed_n", n=len(views)) if views else t("readings_viewed_none")

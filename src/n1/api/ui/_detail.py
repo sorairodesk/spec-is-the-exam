@@ -329,6 +329,9 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
         "SELECT purpose, phase, status, result_json, created_at_utc FROM runs WHERE attempt_id=? ORDER BY created_at_utc",
         (att.attempt_id,),
     ).fetchall()
+    if not for_professor:
+        # P1 の snapshot に付く p2_contract は、教授の比較用（interfaces §9.17）。学生には出さない
+        runs = [r for r in runs if not (r["purpose"] == "p2_contract" and r["phase"] == "P1")]
     if runs:
         parts.append(views.panel(t("detail_runs"), views.runs_table(runs)))
 

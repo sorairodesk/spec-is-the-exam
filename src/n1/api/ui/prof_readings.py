@@ -35,6 +35,7 @@ def section_for(req: Request, conn, att, user, grade_state: dict | None, request
     """1 人分の画面の記録欄。読み出しに失敗した部分は N/A か、欄ごと省く。"""
     grading = svc.for_ctx(req.ctx).grading
     state = timing = d3 = None
+    maintenance = None
     readable = False
     try:
         if grading.reading_state is not None:
@@ -52,13 +53,15 @@ def section_for(req: Request, conn, att, user, grade_state: dict | None, request
             d3 = grading.d3_value(maintenance)
     except Exception:
         d3 = None
+        maintenance = None
     try:
         if grading.classification is not None:
             cls = grading.classification(conn, att.attempt_id)
             readable = isinstance(cls, dict) and cls.get("category") in ("flag", "sample_pool")
     except Exception:
         readable = False
-    return page.reading_section(att, state, timing, d3, request_id, professor_id=user.user_id, readable=readable)
+    return page.reading_section(att, state, timing, d3, request_id, professor_id=user.user_id, readable=readable,
+                               maintenance=maintenance)
 
 
 def summary_for(req: Request, conn, exam_versions: list[str]) -> str:
