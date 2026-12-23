@@ -7,7 +7,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, hidden, hint, not_connected
-from n1.web.display_en import student_text as en
+from n1.web.ja_en import quiz_text as en
 from n1.web.format import jst
 from n1.web.pages.student_change import MAX_REASON_CHARS
 from n1.web.services import get

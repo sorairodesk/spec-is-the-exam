@@ -14,6 +14,7 @@ from n1.web.pages import prof_m8 as m8_page
 from n1.web.pages import prof_m9 as m9_page
 from n1.web.pages import prof_review as page
 from n1.web.format import state_label
+from n1.web.ja_en import error_text
 from n1.web.strings import t
 
 router = Router()
@@ -43,7 +44,7 @@ def _m9_section(conn, services, att, request_id: str) -> tuple[str, bool | None]
     try:
         classification = grading.classification(conn, att.attempt_id)
     except N1Error as exc:
-        return f'<p class="not-connected">{escape(exc.message)}</p>', None
+        return f'<p class="not-connected">{escape(error_text(exc.message))}</p>', None
     try:
         batches = grading.list_batches(conn, att.exam_version_id)
     except Exception:  # バッチ一覧が読めなくても、1 人分の画面全体は出す（M9 の区分とバッチを走らせる口は残す）
@@ -112,7 +113,7 @@ def student(req: Request) -> Response:
                 card_data = grading.oral_card_view(conn, att.attempt_id, common.resolver(req))
                 main.append(page.oral_section(att, card_data, dict(rubric.oral_parts), request_id))
             except N1Error as exc:
-                main.append(f'<p class="not-connected">{escape(exc.message)}</p>')
+                main.append(f'<p class="not-connected">{escape(error_text(exc.message))}</p>')
         main.append(m8_page.m8_section(review.get("m8"), prof_data.m8_evidence(conn, att.attempt_id)))
         m9_classified = None
         if att.state in M9_STATES:

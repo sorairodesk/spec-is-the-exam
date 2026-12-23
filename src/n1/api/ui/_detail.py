@@ -17,6 +17,7 @@ from n1.core.evidence import EvidenceError
 from n1.web import services as svc
 from n1.web import views
 from n1.web.format import jst
+from n1.web.ja_en import error_text
 from n1.web.strings import t
 from n1.web.views import e
 
@@ -40,7 +41,7 @@ def quiz_answers(conn, attempt_id: str) -> dict[str, Any]:
 
 
 def error_note(exc: N1Error) -> Raw:
-    return Raw(f'<p class="not-connected">{e(exc.message)} ({e(exc.code)})</p>')
+    return Raw(f'<p class="not-connected">{e(error_text(exc.message))} ({e(exc.code)})</p>')
 
 
 def p1_contract_infra_error(conn, attempt_id: str) -> str | None:
@@ -67,7 +68,7 @@ def p1_trace(conn, services: svc.Services, attempt_id: str) -> tuple[Any, str | 
     try:
         return services.grading.p1_trace(conn, attempt_id), None
     except N1Error as exc:
-        return None, f"{exc.message} ({exc.code})"
+        return None, f"{error_text(exc.message)} ({exc.code})"
     except RuntimeError as exc:  # 証拠の Git を読めないとき（L5 の machine と同じ扱い）
         return None, str(exc)
 

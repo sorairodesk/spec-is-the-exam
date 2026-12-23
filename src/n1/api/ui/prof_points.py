@@ -9,6 +9,7 @@ from n1.contracts import Forbidden, InvalidRequest, N1Error
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
 from n1.web import services as svc
+from n1.web.ja_en import error_text
 from n1.web.pages.prof_points import points_form
 from n1.web.pages.prof_roster import nav
 from n1.web.strings import t
@@ -69,5 +70,5 @@ def save(req: Request) -> Response:
                                    resolver=common.resolver(req))
         except N1Error as exc:
             return _render(req, conn, user, exam_version_id, values=values,
-                           notice=t("prof_points_error", message=exc.message), status=exc.status)
+                           notice=t("prof_points_error", message=error_text(exc.message)), status=exc.status)
     return Response.redirect(f"/ui/points/{exam_version_id}")

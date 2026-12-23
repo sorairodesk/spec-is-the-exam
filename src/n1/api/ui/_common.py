@@ -20,6 +20,7 @@ from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, N1Err
 from n1.core import attempts
 from n1.web import views
 from n1.web.format import STATE_ORDER
+from n1.web.ja_en import error_text
 from n1.web.pages import common_stages
 from n1.web.strings import t
 
@@ -49,7 +50,7 @@ def page(handler: Callable[[Request], Response]) -> Callable[[Request], Response
             return handler(req)
         except N1Error as exc:
             title = views.error_title(exc.status)
-            body = views.layout(title, views.error_body(exc.status, exc.code, exc.message))
+            body = views.layout(title, views.error_body(exc.status, exc.code, error_text(exc.message)))
             return Response.html(body, exc.status)
         finally:
             _CURRENT_REQUEST.reset(token)
