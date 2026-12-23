@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
+import g4  # noqa: E402
 from common import FAIL, JST, PASS, UNEVALUATED, Checks, canonical_sha, frac  # noqa: E402
 
 ROWS = {
@@ -118,6 +119,18 @@ def pt(share: F, full: int = 5):
 
 # ---------------------------------------------------------------- HTTP
 
+class SameOrigin(urllib.request.HTTPRedirectHandler):
+    """同じオリジンへのリダイレクトだけを追う。ほかは追わず、30x のまま返す（Client が止める）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl)[:2] != urllib.parse.urlsplit(req.full_url)[:2]:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), SameOrigin)  # 環境のプロキシを使わない
+
+
 class Client:
     """cookie は記録しない。"""
 
@@ -149,8 +162,10 @@ class Client:
         r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data, headers=headers, method=method)
         t0 = time.monotonic()
         try:
-            resp = urllib.request.urlopen(r, timeout=timeout)
+            resp = OPENER.open(r, timeout=timeout)
         except urllib.error.HTTPError as e:
+            if 300 <= e.code < 400:
+                raise Stop(f"{method} {path}: 追えないリダイレクト HTTP {e.code} {common.cell(e.headers.get('Location'), 200)}") from None
             resp = e
         text = resp.read()
         tag = resp.headers.get("ETag")
@@ -224,6 +239,9 @@ class Server:
                     return
             except OSError:
                 time.sleep(0.5)
+            except Stop:
+                self.stop()
+                raise
         exited = self.proc.poll() is not None
         self.stop()
         raise ServerDown(Path(self.out.name), exited)
@@ -468,17 +486,20 @@ class Drive:
                f"Content-Type: application/pdf\r\n\r\n").encode() + TINY_PDF + f"\r\n--{b}--\r\n".encode()
         self.do(self.stu, self.a("slides"), raw=raw, ctype=f"multipart/form-data; boundary={b}")
 
-    def answer(self) -> list[dict]:
-        st, p = self.prof.get(self.a("quizzes"))
+    def answer(self, c: Checks) -> list[dict]:
+        """学生に見える問題だけから答えを作って出す。製品の鍵は、出したあとに別に照合する。"""
+        st, p = self.stu.get(self.a("quizzes"))
         if st != 200 or not p.get("quizzes"):
+            raise Stop(f"{self.name}: 学生の quizzes HTTP {st}")
+        templates = load_templates(self.s.src / "materials")
+        self.solved = {q["quiz_id"]: {"slot": q["slot"], **solve(q["problem"], templates)} for q in p["quizzes"]}
+        self.do(self.stu, self.a("quiz_answers"), {"answers": [
+            {"quiz_id": i, "q1": s["q1"], "q2": s["q2"], "q3": s["q3"][0], "q4": "期限の計算に使う日数が変わるため。"}
+            for i, s in self.solved.items()]})
+        st, staff = self.prof.get(self.a("quizzes"))
+        if st != 200:
             raise Stop(f"{self.name}: 教授の quizzes HTTP {st}")
-        out = []
-        for q in p["quizzes"]:
-            k = q["answer_key"]
-            q3 = k["q3"]
-            out.append({"quiz_id": q["quiz_id"], "q1": k["q1"], "q2": k["q2"] if isinstance(k["q2"], list) else [k["q2"]],
-                        "q3": q3[0] if isinstance(q3, list) else q3, "q4": "期限の計算に使う日数が変わるため。"})
-        self.do(self.stu, self.a("quiz_answers"), {"answers": out})
+        check_keys(c, self.name, self.solved, staff.get("quizzes") or [])
         return p["quizzes"]
 
     def oral_body(self, qid: str, share: F) -> dict:
@@ -499,6 +520,66 @@ class Drive:
         time.sleep(1.1)
         self.view()
         return self.prof.post(f"/exam_versions/{self.ev}/m9/batches", {"cutoff_jst": cutoff}, rev=0)
+
+
+# ---------------------------------------------------------------- Quick check の答え
+
+def load_templates(materials: Path) -> list[dict]:
+    """現行の変異テンプレート（v3）と、その台本・固定した期待値。"""
+    out = []
+    for path in sorted((materials / "mutation/templates").glob("*.v3.json")):
+        t = json.loads(path.read_text("utf-8"))
+        t["_cases"] = {k: {p: json.loads((materials / t["scripts"][k][p]).read_text("utf-8")) for p in ("script", "expected")}
+                       for k in ("yes", "no")}
+        out.append(t)
+    return out
+
+
+def solve(problem: dict, templates: list[dict]) -> dict:
+    """学生に見える入力と変異から教材の問題を1つに決め、固定した期待値から答えを作る。"""
+    def shown(script):
+        return [{k: s[k] for k in ("call", "args", "bind") if k in s} for s in script["steps"]]
+
+    def same_line(tr):  # 複数行の変異では、変わった行だけを比べる
+        old, new = next((x.strip(), y.strip()) for x, y in zip(tr["from"].splitlines(), tr["to"].splitlines()) if x != y)
+        return old in problem["mutation"]["before"] and new in problem["mutation"]["after"]
+
+    hits = [(t, k) for t in templates for k in ("yes", "no") if shown(t["_cases"][k]["script"]) == problem["input"]
+            and same_line(t["ast_transform"])]
+    if len(hits) != 1:
+        raise Stop(f"出題と一致する教材が {len(hits)} 件ある（1件のはず）")
+    t, kind = hits[0]
+    want = t["_cases"][kind]["expected"]
+    q1 = "NO" if want["steps"] == want["x_mutant_steps"] else "YES"
+    q2 = g4.project(want["x_mutant_steps"], t["q2"]["projection"])
+    if q1 != kind.upper() or q2 != t["q2"][f"{kind}_key"]:
+        raise Stop(f"{t['template_id']} の {kind}: 期待値とテンプレートの鍵が食い違う")
+    return {"template_id": t["template_id"], "q1": q1, "q2": q2, "q3": sorted(t["q3"]["accepted"][kind]),
+            "want_slot": t["slot_order"]["order"].index(q1) + 1}
+
+
+def check_keys(c: Checks, name: str, solved: dict, staff: list[dict]) -> None:
+    """製品の鍵・テンプレート・表示順を、独立に作った答えと比べる。"""
+    def as_list(v):
+        return v if isinstance(v, list) else [v]
+
+    c.eq(f"{name}: 2問は同じテンプレートの別の枠", [1, [1, 2]],
+         [len({s["template_id"] for s in solved.values()}), sorted(s["slot"] for s in solved.values())])
+    c.eq(f"{name}: 教授に見える出題は学生と同じ2問", sorted(solved), sorted(q["quiz_id"] for q in staff))
+    for q in staff:
+        s, k = solved.get(q["quiz_id"]), q.get("answer_key") or {}
+        if s is None:
+            continue
+        c.eq(f"{name}: 枠 {s['slot']} の並びは教材の slot_order", s["want_slot"], s["slot"])
+        c.eq(f"{name}: 枠 {s['slot']} の製品の鍵は、教材から作った答えと同じ",
+             {x: s[x] for x in ("template_id", "q1", "q2", "q3")},
+             {"template_id": q.get("template_id"), "q1": k.get("q1"), "q2": as_list(k.get("q2")), "q3": sorted(as_list(k.get("q3")), key=str)})
+
+
+def check_marks(c: Checks, name: str, solved: dict, rows: list[dict]) -> None:
+    """独立に作った答えに、製品の採点がどれも1を付けたか。"""
+    last = {r["quiz_id"]: [r["q1"], r["q2"], r["q3"]] for r in sorted(rows, key=lambda r: r["seq"])}
+    c.eq(f"{name}: 教材から作った答えの Q1〜Q3 はどれも正解と採点される", {i: [1, 1, 1] for i in solved}, last)
 
 
 # ---------------------------------------------------------------- 検収の本体
@@ -539,6 +620,21 @@ def frozen_facts(d: Drive) -> dict:
             "grades": s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)}
 
 
+def grade_runs(runs: list[dict], ids: dict, snaps: dict, ev: str, image: str) -> tuple[dict, dict]:
+    """成績が指す Run の、あるべき姿と実際。F2P・P2P は専用の ok の Run を、無いときだけ p2_contract の Run を使う。"""
+    by_id = {r["run_id"]: r for r in runs}
+    want, got = {}, {}
+    for part, phase in (("p1", "P1"), ("f2p", "P2"), ("p2p", "P2")):
+        snap = snaps[phase]["snapshot_id"]
+        purpose = "p1_contract" if part == "p1" else part
+        if part != "p1" and not any(r["purpose"] == part and r["status"] == "ok" and r["snapshot_id"] == snap for r in runs):
+            purpose = "p2_contract"
+        want[part] = {"purpose": purpose, "status": "ok", "snapshot_id": snap, "exam_version_id": ev, "image_digest": image}
+        run = by_id.get(ids.get(part))
+        got[part] = run and {k: run[k] for k in want[part]}
+    return want, got
+
+
 def linkage(c: Checks, d: Drive, image: str) -> None:
     """同じ EvidenceKey でゲート・実行・口頭・成績が結び付くこと。DB の行を直接読む。"""
     f = frozen_facts(d)
@@ -562,16 +658,14 @@ def linkage(c: Checks, d: Drive, image: str) -> None:
         c.eq(f"{n}: 口頭 {o['question_id']} の条項と質問版",
              [d.oral_card["clause_id"], d.oral_card["variants"][o["question_id"]][0]["id"]],
              [o["clause_id"], o["question_variant_id"]])
-    runs = {r["run_id"]: r for r in f["runs"]}
     c.true(f"{n}: READY の成績の行がある", any(g["state"] == "ready" for g in f["grades"]), [g["state"] for g in f["grades"]])
     for g in f["grades"]:
         c.eq(f"{n}: 成績（{g['state']}）の EvidenceKey", key, json.loads(g["evidence_key_json"]))
         if g["state"] == "scoring":  # 教授の枠の入力だけを残す行。点も Run もまだ持たない
             continue
         ids = json.loads(g["components_json"]).get("run_ids") or {}
-        c.eq(f"{n}: 成績（{g['state']}）が指す P1・F2P・P2P の Run の凍結版",
-             [snaps["P1"]["snapshot_id"], snaps["P2"]["snapshot_id"], snaps["P2"]["snapshot_id"]],
-             [runs.get(ids.get(x), {}).get("snapshot_id") for x in ("p1", "f2p", "p2p")])
+        c.eq(f"{n}: 成績（{g['state']}）が指す P1・F2P・P2P の Run の目的・状態・凍結版・試験版・イメージ",
+             *grade_runs(f["runs"], ids, snaps, d.ev, image))
         same = ids.get("f2p") if ids.get("f2p") == ids.get("p2p") else None
         c.eq(f"{n}: 成績（{g['state']}）の Run の列", [ids.get("p1"), same], [g["p1_run_id"], g["p2_run_id"]])
 
@@ -619,6 +713,8 @@ def grade_drive(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
     d.do(d.prof, d.a("orals"), d.oral_body("q2", plan["oral"][1]))
     for q in d.quizzes:
         d.do(d.prof, f"/quizzes/{q['quiz_id']}/q4", {"q4_a": 1, "q4_b": plan["q4b"]})
+    check_marks(b.c["G6-FLOW"], d.name, d.solved, d.s.q(
+        "SELECT s.* FROM quiz_scores s JOIN quizzes q USING(quiz_id) WHERE q.attempt_id=?", d.att))
     d.do(d.prof, d.a("presentation"), {"craft": pt(plan["craft"]), "delivery": pt(plan["delivery"])})
     d.do(d.prof, d.a("grade/professor_inputs"),
          {"p2_revision.spec_revision": pt(plan["spec_revision"]), "p2_turn_decision": pt(plan["turn"])})
@@ -726,7 +822,7 @@ def after_release(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
         b.c["G6-FLOW"].true("学生の出題の表示に正解がない", st == 200 and "answer_key" not in json.dumps(q), f"HTTP {st}")
         st, _ = d.prof.post(d.a("orals"), {}, rev=d.rev)
         b.denied("G6-FLOW", "回答を飛ばして口頭を記録する", st, (409, 422))
-    d.quizzes = d.answer()
+    d.quizzes = d.answer(b.c["G6-FLOW"])
     b.c["G6-FLOW"].eq(f"{d.name}: 回答のあとの状態", "ORAL_PENDING", d.state)
 
 
@@ -1211,41 +1307,30 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
         (bindir / tool).symlink_to(shutil.which(tool))
     srv = Server(src, tmp / "no-podman", image, path_env=str(bindir))
     try:
-        d = Drive(srv, student, "no-podman", None)
-        d.author()
-        rev, state = d.rev, d.state
-        api, p = d.stu.post(d.a("freeze"), student.body("P1", "p1"), rev=rev)
-        now = d.state
-        if api < 400:
-            c.eq("隔離できないとき契約の点は未判定（0 にも満点にもしない）", None, d.slots("p1").get("P1-CONTRACT", "枠がない"))
-            d = Drive(srv, student, "no-podman-ui", None)
+        seen = {}
+        for label in ("API", "画面"):
+            d = Drive(srv, student, "no-podman" + ("" if label == "API" else "-ui"), None)
             d.author()
-        else:
-            c.eq("隔離できないとき答案の状態は進まない", state, now)
-        code = student.body("P1", "p1")
-        name, text = next(iter(code["test_files"].items()))
-        st, page = d.stu.post(f"/ui/attempts/{d.att}/freeze", form={
-            "request_id": uuid.uuid4().hex, "revision": str(d.rev), "code": code["code_files"]["library_submission.py"],
-            "test_name_1": name, "test_body_1": text})
-        d.facts["no_podman_ui"] = {"http": st, "state": d.state}
-        if st >= 400:
-            c.eq("隔離できないとき答案の状態は進まない（画面）", state, d.state)
-        else:
-            c.eq("隔離できないとき契約の点は未判定（画面）", None, d.slots("p1").get("P1-CONTRACT", "枠がない"))
-        c.eq("隔離できないとき ok の Run と成績は0件", [0, 0], [srv.n("runs", "status='ok'"), srv.n("grades")])
-        ran = srv.q("SELECT outcome, COUNT(*) AS n FROM run_cases GROUP BY outcome")
-        c.eq("隔離できないとき、実行したケースは0件", 0, srv.n("run_cases", "outcome='completed'"))
-        # 附表「隔離不可時に任意実行の API・UI を止める」の読み方が未決なので、両方の観測を残す。§9.6 は、infra_error でも
-        # 凍結を進めて契約の点を保留にすると決めている。要求そのものを断る実装なら、どちらの読み方でも満たす
-        b.facts["no_podman"] = {
-            "読み方1：要求そのものを断る": {"API の凍結": f"HTTP {api}・{state}→{now}", "画面の凍結": f"HTTP {st}・→{d.state}",
-                                 "満たすか": api >= 400 and st >= 400},
-            "読み方2：学生のコードを動かさず、点も出さない": {
-                "Run": srv.q("SELECT purpose, status FROM runs"), "ケース": ran, "成績の行": srv.n("grades"),
-                "満たすか": srv.n("runs", "status='ok'") == srv.n("grades") == srv.n("run_cases", "outcome='completed'") == 0}}
-        if api < 400 or st < 400:
-            b.open["G6-T7"].append(f"隔離できないとき、凍結の要求は断られずに進む（API HTTP {api}、画面 HTTP {st}。interfaces §9.6 の"
-                                   "決定どおり）。附表の「止める」を、要求を断ることと読むか、コードを動かさないことと読むかが未決")
+            before, body = d.state, student.body("P1", "p1")
+            if label == "API":
+                st, _ = d.stu.post(d.a("freeze"), body, rev=d.rev)
+            else:
+                name, text = next(iter(body["test_files"].items()))
+                st, _ = d.stu.post(f"/ui/attempts/{d.att}/freeze", form={
+                    "request_id": uuid.uuid4().hex, "revision": str(d.rev), "code": body["code_files"]["library_submission.py"],
+                    "test_name_1": name, "test_body_1": text})
+            seen[label] = {
+                "http": st, "before": before, "after": d.state,
+                "contract": None if st >= 400 else next((s["value"] for s in d.grade()["current"]["slots"] if s["slot_id"] == "P1-CONTRACT"), None),
+                "runs": srv.q("SELECT purpose, status FROM runs WHERE attempt_id=?", d.att),
+                "outcomes": srv.q("SELECT rc.outcome, rc.verdict, COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id)"
+                                  " WHERE r.attempt_id=? GROUP BY rc.outcome, rc.verdict", d.att)}
+            not_isolated(c, label, seen[label])
+        c.eq("隔離できないとき成績の行は0件", 0, srv.n("grades"))
+        b.facts["no_podman"] = seen
+        # 照合がすべて通っても、附表の「任意実行の API・UI を止める」の読み方が決まるまで合格にしない（interfaces §9.15）
+        b.open["G6-T7"].append("隔離できないときの動作（API HTTP {}、画面 HTTP {}）を附表の「止める」とみなすかは、STATUS.md の"
+                               "「判断が必要なこと」(d) の返事待ち".format(seen["API"]["http"], seen["画面"]["http"]))
     finally:
         srv.stop()
         b.logs.extend(srv.log)
@@ -1254,12 +1339,12 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
     probe = drives["probe"]
     runs = [{**r, "result_json": None, "infra_reason": json.loads(r["result_json"]).get("infra_reason")} for r in probe.s.q(
         "SELECT run_id, purpose, status, result_json FROM runs WHERE attempt_id=? AND purpose IN ('p2_contract','f2p','p2p')", probe.att)]
-    cases = probe.s.q("SELECT rc.outcome, COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=?"
-                      " AND r.purpose IN ('p2_contract','f2p','p2p') GROUP BY rc.outcome", probe.att)
+    cases = probe.s.q("SELECT rc.run_id, rc.outcome, COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=?"
+                      " AND r.purpose IN ('p2_contract','f2p','p2p') GROUP BY rc.run_id, rc.outcome", probe.att)
     passed = probe.s.q("SELECT COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=? AND rc.verdict='pass'"
                        " AND r.purpose IN ('p2_contract','f2p','p2p')", probe.att)[0]["n"]
     probe.facts["overrun"] = {"runs": runs, "cases": cases, "state": probe.state}
-    c.true("無限ループのコードが、資源の上限で打ち切られた（起動の失敗ではない）", over_limit(runs, cases), probe.facts["overrun"])
+    c.true("無限ループのコードの P2 契約・F2P・P2P の Run が、それぞれ資源の上限で打ち切られた（起動の失敗ではない）", over_limit(runs, cases), probe.facts["overrun"])
     c.eq("無限ループのコードで合格の件は0", 0, passed)
     c.eq("無限ループの答案に成績の行がない", 0, probe.s.n("grades", "attempt_id=?", probe.att))
     save_failure(b, src, tmp, student, image)
@@ -1280,10 +1365,32 @@ LIMIT_CAUSE = re.compile(r"\bcause=(cpu|wall|memory|output|pids)\b")
 
 
 def over_limit(runs: list[dict], cases: list[dict]) -> bool:
-    """Run が1つ以上あり、その全部が資源の上限で終わったか。イメージや harness の起動の失敗（cause=infra など）は数えない。"""
-    if any(x["outcome"] in LIMIT_OUTCOMES and x["n"] for x in cases):
-        return True
-    return bool(runs) and all(LIMIT_CAUSE.search(r["infra_reason"] or "") for r in runs)
+    """P2 契約・F2P・P2P の Run がそろい、そのどれもが資源の上限で終わったか。
+
+    Run ごとに、全ケースが上限で打ち切られたか、Run の終了原因が上限で、完了したケースが無いことを求める。
+    イメージや harness の起動の失敗（cause=infra など）と、原因の分からない終わり方は数えない。
+    """
+    def stopped(run: dict) -> bool:
+        outcomes = {x["outcome"] for x in cases if x["run_id"] == run["run_id"] and x["n"]}
+        if LIMIT_CAUSE.search(run["infra_reason"] or ""):
+            return "completed" not in outcomes
+        return run["status"] == "ok" and bool(outcomes) and outcomes <= LIMIT_OUTCOMES
+
+    return {r["purpose"] for r in runs} == {"p2_contract", "f2p", "p2p"} and all(map(stopped, runs))
+
+
+def not_isolated(c: Checks, label: str, s: dict) -> None:
+    """隔離できないとき、コードが動かず、契約の点が保留されること（interfaces §9.6・§9.15）。"""
+    c.true(f"隔離できないとき、動いたケースも合格のケースもない（{label}）",
+           all(x["outcome"] == "missing" and x["verdict"] != "pass" for x in s["outcomes"] if x["n"]), s["outcomes"])
+    if s["http"] >= 400:
+        c.eq(f"隔離できないとき、断られた答案の状態は進まない（{label}）", s["before"], s["after"])
+        c.true(f"隔離できないとき、ok の Run はない（{label}）", all(r["status"] == "infra_error" for r in s["runs"]), s["runs"])
+        return
+    c.eq(f"隔離できないとき、Run は P1 契約の infra_error だけ（{label}）", [{"purpose": "p1_contract", "status": "infra_error"}], s["runs"])
+    v = s["contract"]
+    c.true(f"隔離できないとき、契約の点は保留（0 にも満点にもしない）（{label}）",
+           isinstance(v, dict) and bool(v.get("pending")) and "num" not in v, v)
 
 
 def generation_failure(b: Book, src: Path, tmp: Path, student: Student, image: str) -> None:

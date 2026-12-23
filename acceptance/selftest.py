@@ -10,11 +10,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import http.server
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -119,8 +121,8 @@ class Outputs(unittest.TestCase):
 
     def test_places(self):
         self.assertTrue(self.allowed(self.dir / "a.json", self.dir / "a.md"))
-        self.assertTrue(self.allowed(HERE.parent / "docs/reports/acceptance-zz.json"))
-        for bad in (SRC / "materials/expected/g4/g4.json", HERE.parent / "docs/reports/other.json", "/tmp/a.json", "/tmp/n1-l7-a.json",
+        self.assertTrue(self.allowed(self.dir / "a.json", HERE.parent / "docs/reports/acceptance-zz.md"))
+        for bad in (HERE.parent / "docs/reports/acceptance-zz.json", SRC / "materials/expected/g4/g4.json", HERE.parent / "docs/reports/other.json", "/tmp/a.json", "/tmp/n1-l7-a.json",
                     self.dir / "../x/a.json", self.dir / "a.txt", Path.home() / "a.json"):
             self.assertFalse(self.allowed(bad), bad)
         self.assertFalse(self.allowed(self.dir / "a.json", self.dir / "a.json"))
@@ -173,6 +175,14 @@ class G1Synthetic(unittest.TestCase):
                 self.counts[r][0 if s in g1.POSITIVE else 2 if s == "na" else 1] += 1
                 self.versions = (e["ruleset_version"], e["dictionary_version"])
             (self.set / f"annotation-0{n}.json").write_text(json.dumps({"phase": e["phase"], "rules": rules}), "utf-8")
+        specs = [json.loads((self.set / f"spec-0{n}.json").read_text("utf-8")) for n in (1, 2, 3)]
+        self.listing = {"note": "合成の一覧", "sentences": sorted(set().union(*map(g1.sentences, specs))),
+                        "structured": sorted(set().union(*map(g1.structured, specs)))}
+        self.sizes = (len(self.listing["sentences"]), len(self.listing["structured"]))
+        self.write_listing(self.listing)
+
+    def write_listing(self, listing):
+        (self.set / "nonoverlap.json").write_text(json.dumps(listing, ensure_ascii=False), "utf-8")
         self.seal()
 
     def seal(self):
@@ -181,12 +191,16 @@ class G1Synthetic(unittest.TestCase):
         (self.set / "SHA256SUMS").write_text(sums, "utf-8")
         (self.dir / "ledger.md").write_text("\n".join([
             f"- まとめのハッシュ: `{hashlib.sha256(sums.encode()).hexdigest()}`",
+            f"- 正規化した文 {self.sizes[0]}件、構造化入力 {self.sizes[1]}件",
             *[f"| `{s}` | `{n}` |" for n, s in files.items()],
             *[f"| {r} | {a} | {b} | {n} |" for r, (a, b, n) in self.counts.items()]]) + "\n", "utf-8")
 
-    def run_g1(self, *extra, mode="trial", ledger=True, sealed=None):
+    def run_g1(self, *extra, mode="trial", ledger=True, sealed=None, private=None, versions=None):
+        self.private = private or Path(tempfile.mkdtemp(prefix="private-", dir=self.dir))
+        ruleset, dictionary = versions or self.versions
         args = [sys.executable, "-B", str(HERE / "g1.py"), "--src", str(SRC), "--candidate", CANDIDATE, "--mode", mode,
-                "--sealed", str(sealed or self.set), "--ruleset", self.versions[0], "--dictionary", self.versions[1],
+                "--sealed", str(sealed or self.set), "--ruleset", ruleset, "--dictionary", dictionary,
+                "--private", str(self.private),
                 "--out", str(self.dir / "out.json"), "--report", str(self.dir / "out.md"),
                 "--data", str(self.dir / "data"), *extra]
         if ledger:
@@ -195,17 +209,38 @@ class G1Synthetic(unittest.TestCase):
         out = self.dir / "out.json"
         return p, json.loads(out.read_text("utf-8")) if out.exists() else None
 
+    def detail(self) -> dict:
+        return json.loads((self.private / "g1-private.json").read_text("utf-8"))
+
+    def public(self, p) -> str:
+        """だれでも読めるものすべて（標準出力、標準エラー、JSON、表）。"""
+        return p.stdout + p.stderr + "".join(
+            (self.dir / n).read_text("utf-8") for n in ("out.json", "out.md") if (self.dir / n).exists())
+
+    def assertNoLeak(self, p):
+        text = self.public(p)
+        flat = "".join(text.split())
+        found = [s for s in (str(self.set), "spec-0", "annotation-0", '"judgements"', '"annotated"', '"locations"') if s in text]
+        # 「なし」のような短い語は、表の文言と区別できないので見ない
+        found += [s for s in self.listing["sentences"] if len(s) >= 8 and s in flat]
+        found += [s for s in self.listing["structured"] if s in text or json.dumps(s, ensure_ascii=False)[1:-1] in text]
+        self.assertEqual(found[:3], [])
+
     def test_agreement(self):
         p, doc = self.run_g1()
         self.assertIsNotNone(doc, p.stderr)
         self.assertEqual(doc["total"]["judged"], 42)
         self.assertEqual((doc["total"]["FP"], doc["total"]["FN"], doc["misjudgements"]), (0, 0, []))
-        self.assertTrue(doc["nonoverlap"]["overlaps"], "同じ fixture なので重複が見つかるはず")
+        self.assertTrue(min(doc["nonoverlap"]["overlaps"]), "同じ fixture なので重複が見つかるはず")
+        self.assertEqual((doc["nonoverlap"]["missing"], doc["nonoverlap"]["extra"]), ([0, 0], [0, 0]))
+        self.assertEqual(len(self.detail()["judgements"]), 42)
+        self.assertTrue(self.detail()["nonoverlap"]["overlaps"][0]["text"])
+        self.assertEqual((self.private / "g1-private.json").stat().st_mode & 0o777, 0o600)
+        self.assertNoLeak(p)
         lacking = {r for r, (a, b, _) in self.counts.items() if not a or not b}
         status = {r["id"]: r["status"] for r in doc["rows"]}
         self.assertEqual(status.pop(g1.NONOVERLAP), c.UNEVALUATED, "一致があれば人が決める")
         self.assertEqual({r for r, s in status.items() if s != c.PASS}, lacking)
-        self.assertNotIn(str(self.set), (self.dir / "out.json").read_text("utf-8") + (self.dir / "out.md").read_text("utf-8"))
 
     def test_wrong_annotation_is_reported(self):
         f = self.set / "annotation-01.json"
@@ -214,8 +249,10 @@ class G1Synthetic(unittest.TestCase):
         d["rules"][0]["status"] = "flag" if old == "pass" else "pass"
         f.write_text(json.dumps(d), "utf-8")
         self.seal()
-        _, doc = self.run_g1()
-        self.assertEqual([(j["spec"], j["rule"]) for j in doc["misjudgements"]], [("spec-01.json", "F01")])
+        p, doc = self.run_g1()
+        self.assertEqual([(set(j), j["no"], j["rule"]) for j in doc["misjudgements"]], [({"no", "rule", "kind"}, 1, "F01")])
+        self.assertEqual([(j["no"], j["spec"], j["rule"]) for j in self.detail()["misjudgements"]], [(1, "spec-01.json", "F01")])
+        self.assertNoLeak(p)
         self.assertEqual(doc["total"]["FN"] + doc["total"]["FP"], 1)
         self.assertEqual({r["id"]: r["status"] for r in doc["rows"]}["F01"], c.FAIL, "台帳の件数と違う")
 
@@ -224,17 +261,82 @@ class G1Synthetic(unittest.TestCase):
             f.write("\n")
         p, doc = self.run_g1()
         self.assertEqual((p.returncode, doc["verdict"], doc["counts"][c.NOT_RUN]), (1, c.FAIL, 15))
-        self.assertNotIn("judgements", doc)
+        self.assertNotIn("total", doc)
+        self.assertNoLeak(p)
 
     def test_extra_file_stops(self):
         (self.set / "extra.txt").write_text("x")
-        self.assertIn("stopped", self.run_g1()[1])
+        p, doc = self.run_g1()
+        self.assertIn("stopped", doc)
+        self.assertNotIn("extra.txt", self.public(p))
 
     def test_unknown_annotation_shape(self):
-        (self.set / "annotation-03.json").write_text(json.dumps({"labels": []}), "utf-8")
+        for bad in ({"himitsu-key": []}, {"phase": "p1", "rules": [
+                {"rule_id": r, "status": "himitsu-value"} for r in g1.RULES]}):
+            (self.set / "annotation-03.json").write_text(json.dumps(bad), "utf-8")
+            self.seal()
+            p, doc = self.run_g1()
+            self.assertEqual((doc["verdict"], doc["total"]["judged"]), (c.FAIL, 28))
+            self.assertNotIn("himitsu", self.public(p))
+            self.assertIn("himitsu", json.dumps(self.detail()["errors"]))
+            self.assertNoLeak(p)
+
+    def test_listing_must_match(self):
+        """封印時の一覧と、数え直した集合に過不足があれば FAIL。"""
+        def row(change):
+            d = json.loads(json.dumps(self.listing))
+            change(d)
+            self.write_listing(d)
+            p, doc = self.run_g1()
+            self.assertNoLeak(p)
+            return {r["id"]: r["status"] for r in doc["rows"]}[g1.NONOVERLAP]
+        self.assertEqual(row(lambda d: None), c.UNEVALUATED)
+        self.assertEqual(row(lambda d: d["sentences"].pop()), c.FAIL, "文が足りない")
+        self.assertEqual(row(lambda d: d["structured"].pop()), c.FAIL, "構造化入力が足りない")
+        self.assertEqual(row(lambda d: d["sentences"].append("一覧だけにある文")), c.FAIL, "文が余分")
+        self.assertEqual(row(lambda d: d["structured"].append('{"input":{"zz":1}}')), c.FAIL, "構造化入力が余分")
+        self.assertEqual(row(lambda d: d.update(structured=[json.loads(x) for x in d["structured"]])), c.UNEVALUATED,
+                         "構造化入力は辞書のままでもよい")
+        (self.set / "nonoverlap.json").unlink()
         self.seal()
         _, doc = self.run_g1()
-        self.assertEqual((doc["verdict"], doc["total"]["judged"]), (c.FAIL, 28))
+        self.assertEqual({r["id"]: r["status"] for r in doc["rows"]}[g1.NONOVERLAP], c.FAIL, "一覧がない")
+
+    def test_versions_are_checked_before_opening(self):
+        """規則と辞書の版が公開の資産と違えば、置き場所に触れる前に止まる。"""
+        for versions in (("F-0", self.versions[1]), (self.versions[0], "D-0")):
+            self.refused(versions=versions)
+            p, doc = self.run_g1(versions=versions, sealed=self.dir / "none")  # 実在しない置き場所より先に版で止まる
+            self.assertEqual((p.returncode, doc), (2, None))
+            self.assertIn("封印した集合は開かない", p.stderr)
+
+    def test_private_place(self):
+        """詳しい結果の置き場所は、リポジトリと封印の外の、空の 0700 に限る。"""
+        loose, used = self.dir / "loose", self.dir / "used"
+        loose.mkdir()
+        loose.chmod(0o755)
+        used.mkdir(mode=0o700)
+        (used / "x").write_text("x")
+        (self.dir / "alias").symlink_to(self.dir / "fresh")
+        for bad in (loose, used, self.dir / "alias", self.set / "p", HERE.parent / "docs/reports/p", Path("/tmp/p-n1-l7")):
+            self.refused(private=bad)
+            self.assertFalse((bad / "g1-private.json").exists())
+        _, doc = self.run_g1(private=self.dir / "fresh")
+        self.assertIsNotNone(doc)
+        self.assertEqual((self.dir / "fresh").stat().st_mode & 0o777, 0o700)
+
+    def test_crash_does_not_print_contents(self):
+        """評価の外側で落ちても、例外の文を公開側に出さない。"""
+        args = ["g1.py", "--src", str(SRC), "--candidate", CANDIDATE, "--mode", "trial", "--sealed", str(self.set),
+                "--ruleset", self.versions[0], "--dictionary", self.versions[1], "--ledger-file", str(self.dir / "ledger.md"),
+                "--private", str(self.dir / "fresh"), "--out", str(self.dir / "out.json"), "--data", str(self.dir / "data")]
+        code = ("import sys; sys.path.insert(0, %r); import g1\n"
+                "def boom(*a): raise ValueError('himitsu')\n"
+                "g1.nonoverlap_row = boom; sys.argv = %r; g1.main()" % (str(HERE), args))
+        p = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+        self.assertEqual((p.returncode, (self.dir / "out.json").exists()), (2, False), p.stderr[-300:])
+        self.assertNotIn("himitsu", p.stdout + p.stderr)
+        self.assertIn("himitsu", (self.dir / "fresh/g1-private.json").read_text("utf-8"))
 
     def test_broken_listing_still_reports(self):
         (self.set / "nonoverlap.json").write_text("{", "utf-8")
@@ -301,8 +403,9 @@ class G1Synthetic(unittest.TestCase):
         res = c.Result("G1", "trial", {}, g1.ROWS)
         ledger = g1.parse_ledger((self.dir / "ledger.md").read_text("utf-8"))
         keys = {"rules": "rules", "rule": "rule_id", "status": "status"}
-        g1.evaluate(res, self.set, ledger, {}, "r", "d", keys, {}, gate)
-        self.assertEqual(len(res.extra["judgements"]), 0)
+        detail = {}
+        g1.evaluate(res, self.set, ledger, {}, "r", "d", keys, {}, gate, detail)
+        self.assertEqual((len(detail["judgements"]), len(detail["errors"])), (0, 3))
         self.assertEqual(res.finish(QUIET)["verdict"], c.FAIL)
 
     def test_unreadable_folder_hides_path(self):
@@ -450,15 +553,256 @@ class G6Rules(unittest.TestCase):
             g6.fixed_image("localhost/x", real)
 
     def test_over_limit(self):
-        """イメージや harness の起動の失敗を、無限ループを止めた証拠に数えない。"""
-        def run(reason):
-            return {"infra_reason": reason}
-        self.assertTrue(g6.over_limit([run(None)], [{"outcome": "case_timeout", "n": 3}]))
-        self.assertTrue(g6.over_limit([run("worker terminated: cause=cpu(cgroup); exit=137")], []))
-        for runs, cases in (([], []), ([run("supervisor: no such image")], []), ([run("worker terminated: cause=infra; exit=125")], []),
-                            ([run(None)], [{"outcome": "return", "n": 3}]), ([run(None)], [{"outcome": "case_timeout", "n": 0}]),
-                            ([run("worker terminated: cause=cpu(cgroup)"), run("supervisor: x")], [])):
-            self.assertFalse(g6.over_limit(runs, cases), (runs, cases))
+        """P2 契約・F2P・P2P の Run を1つずつ調べる。1つでも正常に終わるか原因が分からなければ、止めた証拠に数えない。"""
+        names, cause = ("p2_contract", "f2p", "p2p"), "worker terminated: cause=cpu(cgroup); exit=137"
+
+        def judge(change=None, *, drop=None):
+            runs = [{"run_id": n, "purpose": n, "status": "ok", "infra_reason": None} for n in names if n != drop]
+            cases = {n: {"case_timeout": 3} for n in names}
+            for n, (run, outcomes) in (change or {}).items():
+                next(r for r in runs if r["run_id"] == n).update(run)
+                cases[n] = outcomes
+            return g6.over_limit(runs, [{"run_id": n, "outcome": o, "n": k} for n, v in cases.items() for o, k in v.items()])
+
+        def infra(reason, **outcomes):
+            return {"status": "infra_error", "infra_reason": reason}, outcomes
+
+        self.assertTrue(judge())
+        self.assertTrue(judge({"f2p": infra(cause, missing=3)}))
+        self.assertTrue(judge({n: infra(cause) for n in names}))
+        self.assertFalse(g6.over_limit([], []))
+        for name in names:
+            self.assertFalse(judge(drop=name), name)
+            for bad in (({}, {"completed": 3}), ({}, {"case_timeout": 2, "completed": 1}), ({}, {"missing": 3}), ({}, {}),
+                        ({}, {"case_timeout": 0}), infra("supervisor: no such image", missing=3),
+                        infra("worker terminated: cause=infra; exit=125", missing=3), infra(cause, completed=1, missing=2),
+                        infra(None, case_timeout=3)):
+                self.assertFalse(judge({name: bad}), (name, bad))
+
+    def test_http_stays_on_the_server(self):
+        """環境のプロキシを通さず、別のオリジンへのリダイレクトを追わない。"""
+        hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append((self.server.server_port, self.path))
+                to = {"/same": "/ok", "/other": f"http://127.0.0.1:{other.server_port}/stolen",
+                      "/name": f"http://localhost:{self.server.server_port}/ok"}.get(self.path)
+                self.send_response(303 if to else 200)
+                if to:
+                    self.send_header("Location", to)
+                self.end_headers()
+                if not to:
+                    self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        servers = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) for _ in range(2)]
+        main, other = servers
+        for s in servers:
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            self.addCleanup(s.server_close)
+            self.addCleanup(s.shutdown)
+        client = g6.Client(main.server_port, [])
+        client._cookie = "secret"
+        proxy = f"http://127.0.0.1:{other.server_port}"
+        with unittest.mock.patch.dict("os.environ", {"http_proxy": proxy, "HTTP_PROXY": proxy, "no_proxy": "", "NO_PROXY": ""}):
+            self.assertEqual(client.get("/ok"), (200, {}))
+            self.assertEqual(client.get("/same"), (200, {}))
+            for path in ("/other", "/name"):
+                with self.assertRaises(g6.Stop):
+                    client.get(path)
+        self.assertEqual(hits, [(main.server_port, p) for p in ("/ok", "/same", "/ok", "/other", "/name")])
+
+    # ---- Quick check
+
+    TEMPLATES = sorted((SRC / "materials/mutation/templates").glob("*.v3.json"))
+
+    @staticmethod
+    def problem(t, kind):
+        script = json.loads((SRC / "materials" / t["scripts"][kind]["script"]).read_text("utf-8"))
+        tr = t["reference_pair"]
+        source = (SRC / "materials" / tr["base_reference"]).read_text("utf-8")
+        lines = zip(source.splitlines(), source.replace(tr["find"], tr["replace"]).splitlines())
+        before, after = next((a, b) for a, b in lines if a != b)
+        return {"input": script["steps"], "mutation": {"before": before, "after": after}}
+
+    def test_solve_every_template(self):
+        """現行の6種の両方の問題を、見える部分だけから特定して、教材の鍵と同じ答えを作れる。"""
+        known = g6.load_templates(SRC / "materials")
+        self.assertEqual(len(known), 6)
+        for path in self.TEMPLATES:
+            t = json.loads(path.read_text("utf-8"))
+            for kind in ("yes", "no"):
+                got = g6.solve(self.problem(t, kind), known)
+                self.assertEqual((got["template_id"], got["q1"], got["q2"], got["q3"]),
+                                 (t["template_id"], kind.upper(), t["q2"][f"{kind}_key"], sorted(t["q3"]["accepted"][kind])))
+        p = self.problem(t, "yes")
+        for bad in ({**p, "input": p["input"][:-1]}, {**p, "mutation": {"before": "x = 1", "after": "x = 2"}}):
+            with self.assertRaises(g6.Stop):
+                g6.solve(bad, known)
+
+    def quiz_drive(self, change=None, swap=False):
+        """鍵の一部を変えた製品の代わり。出した回答を sent に残す。"""
+        t = json.loads((SRC / "materials/mutation/templates/MUT-C2-A2-01.v3.json").read_text("utf-8"))
+        views, staff, sent = [], [], []
+        for slot, kind in enumerate(("no", "yes") if swap else ("yes", "no"), 1):
+            view = {"quiz_id": f"z{slot}", "slot": slot, "problem": self.problem(t, kind)}
+            key = {"q1": kind.upper(), "q2": t["q2"][f"{kind}_key"], "q3": t["q3"]["accepted"][kind]}
+            views.append(view)
+            staff.append({**view, "template_id": t["template_id"], "answer_key": {**key, **((change or {}) if slot == 1 else {})}})
+        d = g6.Drive.__new__(g6.Drive)
+        d.name, d.att, d.s = "合成", "a", argparse.Namespace(src=SRC)
+        d.stu = argparse.Namespace(get=lambda path: (200, {"quizzes": views}))
+        d.prof = argparse.Namespace(get=lambda path: (200, {"quizzes": staff}))
+        d.do = lambda who, path, body: sent.extend(body["answers"])
+        return d, sent
+
+    def test_answers_do_not_come_from_the_product_key(self):
+        """製品の鍵が誤っていても回答は変わらず、鍵の照合が外れる。"""
+        right = [("YES", ["2026-12-15"], "O1"), ("NO", ["2026-12-08"], "O2")]
+        for change, status in ((None, c.PASS), ({"q1": "NO"}, c.FAIL), ({"q2": ["2026-12-22"]}, c.FAIL), ({"q3": ["O3"]}, c.FAIL)):
+            d, sent = self.quiz_drive(change)
+            k = c.Checks()
+            d.answer(k)
+            self.assertEqual([(a["q1"], a["q2"], a["q3"]) for a in sent], right, change)
+            self.assertEqual(k.status(), status, change)
+        d, _ = self.quiz_drive(swap=True)
+        k = c.Checks()
+        d.answer(k)
+        self.assertEqual(k.status(), c.FAIL)  # 表示順が slot_order と逆
+
+    def test_marks_are_checked(self):
+        """正しい回答に、製品が不正解を付けるか採点しなければ外れる。"""
+        def row(i, seq=1, **kw):
+            return {"quiz_id": i, "seq": seq, "q1": 1, "q2": 1, "q3": 1, **kw}
+        for rows, want in (([row("a"), row("b")], c.PASS), ([row("a"), row("b", q2=0)], c.FAIL), ([row("a")], c.FAIL),
+                           ([row("b", 2, q3=0), row("a"), row("b")], c.FAIL)):
+            k = c.Checks()
+            g6.check_marks(k, "合成", {"a": {}, "b": {}}, rows)
+            self.assertEqual(k.status(), want, rows)
+
+    # ---- 成績の Run、隔離できないとき
+
+    def test_grade_runs(self):
+        """成績が指す Run の目的・状態・試験版・イメージの、どれが違っても外れる。"""
+        spec = {"x": 1}
+        sha = c.canonical_sha(spec)
+        snaps = {p: {"snapshot_id": p, "parent_snapshot_id": "P1", "spec_sha": sha, "code_sha": "c", "student_test_sha": "t"} for p in ("P1", "P2")}
+
+        def judge(change=None, ids=None):
+            runs = [{"run_id": p, "purpose": p, "snapshot_id": "P1" if p == "p1_contract" else "P2", "exam_version_id": "ev",
+                     "status": "ok", "image_digest": "img"} for p in ("p1_contract", "p2_contract", "f2p", "p2p", "mutation")]
+            runs.append({**runs[2], "run_id": "extra", **(change or {})})
+            ids = {"p1": "p1_contract", "f2p": "f2p", "p2p": "p2p", **(ids or {})}
+            same = ids["f2p"] if ids["f2p"] == ids["p2p"] else None
+            facts = {"snaps": snaps, "key": {}, "runs": runs, "grades": [
+                {"state": "ready", "evidence_key_json": "{}", "components_json": json.dumps({"run_ids": ids}),
+                 "p1_run_id": ids["p1"], "p2_run_id": same}],
+                "orals": [{"question_id": q, "evidence_key_json": "{}", "target_spec_sha": sha, "target_code_sha": "c",
+                           "target_student_test_sha": "t", "clause_id": "k", "question_variant_id": q} for q in ("q1", "q2")]}
+            d = argparse.Namespace(name="合成", att="a", ev="ev", data=argparse.Namespace(spec1=spec, spec2=spec),
+                                   s=argparse.Namespace(q=lambda *x: [{"snapshot_id": "P1"}]),
+                                   oral_card={"clause_id": "k", "variants": {q: [{"id": q}] for q in ("q1", "q2")}})
+            k = c.Checks()
+            with unittest.mock.patch.object(g6, "frozen_facts", return_value=facts):
+                g6.linkage(k, d, "img")
+            return [i["check"] for i in k.failed]
+
+        self.assertEqual(judge(), [])
+        self.assertEqual(judge(ids={"f2p": "extra"}), [])
+        for ids in ({"f2p": "p2p"}, {"p2p": "mutation"}, {"p1": "f2p"}, {"f2p": "p2_contract", "p2p": "p2_contract"}, {"p2p": None}):
+            self.assertTrue(judge(ids=ids), ids)
+        # ほかの照合（ok の Run の版とイメージ）に引っかからないよう、成績が指す Run だけを変える
+        self.assertTrue(judge({"status": "infra_error"}, {"f2p": "extra"}))
+        for change in ({"exam_version_id": "other"}, {"image_digest": "other"}):
+            self.assertTrue(any("成績" in x for x in judge(change, {"f2p": "extra"})), change)
+
+    def test_grade_runs_whole(self):
+        """専用の ok の Run が無いときだけ、p2_contract の Run を使ってよい。"""
+        snaps = {p: {"snapshot_id": p} for p in ("P1", "P2")}
+        runs = [{"run_id": p, "purpose": p, "snapshot_id": s, "exam_version_id": "ev", "status": "ok", "image_digest": "img"}
+                for p, s in (("p1_contract", "P1"), ("p2_contract", "P2"))]
+        want, got = g6.grade_runs(runs, {"p1": "p1_contract", "f2p": "p2_contract", "p2p": "p2_contract"}, snaps, "ev", "img")
+        self.assertEqual(want, got)
+
+    def test_not_isolated(self):
+        """隔離できないときに、コードが動くか、契約の点が付くか、断った答案が進めば外れる。"""
+        good = {"http": 200, "before": "AUTHORING", "after": "FROZEN", "contract": {"pending": True, "reason": "x"},
+                "runs": [{"purpose": "p1_contract", "status": "infra_error"}], "outcomes": [{"outcome": "missing", "verdict": "invalid", "n": 30}]}
+        refused = {**good, "http": 409, "after": "AUTHORING", "contract": None, "runs": [], "outcomes": []}
+
+        def judge(s):
+            k = c.Checks()
+            g6.not_isolated(k, "API", s)
+            return k.status()
+
+        self.assertEqual([judge(good), judge(refused)], [c.PASS, c.PASS])
+        ran = {"outcome": "completed", "verdict": "fail", "n": 1}
+        for bad in ({**good, "contract": {"num": 0, "den": 1}}, {**good, "contract": {"num": 10, "den": 1}}, {**good, "contract": None},
+                    {**good, "runs": []}, {**good, "runs": [{"purpose": "p1_contract", "status": "ok"}]},
+                    {**good, "outcomes": [ran]}, {**good, "outcomes": [{**ran, "outcome": "case_timeout"}]},
+                    {**refused, "after": "FROZEN"}, {**refused, "runs": [{"purpose": "p1_contract", "status": "ok"}]}):
+            self.assertEqual(judge(bad), c.FAIL, bad)
+
+    def no_podman(self, value, http=200):
+        """T7 の隔離できない場面だけを、サーバーの代わりを使って通す。"""
+        class Fake:
+            def __init__(self, *args, **kw):
+                self.log, self.stop = [], lambda: None
+
+            def q(self, sql, *params):
+                if "run_cases" in sql:
+                    return [{"outcome": "missing", "verdict": "invalid", "n": 30}]
+                return [{"purpose": "p1_contract", "status": "infra_error"}]
+
+            def n(self, *args):
+                return 0
+
+        class Drive:
+            rev, ev, att, facts = 1, "ev", "a", {}
+
+            def __init__(self, *args):
+                self.state = "AUTHORING"
+                self.stu = argparse.Namespace(post=self.post)
+
+            def author(self):
+                pass
+
+            def a(self, tail):
+                return tail
+
+            def post(self, *args, **kw):
+                self.state = "AUTHORING" if http >= 400 else "FROZEN"
+                return http, {}
+
+            def grade(self):
+                return {"current": {"slots": [{"slot_id": "P1-CONTRACT", "part": "p1", "value": value}]}}
+
+            def slots(self, part=None):
+                return {"P1-CONTRACT": g6.val(value)}
+
+        class Reached(Exception):
+            pass
+
+        class Drives(dict):  # 隔離の照合のあと、資源超過の照合に入るところで止める
+            def __missing__(self, key):
+                raise Reached
+
+        student = argparse.Namespace(body=lambda *a: {"code_files": {"library_submission.py": "x"}, "test_files": {"t.py": "y"}})
+        b = g6.Book()
+        b.logs, b.servers, b.facts = [], [], {}
+        with tempfile.TemporaryDirectory(prefix="n1-l7-selftest-") as tmp, unittest.mock.patch.object(g6, "Server", Fake), \
+                unittest.mock.patch.object(g6, "Drive", Drive), self.assertRaises(Reached):
+            g6.table_t7(b, SRC, Path(tmp), student, "img", Drives())
+        return self.rows(b)[0]["G6-T7"]
+
+    def test_t7_stays_unevaluated(self):
+        """照合が外れれば FAIL。すべて通っても、断る実装でも進む実装でも、読み方が決まるまで未評価のまま。"""
+        self.assertEqual(self.no_podman({"pending": True, "reason": "x"}), c.UNEVALUATED)
+        self.assertEqual(self.no_podman(None, http=409), c.UNEVALUATED)
+        self.assertEqual(self.no_podman({"num": 0, "den": 1}), c.FAIL)
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""

@@ -3,14 +3,16 @@
 安全装置（どれかが欠けると、置き場所に触れる前に止まる）:
   - `--mode gate` は、`--open-sealed` に候補の SHA をもう一度書き、日本時間で 2026-12-26 以後のときだけ動く。
   - `--mode trial` は、/tmp の下の合成データと `--ledger-file` だけを受け付ける。
-  - 候補、規則の版、辞書の版は引数で明示する。
+  - 候補、規則の版、辞書の版は引数で明示する。版の照合と製品の試し実行は、置き場所に触れる前に済ませる。
 
-置き場所のパスは、結果の JSON・表・エラーのどれにも書かない。
+公開してよいのは件数と、匿名の番号で示した誤判定だけ。置き場所のパス、仕様の名前、封印した文、仕様ごとの注釈や例外の文は、
+結果の JSON・表・標準出力・エラーのどれにも書かず、`--private`（リポジトリの外、0700）の g1-private.json にだけ書く。
 G1 の PASS は「評価の手順がすべて再現できた」という意味で、適合率・再現率の高さは判定に使わない（設計 §8）。
 
 例（Day 5）:
   python3 acceptance/g1.py --mode gate --candidate <40桁> --open-sealed <同じ40桁> --sealed <置き場所> \
-      --ruleset F-2026.12.22-1 --dictionary D-2026.12.22-1 --out /tmp/n1-l7-x/g1.json --report /tmp/n1-l7-x/g1.md
+      --ruleset F-2026.12.22-1 --dictionary D-2026.12.22-1 --private /tmp/n1-l7-x/private \
+      --out /tmp/n1-l7-x/g1.json --report /tmp/n1-l7-x/g1.md
 """
 
 from __future__ import annotations
@@ -19,9 +21,11 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
+import traceback
 import unicodedata
 from pathlib import Path
 
@@ -37,6 +41,7 @@ NONOVERLAP = "NONOVERLAP"
 ROWS = [*RULES, NONOVERLAP]
 POSITIVE, NEGATIVE = ("flag", "missing"), ("pass",)
 STATUSES = (*POSITIVE, *NEGATIVE, "na")
+PRIVATE_FILE = "g1-private.json"
 
 
 # ---------------------------------------------------------------- 台帳
@@ -55,6 +60,45 @@ def parse_ledger(text: str) -> dict:
 def reason(exc: Exception) -> str:
     """例外の説明。OSError の文には置き場所のパスが入るので、種類と errno だけにする。"""
     return f"{type(exc).__name__} errno={exc.errno}" if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}"
+
+
+def check_private(args) -> None:
+    """詳しい結果を書く非公開の一時領域。無ければ 0700 で作り、あれば自分の空の 0700 のディレクトリに限る。"""
+    d = args.private.absolute()
+    if d != d.resolve() or not c.in_work_area(d / "x") or any(
+            d.is_relative_to(x.resolve()) for x in (args.src, args.sealed, Path(__file__).resolve().parents[1])):
+        raise c.Refuse("--private は /tmp/n1-l7-*/ の下で、リポジトリと置き場所の外にする（途中にリンクがあってもいけない）")
+    d.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        d.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    st = d.lstat()
+    if not stat.S_ISDIR(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o700 or st.st_uid != os.getuid() or any(d.iterdir()):
+        raise c.Refuse("--private は、自分だけが読める（0700）空のディレクトリにする")
+
+
+def write_private(args, detail: dict) -> None:
+    fd = os.open(args.private / PRIVATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"schema": "n1.acceptance-private/v1", "note": "公開しない", **detail}, f, ensure_ascii=False, indent=1, default=str)
+
+
+def check_versions(src: Path, ruleset: str, dictionary: str, gate, dev: dict) -> None:
+    """規則と辞書の版を公開の資産と照合し、開発用の仕様で製品が動くことまで確かめる。開封より前に呼ぶ。"""
+    for name, key, want in (("ruleset.json", "ruleset_version", ruleset), ("ambiguity-dict.json", "dictionary_version", dictionary)):
+        have = json.loads((src / "materials/rules" / name).read_text("utf-8")).get(key)
+        if have != want:
+            raise c.Refuse(f"{key} が公開の資産と違う（引数 {want!r}、資産 {have!r}）。封印した集合は開かない")
+    if not dev:
+        raise c.Refuse("開発用の仕様がない。封印した集合は開かない")
+    for phase in ("p1", "p2"):
+        try:
+            got = gate(dev[min(dev)], phase, ruleset, dictionary)
+        except Exception as exc:  # noqa: BLE001  ここは公開の仕様だけなので、文をそのまま出してよい
+            raise c.Refuse(f"製品のゲートが開発用の仕様で動かない: {exc}。封印した集合は開かない") from None
+        if (got.get("ruleset_version"), got.get("dictionary_version")) != (ruleset, dictionary):
+            raise c.Refuse("製品のゲートが返した版が引数と違う。封印した集合は開かない")
 
 
 def check_trial(folder: Path, ledger: dict, public: dict) -> None:
@@ -82,15 +126,15 @@ def check_hashes(k: c.Checks, folder: Path, ledger: dict) -> bool:
 
 
 def _check_hashes(k: c.Checks, folder: Path, ledger: dict) -> bool:
-    names = sorted(p.name for p in folder.iterdir())
-    ok = k.eq("ファイルの一覧", sorted([*ledger["files"], "SHA256SUMS"]), names)
-    if not ok:
+    names, want_names = {p.name for p in folder.iterdir()}, {*ledger["files"], "SHA256SUMS"}
+    k.eq("台帳にあって置き場所にないファイル", 0, len(want_names - names))
+    k.eq("台帳にないファイル", 0, len(names - want_names))
+    if k.failed:
         return False
-    k.eq("まとめのハッシュ", ledger["seal"], c.file_sha(folder / "SHA256SUMS"))
+    k.true("まとめのハッシュ", c.file_sha(folder / "SHA256SUMS") == ledger["seal"])
     want = "".join(f"{sha}  {name}\n" for name, sha in sorted(ledger["files"].items()))
-    k.eq("SHA256SUMS の中身が台帳の表と同じ", hashlib.sha256(want.encode()).hexdigest(), c.file_sha(folder / "SHA256SUMS"))
-    for name, sha in sorted(ledger["files"].items()):
-        k.eq(f"ハッシュ {name}", sha, c.file_sha(folder / name))
+    k.true("SHA256SUMS の中身が台帳の表と同じ", c.file_sha(folder / "SHA256SUMS") == hashlib.sha256(want.encode()).hexdigest())
+    k.eq("ハッシュが台帳と違うファイル", 0, sum(c.file_sha(folder / name) != sha for name, sha in ledger["files"].items()))
     return not k.failed
 
 
@@ -157,7 +201,13 @@ def _strings(v) -> list[str]:
 
 
 def _tidy(s: str) -> str:
-    return re.sub(r"\s", "", unicodedata.normalize("NFKC", s)).rstrip("。.!?;")
+    """台帳に書かれた正規化。末尾の句読点は消さない。"""
+    return re.sub(r"\s", "", unicodedata.normalize("NFKC", s))
+
+
+def _fold(s: str) -> str:
+    """英文の `. ` などで分けたとき、区切りの記号を前の文に残すかどうかは台帳に書かれていない。その差だけをそろえる。"""
+    return _tidy(s).rstrip(".!?;")
 
 
 def sentences(spec: dict) -> set[str]:
@@ -178,7 +228,39 @@ def structured(spec: dict) -> set[str]:
             for a in spec.get("acceptance_criteria", []) for k in ("given", "input", "expected") if a.get(k)}
 
 
-def nonoverlap(sealed: dict[str, dict], dev: dict[str, dict], listing, declared) -> dict:
+def listed_items(listing) -> tuple[set[str], set[str]]:
+    """封印時の一覧から（文、構造化入力）を取り出す。項目とみなすのは、配列の中にある値だけ。
+
+    構造化入力は、JSON 文字列でも、given・input・expected のどれか1つだけを持つ辞書のままでもよい。
+    項目と見分けられない文字列は文に数えるので、知らない形の一覧は「余分」として照合に失敗する。
+    """
+    texts, inputs = set(), set()
+
+    def one_input(v) -> bool:
+        return isinstance(v, dict) and len(v) == 1 and next(iter(v)) in ("given", "input", "expected")
+
+    def walk(v, in_list):
+        if in_list and one_input(v):
+            inputs.add(json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x, in_list)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, True)
+        elif isinstance(v, str) and in_list:
+            try:
+                is_input = one_input(json.loads(v))
+            except ValueError:
+                is_input = False
+            (inputs if is_input else texts).add(v)
+
+    walk(listing, False)
+    return texts, inputs
+
+
+def nonoverlap(sealed: dict[str, dict], dev: dict[str, dict], listing) -> dict:
+    """文と構造化入力を数え直し、封印時の一覧との過不足と、開発用 fixture との一致を求める。戻り値は公開しない。"""
     hits = []
     all_s, all_i = set(), set()
     for name, spec in sorted(sealed.items()):
@@ -186,27 +268,37 @@ def nonoverlap(sealed: dict[str, dict], dev: dict[str, dict], listing, declared)
         all_s |= s
         all_i |= i
         for dname, dspec in sorted(dev.items()):
-            hits += [{"sealed": name, "dev": dname, "kind": "文", "text": t} for t in sorted(s & sentences(dspec))]
+            seen = {_fold(x).rstrip("。") for x in sentences(dspec)}
+            hits += [{"sealed": name, "dev": dname, "kind": "文", "text": t} for t in sorted(s) if _fold(t).rstrip("。") in seen]
             hits += [{"sealed": name, "dev": dname, "kind": "構造化入力", "text": t} for t in sorted(i & structured(dspec))]
-    listed = {_tidy(x) for x in _strings(listing)} | set(_strings(listing))
-    mine = all_s | all_i
-    found = {x for x in mine if x in listed or _tidy(x) in listed or hashlib.sha256(x.encode()).hexdigest() in listed}
-    return {"declared": declared, "recomputed": [len(all_s), len(all_i)], "in_sealed_listing": f"{len(found)}/{len(mine)}",
-            "dev_fixtures": sorted(dev), "overlaps": hits}
+    texts, inputs = listed_items(listing)
+    mine, theirs = {_fold(x) for x in all_s}, {_fold(x) for x in texts}
+    return {"recomputed": [len(all_s), len(all_i)], "listed": [len(texts), len(inputs)],
+            "missing": [sorted(mine - theirs), sorted(all_i - inputs)], "extra": [sorted(theirs - mine), sorted(inputs - all_i)],
+            "overlaps": hits}
 
 
 # ---------------------------------------------------------------- 本体
 
+def kind_of(j: dict) -> str:
+    want, got = j["annotated"], j["observed"]
+    if "na" in (want, got):
+        return "N/A の違い"
+    if (want in POSITIVE) == (got in POSITIVE):
+        return "陽性どうしで状態が違う"
+    return "見逃し" if want in POSITIVE else "誤検出"
+
+
 def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ruleset: str, dictionary: str,
-             keys: dict, phases: dict[str, str], gate) -> None:
-    """`gate(spec, phase, ruleset, dictionary)` が GateResult を返す。"""
+             keys: dict, phases: dict[str, str], gate, detail: dict) -> None:
+    """`gate(spec, phase, ruleset, dictionary)` が GateResult を返す。仕様ごとの内容は、公開しない detail にだけ入れる。"""
     if not check_hashes(res.pre, folder, ledger):
         res.extra["stopped"] = "ハッシュかファイルの一覧が台帳と違うので、中身を評価していない"
         return
     specs = sorted(n for n in ledger["files"] if re.fullmatch(r"spec-\d+\.json", n))
-    judgements: list[dict] = []
     sealed: dict[str, dict] = {}
-    unstable = []
+    judgements, unstable, errors = [], [], []
+    detail |= {"judgements": judgements, "unstable": unstable, "errors": errors}
     for name in specs:
         try:
             spec = json.loads((folder / name).read_text("utf-8"))
@@ -224,17 +316,16 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
             if sorted(r["rule_id"] for r in got["rules"]) != RULES:
                 raise ValueError(f"製品の判定に F01〜F14 が1件ずつそろっていない: {[r['rule_id'] for r in got['rules']]}")
             by_rule = {r["rule_id"]: r for r in got["rules"]}
-            for rule in RULES:
-                r = by_rule[rule]
-                if r["status"] not in STATUSES:
-                    raise ValueError(f"製品が知らない状態を返した: {rule} {r['status']}")
-                judgements.append({"spec": name, "phase": phase, "rule": rule, "annotated": ann[rule],
-                                   "observed": r["status"], "locations": r.get("locations")})
-        except Exception as exc:  # 1件が読めなくても、残りは評価する
-            res.pre.true(f"{name} を評価できた", False, reason(exc))
-    res.pre.eq("2度目も同じ結果", [], unstable)
+            bad = [r for r in RULES if by_rule[r]["status"] not in STATUSES]
+            if bad:
+                raise ValueError(f"製品が知らない状態を返した: {bad}")
+            judgements += [{"spec": name, "phase": phase, "rule": r, "annotated": ann[r], "observed": by_rule[r]["status"],
+                            "locations": by_rule[r].get("locations")} for r in RULES]
+        except Exception as exc:  # noqa: BLE001  1件が読めなくても、残りは評価する
+            errors.append({"spec": name, "error": reason(exc)})
+    res.pre.eq("評価できなかった仕様の数", 0, len(errors))
+    res.pre.eq("2度目の結果が違った仕様の数", 0, len(unstable))
     res.pre.eq("判定の数", len(specs) * len(RULES), len(judgements))
-    per_rule = {}
     for rule in RULES:
         mine = [j for j in judgements if j["rule"] == rule]
         k, m = c.Checks(), confusion(mine)
@@ -244,40 +335,52 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
         k.true("陽性と陰性がある", pos and neg, f"陽性 {pos}、陰性 {neg}")
         k.eq("台帳の件数（陽性・陰性・na）", list(ledger["counts"].get(rule, ())), [pos, neg, m["na_annotated"]])
         k.eq("分母の合計", len(mine), sum(m[x] for x in ("TP", "FP", "FN", "TN", "na_annotated", "na_on_negative")))
-        per_rule[rule] = m
         res.row(rule, k.status(), metrics=m, failed=k.failed)
-    res.extra |= {"total": confusion(judgements), "judgements": judgements,
-                  "misjudgements": [j for j in judgements if j["annotated"] != j["observed"]]}
-    nonoverlap_row(res, folder, ledger, sealed, dev, len(specs))
+    # 番号は規則と種類の順に振る。仕様の順が番号に残らず、番号から仕様をたどれるのは detail だけになる
+    wrong = sorted((j for j in judgements if j["annotated"] != j["observed"]), key=lambda j: (j["rule"], kind_of(j)))
+    detail["misjudgements"] = [{"no": n, **j} for n, j in enumerate(wrong, 1)]
+    res.extra |= {"total": confusion(judgements),
+                  "misjudgements": [{"no": n, "rule": j["rule"], "kind": kind_of(j)} for n, j in enumerate(wrong, 1)]}
+    nonoverlap_row(res, folder, ledger, sealed, dev, len(specs), detail)
 
 
-def nonoverlap_row(res: c.Result, folder: Path, ledger: dict, sealed: dict, dev: dict, n_specs: int) -> None:
-    """非重複の行。一致があれば「未評価」にして、漏洩（設計 §8 で未達）かどうかを人が決める。照合できなければ FAIL。"""
+def nonoverlap_row(res: c.Result, folder: Path, ledger: dict, sealed: dict, dev: dict, n_specs: int, detail: dict) -> None:
+    """非重複の行。封印時の一覧と、数え直した集合が過不足なく同じことが必須。照合できなければ FAIL。
+
+    一致があれば「未評価」にして、漏洩（設計 §8 で未達）かどうかを人が決める。
+    """
     k = c.Checks()
     try:
-        listing = json.loads((folder / "nonoverlap.json").read_text("utf-8")) if "nonoverlap.json" in ledger["files"] else []
-        no = nonoverlap(sealed, dev, listing, ledger["nonoverlap"])
+        no = nonoverlap(sealed, dev, json.loads((folder / "nonoverlap.json").read_text("utf-8")))
     except Exception as exc:  # noqa: BLE001
-        k.true("非重複を照合できた", False, reason(exc))
+        detail["nonoverlap_error"] = reason(exc)
+        k.true("非重複を照合できた", False, type(exc).__name__)
         res.row(NONOVERLAP, k.status(), failed=k.failed)
         return
-    res.extra["nonoverlap"] = no
+    detail["nonoverlap"] = no
     k.eq("照合した仕様の数", n_specs, len(sealed))
     k.true("照合した開発用 fixture がある", dev, len(dev))
-    if ledger["nonoverlap"]:
-        k.eq("台帳の件数（文・構造化入力）", list(ledger["nonoverlap"]), no["recomputed"])
+    k.eq("台帳の件数（文・構造化入力）", list(ledger["nonoverlap"] or ()), no["recomputed"])
+    k.eq("封印時の一覧に足りない数（文・構造化入力）", [0, 0], [len(x) for x in no["missing"]])
+    k.eq("封印時の一覧で余分な数（文・構造化入力）", [0, 0], [len(x) for x in no["extra"]])
+    hits = [sum(h["kind"] == x for h in no["overlaps"]) for x in ("文", "構造化入力")]
+    res.extra["nonoverlap"] = {"declared": ledger["nonoverlap"], "recomputed": no["recomputed"], "listed": no["listed"],
+                               "missing": [len(x) for x in no["missing"]], "extra": [len(x) for x in no["extra"]],
+                               "dev_fixtures": sorted(dev), "overlaps": hits}
     status = k.status()
-    if status == c.PASS and no["overlaps"]:
+    if status == c.PASS and any(hits):
         status = c.UNEVALUATED
     res.row(NONOVERLAP, status, failed=k.failed,
             note="、".join(i["check"] for i in k.failed) or
-            (f"一致が {len(no['overlaps'])} 件ある。漏洩かどうかを人が決める" if no["overlaps"] else ""))
+            (f"一致が {sum(hits)} 件ある。漏洩かどうかを人が決める" if any(hits) else ""))
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description="G1：封印した集合でゲート規則を評価する")
     c.add_common_args(p)
     p.add_argument("--sealed", type=Path, required=True, help="封印した集合の置き場所（結果には書かない）")
+    p.add_argument("--private", type=Path, required=True,
+                   help="詳しい結果を書く非公開の領域。/tmp/n1-l7-*/ の下で、まだ無いか、空の 0700 のディレクトリ")
     p.add_argument("--open-sealed", help="開封の明示。候補の SHA をもう一度書く（gate のとき必須）")
     p.add_argument("--ruleset", required=True)
     p.add_argument("--dictionary", required=True)
@@ -305,16 +408,6 @@ def main() -> int:
     ledger = parse_ledger(text)
     if args.mode == "gate" and ledger["seal"] != SEAL_SHA:
         raise c.Refuse("台帳のまとめのハッシュが、STATUS のゲート表に書かれた値と違う")
-    if args.mode == "trial":
-        check_trial(args.sealed, ledger, parse_ledger(c.git(args.src, "show", f"{LEDGER_COMMIT}:{LEDGER_PATH}")))
-    phases = dict(x.partition("=")[::2] for x in args.phase_for)
-    if len(phases) != len(args.phase_for) or set(phases) - set(ledger["files"]) or set(phases.values()) - {"p1", "p2"}:
-        raise c.Refuse("--phase-for は、台帳にある仕様に1度ずつ、p1 か p2 で渡す")
-    keys = {"rules": args.rules_key, "rule": args.rule_key, "status": args.status_key}
-    meta |= {"ruleset_version": args.ruleset, "dictionary_version": args.dictionary, "seal_sha256": ledger["seal"],
-             "ledger": "合成データの台帳" if args.ledger_file else f"{args.ledger_commit}:{LEDGER_PATH}",
-             "image": "使わない（podman を起動しない）", "answer_key_version": "使わない（手作業の注釈と照合する）",
-             "annotation_keys": keys, "phase_overrides": phases}
     c.use_product(args.src, args.data)
     from n1.specgate import parse, run_gate
 
@@ -326,8 +419,26 @@ def main() -> int:
         d = json.loads(f.read_text("utf-8"))
         if isinstance(d, dict) and d.get("schema") == "n1.spec/v1":
             dev[str(f.relative_to(args.src / "materials"))] = d
-    res = c.Result("G1", args.mode, meta, ROWS)
-    evaluate(res, args.sealed, ledger, dev, args.ruleset, args.dictionary, keys, phases, gate)
+    check_versions(args.src, args.ruleset, args.dictionary, gate, dev)
+    if args.mode == "trial":
+        check_trial(args.sealed, ledger, parse_ledger(c.git(args.src, "show", f"{LEDGER_COMMIT}:{LEDGER_PATH}")))
+    phases = dict(x.partition("=")[::2] for x in args.phase_for)
+    if len(phases) != len(args.phase_for) or set(phases) - set(ledger["files"]) or set(phases.values()) - {"p1", "p2"}:
+        raise c.Refuse("--phase-for は、台帳にある仕様に1度ずつ、p1 か p2 で渡す")
+    keys = {"rules": args.rules_key, "rule": args.rule_key, "status": args.status_key}
+    meta |= {"ruleset_version": args.ruleset, "dictionary_version": args.dictionary, "seal_sha256": ledger["seal"],
+             "ledger": "合成データの台帳" if args.ledger_file else f"{args.ledger_commit}:{LEDGER_PATH}",
+             "image": "使わない（podman を起動しない）", "answer_key_version": "使わない（手作業の注釈と照合する）",
+             "annotation_keys": keys, "phase_overrides": len(phases)}
+    check_private(args)
+    res, detail = c.Result("G1", args.mode, meta, ROWS), {}
+    try:
+        evaluate(res, args.sealed, ledger, dev, args.ruleset, args.dictionary, keys, phases, gate, detail)
+    except Exception as exc:  # noqa: BLE001  例外の文と行の内容に封印した文が入りうるので、標準エラーには型だけを出す
+        detail["crash"] = traceback.format_exc()
+        raise c.Refuse(f"評価の途中で止まった（{type(exc).__name__}）。詳細は --private にだけ書いた") from None
+    finally:
+        write_private(args, detail)
     doc = res.finish({"runs": 0, "case_timeout": 0, "infra_error": 0})  # podman を起動しない
 
     def line(name, m):
@@ -336,22 +447,20 @@ def main() -> int:
 
     body = [doc.get("stopped", "")]
     if "total" in doc:
-        no = doc.get("nonoverlap") or {"declared": None, "recomputed": None, "in_sealed_listing": None, "dev_fixtures": [],
-                                       "overlaps": []}
+        no = doc.get("nonoverlap") or dict.fromkeys(
+            ("declared", "recomputed", "listed", "missing", "extra", "dev_fixtures", "overlaps"))
         body = ["## 性能（PASS の条件ではない）", "", *c.table(
             ["規則", "判定", "TP", "FP", "FN", "TN", "注釈が N/A", "陽性で製品が N/A", "陰性で製品が N/A", "状態まで一致",
              "適合率", "再現率"],
             [line(r["id"], r["metrics"]) for r in doc["rows"] if "metrics" in r] + [line("総計", doc["total"])]), "",
             "陽性は flag と missing、陰性は pass。陽性なのに製品が N/A を返したものは FN に数えた。", "",
-            "## 誤判定", "", *c.table(["仕様", "段階", "規則", "注釈", "製品", "位置"], [
-                [j["spec"], j["phase"], j["rule"], j["annotated"], j["observed"], j["locations"]]
-                for j in doc["misjudgements"]]), "",
+            "## 誤判定（番号は匿名。仕様との対応は公開しない）", "", *c.table(["番号", "規則", "種類"], [
+                [j["no"], j["rule"], j["kind"]] for j in doc["misjudgements"]]), "",
             "## 開発用 fixture との非重複", "", *c.table(["項目", "値"], [
                 ["台帳の件数（文・構造化入力）", no["declared"]], ["数え直した件数", no["recomputed"]],
-                ["封印側の一覧にあった数", no["in_sealed_listing"]], ["照合した fixture", no["dev_fixtures"]],
-                ["一致した数", len(no["overlaps"])], ["行の結果", next(r["status"] for r in doc["rows"] if r["id"] == NONOVERLAP)]]), "",
-            *c.table(["仕様", "fixture", "種類", "一致した文"], [
-                [h["sealed"], h["dev"], h["kind"], h["text"]] for h in no["overlaps"]])]
+                ["封印時の一覧の件数", no["listed"]], ["一覧に足りない数", no["missing"]], ["一覧で余分な数", no["extra"]],
+                ["照合した fixture", no["dev_fixtures"]], ["fixture と一致した数（文・構造化入力）", no["overlaps"]],
+                ["行の結果", next(r["status"] for r in doc["rows"] if r["id"] == NONOVERLAP)]])]
     return c.write(doc, args, body)
 
 
