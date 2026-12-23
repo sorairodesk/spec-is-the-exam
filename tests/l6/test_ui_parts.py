@@ -108,6 +108,21 @@ class PartCssTest(UiTest):
         self.assertEqual(client.get("/ui/static/parts/a.txt").status, 404)
         self.assertEqual(client.get("/ui/static/parts/..%2Ftokens.css").status, 404)
 
+    def test_symlink_and_directory_named_css_are_not_listed_or_served(self):
+        root = self.with_parts({"ok.css": "ok{}"})
+        outside = root / "outside-secret.txt"
+        outside.write_text("SECRET-OUTSIDE", encoding="utf-8")
+        (root / "parts" / "link.css").symlink_to(outside)
+        (root / "parts" / "dir.css").mkdir()
+        self.assertEqual(layout.part_css_names(), ["ok"])
+        client = self.login("student")
+        r = client.get("/ui/static/parts/link.css")
+        self.assertEqual(r.status, 404)
+        self.assertNotIn("SECRET-OUTSIDE", r.text)
+        self.assertEqual(client.get("/ui/static/parts/dir.css").status, 404)
+        self.assertEqual(client.get("/ui/static/parts/ok.css").status, 200)
+        self.assertNotIn("dir.css", client.get("/ui/").text)
+
     def test_existing_pages_have_no_part_links_when_folder_is_absent(self):
         page = self.login("student").get("/ui/").text
         self.assertIn("/ui/static/app.css", page)

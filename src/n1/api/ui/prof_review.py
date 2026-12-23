@@ -26,8 +26,11 @@ def _back(att) -> Response:
 M9_STATES = (AttemptState.READY, AttemptState.FINAL)
 
 
-def _m9_section(conn, services, att, request_id: str) -> str:
-    """この答案の M9 の区分とバッチ。旧画面（/ui/attempts/{id}）に行かなくても、ここでバッチを走らせられる。"""
+def _m9_section(conn, services, att, request_id: str) -> tuple[str, bool | None]:
+    """この答案の M9 の区分とバッチ。旧画面（/ui/attempts/{id}）に行かなくても、ここでバッチを走らせられる。
+
+    2 つ目の値は、この答案が M9 に分類済みか。読めなかったときは None（Finalize の判定をサーバーに任せる）。
+    """
     grading = services.grading
     connected = grading.run_batch is not None and grading.batch_count is not None
     back = f"/ui/roster/{att.attempt_id}"
@@ -35,16 +38,29 @@ def _m9_section(conn, services, att, request_id: str) -> str:
     form = m9_page.m9_batch_form(att.exam_version_id, request_id, count, m9_page.default_cutoff_jst(batch_count=count),
                                  connected=connected, back=back)
     if grading.classification is None or grading.list_batches is None:
-        return page.m9_section(att, None, [], request_id, connected=False, batch_form=str(form))
+        return page.m9_section(att, None, [], request_id, connected=False, batch_form=str(form)), None
     try:
         classification = grading.classification(conn, att.attempt_id)
     except N1Error as exc:
-        return f'<p class="not-connected">{escape(exc.message)}</p>'
+        return f'<p class="not-connected">{escape(exc.message)}</p>', None
     try:
         batches = grading.list_batches(conn, att.exam_version_id)
     except Exception:  # バッチ一覧が読めなくても、1 人分の画面全体は出す（M9 の区分とバッチを走らせる口は残す）
         batches = []
-    return page.m9_section(att, classification, batches, request_id, connected=True, batch_form=str(form))
+    html = page.m9_section(att, classification, batches, request_id, connected=True, batch_form=str(form))
+    return html, isinstance(classification, dict)
+
+
+def _v1_m8(req: Request, conn, att) -> dict | None:
+    """v1 の試験にも M8 の欄を出す。L5 の review_view の m8 だけを使い、読めなければ None（まだない扱い）。"""
+    review_view = svc.for_ctx(req.ctx).review.review_view
+    if review_view is None:
+        return None
+    try:
+        return review_view(conn, att.attempt_id, resolver=common.resolver(req),
+                           machine_inputs=common.machine_inputs(req)).get("m8")
+    except N1Error:
+        return None
 
 
 def _rubric(req: Request, conn, att):
@@ -67,7 +83,8 @@ def student(req: Request) -> Response:
         grade = prof_data.student_grade(req, conn, att.attempt_id)
         rubric = grade["rubric"]
         if not rubric.has_items:
-            return common.html_response(title, back + head + page.v1_body(grade, att), user=user)
+            m8 = m8_page.m8_section(_v1_m8(req, conn, att), prof_data.m8_evidence(conn, att.attempt_id))
+            return common.html_response(title, back + head + page.v1_body(grade, att) + m8, user=user)
         request_id = common.new_request_id()
         services = svc.for_ctx(req.ctx)
         review_view = svc.require(services.review.review_view, t("nc_review"))
@@ -77,7 +94,7 @@ def student(req: Request) -> Response:
         for field in prof_data.PRESENTATION:
             if rubric.sub(prof_data.PRESENTATION[field]) is not None:
                 slide_levels[field] = {"current": prof_data.slide_current(
-                    rubric, grade["factors"], field, review["presentation"].get(field))}
+                    rubric, grade["state"]["professor_inputs"], field)}
         grading = services.grading
         get_ticket = services.change.get_ticket
         ticket = get_ticket(conn, att.attempt_id) if get_ticket is not None else None
@@ -95,9 +112,11 @@ def student(req: Request) -> Response:
             except N1Error as exc:
                 main.append(f'<p class="not-connected">{escape(exc.message)}</p>')
         main.append(m8_page.m8_section(review.get("m8"), prof_data.m8_evidence(conn, att.attempt_id)))
+        m9_classified = None
         if att.state in M9_STATES:
-            main.append(_m9_section(conn, services, att, request_id))
-        main.append(page.action_section(att, review, request_id))
+            m9_html, m9_classified = _m9_section(conn, services, att, request_id)
+            main.append(m9_html)
+        main.append(page.action_section(att, review, request_id, m9_classified))
         main.append(f'<p><a class="btn" href="/ui/attempts/{att.attempt_id}">{t("prof_open_record")}</a></p>')
         return common.html_response(title, "".join(main), user=user)
 

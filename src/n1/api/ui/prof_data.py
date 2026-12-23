@@ -97,15 +97,22 @@ def slide_level(rubric, field: str, choice: str) -> str:
     return str({"wrong": zero, "partly": half, "right": full}[choice])
 
 
-def slide_current(rubric, factors: dict, field: str, score: Any) -> str | None:
-    """教授が選んだ判定を、保存された点から読み戻す。"""
+def slide_current(rubric, professor_inputs: dict, field: str) -> str | None:
+    """教授が選んだ判定を、保存された段階（配点で換算する前の値）から読み戻す。
+
+    換算後の点で比べると、配点が 0 のとき全段階が 0 になり、最初の Wrong に化ける。
+    """
     sub = rubric.sub(PRESENTATION[field])
-    value = _num(score)
-    if sub is None or value is None:
+    stored = professor_inputs.get(sub.key) if sub is not None else None
+    if stored is None:
+        return None
+    try:
+        value = Fraction(stored)
+    except (TypeError, ValueError, ZeroDivisionError):
         return None
     zero, half, full = sub.levels()
     for choice, level in (("wrong", zero), ("partly", half), ("right", full)):
-        if level * factors[sub.key] == value:
+        if Fraction(level) == value:
             return choice
     return None
 

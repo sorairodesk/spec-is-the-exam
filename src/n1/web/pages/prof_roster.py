@@ -32,7 +32,7 @@ def roster_table(rows: list[dict], *, sort: str, descending: bool, exam: str | N
         hrefs.append(f"/ui/roster?sort={key}&dir={direction}{extra}")
     body = []
     for i, r in enumerate(rows, 1):
-        cells = [e(i), e(r["name"]), f'<span class="mono">{e(r["student_id"])}</span>',
+        cells = [e(r.get("no", i)),e(r["name"]), f'<span class="mono">{e(r["student_id"])}</span>',
                  _score(r["before"]), _score(r["after"]), _score(r["total"])]
         body.append((f"/ui/roster/{r['attempt_id']}", cells, bool(r["flagged"])))
     return link_table([t(k) for _, k in HEADERS], body, sort_hrefs=hrefs)
