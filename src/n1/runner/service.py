@@ -84,8 +84,9 @@ class PodmanRunner:
 
     name = "podman"
 
-    def __init__(self, data_dir: str | Path | None = None):
+    def __init__(self, data_dir: str | Path | None = None, retry_timeouts: bool = True):
         self.data_dir = data_dir
+        self.retry_timeouts = retry_timeouts  # False は検収用（時間切れのケースを再実行しない）
 
     def run(self, *, code_files, cases, limits_id, run_meta, contract, image_digest):
         m = _HEX64.match(image_digest or "")
@@ -93,6 +94,8 @@ class PodmanRunner:
             raise InvalidRequest("マニフェストの runner.image_digest が sha256 の Image ID ではない")
         kwargs = dict(code_files=code_files, case_scripts=[c.script for c in cases], limits_id=limits_id,
                       run_meta=run_meta, contract=contract, image=m.group(2))
+        if not self.retry_timeouts:
+            kwargs["retry_timeouts"] = False
         sock = remote.socket_path()
         if sock:
             res = remote.run_cases(sock, **kwargs)

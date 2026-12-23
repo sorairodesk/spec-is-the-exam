@@ -610,7 +610,7 @@ def parse_channel(chan: bytes, run_id: str, nonces: dict[str, str], run_nonce: s
 
 def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_id: str,
               run_meta: RunMeta, contract: bytes | None = None, image: str | None = None,
-              data_dir: str | os.PathLike | None = None) -> RunResult:
+              data_dir: str | os.PathLike | None = None, retry_timeouts: bool = True) -> RunResult:
     """worker 1 つ = Run 1 つ。ケースごとに worker 内で学生プロセスを作る。
 
     run_id・case_id は安全な識別子（^[A-Za-z0-9._-]{1,128}$、".." を含まない）でなければ ValueError。
@@ -620,6 +620,8 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     image は podman に渡すイメージ（タグか Image ID）。省略時は IMAGE。
     監督記録は <データディレクトリ>/runs/<run_id>/ に置く。データディレクトリは resolve_data_dir(data_dir)
     （環境変数 N1_DATA_DIR があればそれ、なければ data_dir、どちらもなければ ~/n1-data）。
+    retry_timeouts=False なら時間切れのケースを再実行しない（検収用）。どちらでも初回の時間切れは監督記録の
+    retry.first_outcomes に残る。再実行は run_id "<run_id>-retry1" の別の Run で、初回の Image ID に固定する。
     """
     if contract is None:
         contract = CONTRACT_PATH.read_bytes()
@@ -645,18 +647,32 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     timed_out = [c.case_id for c in res.cases if c.outcome == "case_timeout"]
     if not timed_out:
         return res
+    first_outcomes = {c: "case_timeout" for c in timed_out}
+    if not retry_timeouts:
+        # 検収（G4 の隔離検収）用。再実行しない。初回の時間切れは結果のまま残り、監督記録にも出す
+        rec.retry = {"enabled": False, "reason": "case_timeout", "cases": timed_out, "first_outcomes": first_outcomes}
+        _try_write(rdir, rec)
+        return res
+    # 再実行は独立した run_id を持つ（1 Run につき 1 破棄 worker）。イメージは初回の Image ID に固定する
+    retry_run_id = "%s-%s" % (run_id[:100], RETRY_DIR)
+    pinned = rec.image_digest.removeprefix("sha256:")
     retry_scripts = [s for s in case_scripts if s["case_id"] in timed_out]
-    res2, _rec2 = _run_once(case_scripts=retry_scripts, rdir=os.path.join(rdir, RETRY_DIR),
-                            extra_note="retry of %s: %s" % (run_id, ",".join(timed_out)), **common)
-    rec.retry = {"reason": "case_timeout", "cases": timed_out,
-                 "first_outcomes": {c: "case_timeout" for c in timed_out},
+    common2 = dict(common, run_id=retry_run_id, image=pinned)
+    res2, rec2 = _run_once(case_scripts=retry_scripts, rdir=os.path.join(rdir, RETRY_DIR),
+                           extra_note="retry of %s: %s" % (run_id, ",".join(timed_out)), **common2)
+    rec.retry = {"enabled": True, "reason": "case_timeout", "cases": timed_out, "first_outcomes": first_outcomes,
+                 "retry_run_id": retry_run_id, "first_run_id": run_id, "pinned_image": pinned,
+                 "first_image_digest": rec.image_digest, "second_image_digest": res2.image_digest,
                  "record": "%s/supervisor.json" % RETRY_DIR, "second_status": res2.status,
                  "second_infra_reason": res2.infra_reason,
                  "second_outcomes": {c.case_id: c.outcome for c in res2.cases}}
-    try:
-        _write_record(rdir, rec)
-    except OSError:
-        pass
+    if res2.status == "ok" and res2.image_digest != rec.image_digest:
+        res2 = RunResult(retry_run_id, "n1.run/v1", "infra_error",
+                         "retry image digest %s differs from first run %s" % (res2.image_digest, rec.image_digest),
+                         res2.image_digest, limits_id, res2.cases, res2.started_at_utc, res2.ended_at_utc,
+                         res2.supervisor_log_ref)
+        rec.retry["second_status"], rec.retry["second_infra_reason"] = res2.status, res2.infra_reason
+    _try_write(rdir, rec)
     if res2.status != "ok":
         reason = "retry of case_timeout cases %s failed: %s" % (",".join(timed_out), res2.infra_reason)
         return RunResult(run_id, "n1.run/v1", "infra_error", reason, res.image_digest, limits_id, res.cases,
@@ -665,6 +681,13 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     merged = tuple(second.get(c.case_id, c) if c.case_id in timed_out else c for c in res.cases)
     return RunResult(run_id, "n1.run/v1", "ok", None, res.image_digest, limits_id, merged,
                      res.started_at_utc, res2.ended_at_utc, res.supervisor_log_ref)
+
+
+def _try_write(rdir: str, rec: ContainerRecord) -> None:
+    try:
+        _write_record(rdir, rec)
+    except OSError:
+        pass
 
 
 def _run_once(*, code_files: dict[str, bytes], case_scripts: list[dict], lim: limits_mod.Limits, limits_id: str,
