@@ -152,7 +152,7 @@ class AttemptsTest(TempDirTest):
         with self.assertRaises(StateConflict) as ctx:
             self.go(AttemptState.PREDICTING, 4, "r4", effects=[])
         self.assertIn("変更票", str(ctx.exception))
-        self.assertEqual(self.count("snapshots"), 1)
+        self.assertEqual(self.count("snapshots"), 2)  # DRAFT0 と P1 だけ
         self.assertEqual(attempts.get_attempt(self.conn, "a1").state, AttemptState.REVISING)
 
     def test_predicting_with_pre_ticket_p2_snapshot_and_quiz_is_allowed(self):
