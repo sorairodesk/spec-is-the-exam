@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from n1.booking.zoom import normalize_zoom_url
 from n1.contracts import Forbidden, InvalidRequest, NotFound, StateConflict
+from n1.core import canonical
 from n1.core.db import new_id
 
 FORMATS = ("presentation", "interview")
@@ -26,6 +27,14 @@ _FMT = "%Y-%m-%dT%H:%M:%SZ"
 def utcnow() -> dt.datetime:
     """現在時刻（UTC）。テストでは差し替える。"""
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+def _audit(conn: sqlite3.Connection, actor_id: str, action: str, target: str, payload: dict, moment: str) -> None:
+    """予約の変更を、既存の監査記録（audit_events）に同じ取引で残す。"""
+    conn.execute(
+        "INSERT INTO audit_events(event_id, actor_id, action, target, payload_json, server_time_utc) VALUES (?,?,?,?,?,?)",
+        (new_id("ev_"), actor_id, action, target, canonical.dumps(payload).decode(), moment),
+    )
 
 
 def to_utc_text(value: dt.datetime) -> str:
@@ -64,6 +73,7 @@ class Slot:
     attempt_id: str | None = None
     student_id: str | None = None
     student_name: str | None = None
+    had_reservation: int = 0  # 解除済みを含め、予約が一度でもあった枠は消せない
 
     @property
     def is_booked(self) -> bool:
@@ -72,7 +82,8 @@ class Slot:
 
 _SLOT_SELECT = (
     "SELECT s.slot_id, s.course_id, s.format, s.starts_at_utc, s.ends_at_utc, s.zoom_url,"
-    " r.reservation_id, r.attempt_id, r.student_id, u.display_name AS student_name"
+    " r.reservation_id, r.attempt_id, r.student_id, u.display_name AS student_name,"
+    " EXISTS(SELECT 1 FROM booking_reservations h WHERE h.slot_id=s.slot_id) AS had_reservation"
     " FROM booking_slots s"
     " LEFT JOIN booking_reservations r ON r.slot_id=s.slot_id AND r.released_at_utc IS NULL"
     " LEFT JOIN users u ON u.user_id=r.student_id"
@@ -128,11 +139,17 @@ def create_slots(conn: sqlite3.Connection, course_id: str, professor_id: str, *,
     except ValueError as exc:
         raise InvalidRequest("zoom_url") from exc
     planned = plan_slots(range_start, range_end, slot_minutes, break_minutes)
-    if planned[0][0] <= (now or utcnow()):
-        raise InvalidRequest("past")
     ids = []
     conn.execute("BEGIN IMMEDIATE")
     try:
+        moment = to_utc_text(now or utcnow())  # 書き込みロックを取ってから時刻を読む
+        if to_utc_text(planned[0][0]) <= moment:
+            raise InvalidRequest("past")
+        # 同じ教授の既存の枠と時間帯が重なる枠は作れない（枠 ID の一意性では防げない）
+        for start, end in planned:
+            if conn.execute("SELECT 1 FROM booking_slots WHERE created_by=? AND starts_at_utc<? AND ends_at_utc>?",
+                            (professor_id, to_utc_text(end), to_utc_text(start))).fetchone():
+                raise StateConflict("slot overlaps")
         for start, end in planned:
             slot_id = new_id("slot_")
             conn.execute(
@@ -141,6 +158,9 @@ def create_slots(conn: sqlite3.Connection, course_id: str, professor_id: str, *,
                 (slot_id, course_id, format, to_utc_text(start), to_utc_text(end), link, professor_id),
             )
             ids.append(slot_id)
+            _audit(conn, professor_id, "booking.slot_created", slot_id,
+                   {"course_id": course_id, "format": format, "starts_at_utc": to_utc_text(start),
+                    "ends_at_utc": to_utc_text(end), "zoom_url": link}, moment)
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -159,12 +179,20 @@ def _professor_slot(conn: sqlite3.Connection, slot_id: str, professor_id: str) -
 
 
 def set_zoom_url(conn: sqlite3.Connection, slot_id: str, professor_id: str, zoom_url: str) -> None:
-    _professor_slot(conn, slot_id, professor_id)
     try:
         link = normalize_zoom_url(zoom_url)
     except ValueError as exc:
         raise InvalidRequest("zoom_url") from exc
-    conn.execute("UPDATE booking_slots SET zoom_url=? WHERE slot_id=?", (link, slot_id))
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        old = _professor_slot(conn, slot_id, professor_id)
+        conn.execute("UPDATE booking_slots SET zoom_url=? WHERE slot_id=?", (link, slot_id))
+        _audit(conn, professor_id, "booking.slot_link_changed", slot_id,
+               {"before": old.zoom_url, "after": link}, to_utc_text(utcnow()))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def delete_slot(conn: sqlite3.Connection, slot_id: str, professor_id: str) -> None:
@@ -177,6 +205,9 @@ def delete_slot(conn: sqlite3.Connection, slot_id: str, professor_id: str) -> No
                 "SELECT 1 FROM booking_reservations WHERE slot_id=?", (slot_id,)).fetchone() is not None:
             raise StateConflict("slot has reservations")
         conn.execute("DELETE FROM booking_slots WHERE slot_id=?", (slot_id,))
+        _audit(conn, professor_id, "booking.slot_deleted", slot_id,
+               {"course_id": slot.course_id, "starts_at_utc": slot.starts_at_utc, "ends_at_utc": slot.ends_at_utc},
+               to_utc_text(utcnow()))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -223,9 +254,9 @@ def reserve(conn: sqlite3.Connection, attempt_id: str, student_id: str, slot_id:
     2 人が同時に同じ枠を選ぶと、一方だけが成功し、もう一方は StateConflict になる。
     """
     attempt = _owned_attempt(conn, attempt_id, student_id)
-    moment = to_utc_text(now or utcnow())
     conn.execute("BEGIN IMMEDIATE")
     try:
+        moment = to_utc_text(now or utcnow())  # 書き込みロックを取ってから時刻を読む
         slot_row = conn.execute("SELECT * FROM booking_slots WHERE slot_id=?", (slot_id,)).fetchone()
         if slot_row is None or slot_row["course_id"] != attempt["course_id"]:
             raise NotFound("slot")
@@ -239,33 +270,40 @@ def reserve(conn: sqlite3.Connection, attempt_id: str, student_id: str, slot_id:
             if existing.starts_at_utc <= moment:
                 raise StateConflict("reservation started")
             conn.execute("UPDATE booking_reservations SET released_at_utc=? WHERE reservation_id=?", (moment, existing.reservation_id))
+            _audit(conn, student_id, "booking.reservation_released", existing.reservation_id,
+                   {"attempt_id": attempt_id, "slot_id": existing.slot_id, "reason": "changed"}, moment)
+        reservation_id = new_id("res_")
         try:
             conn.execute(
                 "INSERT INTO booking_reservations(reservation_id, slot_id, attempt_id, student_id, reserved_at_utc)"
-                " VALUES (?,?,?,?,?)", (new_id("res_"), slot_id, attempt_id, student_id, moment),
+                " VALUES (?,?,?,?,?)", (reservation_id, slot_id, attempt_id, student_id, moment),
             )
         except sqlite3.IntegrityError as exc:
             raise StateConflict("slot taken") from exc
+        _audit(conn, student_id, "booking.reserved", reservation_id,
+               {"attempt_id": attempt_id, "slot_id": slot_id}, moment)
+        booked = current_reservation(conn, attempt_id)  # 取引の中で返す枠を決める
+        assert booked is not None
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    booked = current_reservation(conn, attempt_id)
-    assert booked is not None
     return booked
 
 
 def cancel(conn: sqlite3.Connection, attempt_id: str, student_id: str, *, now: dt.datetime | None = None) -> None:
     _owned_attempt(conn, attempt_id, student_id)
-    moment = to_utc_text(now or utcnow())
     conn.execute("BEGIN IMMEDIATE")
     try:
+        moment = to_utc_text(now or utcnow())  # 書き込みロックを取ってから時刻を読む
         existing = current_reservation(conn, attempt_id)
         if existing is None:
             raise NotFound("reservation")
         if existing.starts_at_utc <= moment:
             raise StateConflict("reservation started")
         conn.execute("UPDATE booking_reservations SET released_at_utc=? WHERE reservation_id=?", (moment, existing.reservation_id))
+        _audit(conn, student_id, "booking.reservation_released", existing.reservation_id,
+               {"attempt_id": attempt_id, "slot_id": existing.slot_id, "reason": "cancelled"}, moment)
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
