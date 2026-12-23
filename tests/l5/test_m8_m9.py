@@ -282,6 +282,17 @@ class FinalizeGateTest(M9Base):
         self.fill("a1")
         self.ready_of("a1")
 
+    def test_review_view_exposes_finalize_blockers(self):
+        # §9.14：確定できるかは1つの関数で決め、review_view に can_finalize と finalize_blockers を必ず出す
+        from n1.grading import review
+        v = review.review_view(self.conn, "a1", machine_inputs=stub_machine_inputs)
+        self.assertEqual((v["can_finalize"], v["finalize_blockers"]), (False, ["m9_unclassified"]))
+        self.assertEqual(grade.finalize_blockers(self.conn, "a1", grade.current_grade(
+            self.conn, "a1", machine_inputs=stub_machine_inputs)), ["m9_unclassified"])
+        self.batch(now_jst())
+        v = review.review_view(self.conn, "a1", machine_inputs=stub_machine_inputs)
+        self.assertEqual((v["can_finalize"], v["finalize_blockers"]), (True, []))
+
     def test_needs_m9_classification(self):
         with self.assertRaises(StateConflict) as cm:
             self.final_of("a1")

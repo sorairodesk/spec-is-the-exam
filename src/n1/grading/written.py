@@ -194,7 +194,8 @@ def record_decision(
         raise Forbidden("判定できるのはコースの教授だけ")
     if item_id not in WRITTEN_ITEMS:
         raise InvalidRequest(f"item_id は {', '.join(WRITTEN_ITEMS)} のどれか")
-    if not isinstance(body, Mapping) or set(body) != {"choice"} or body["choice"] not in CHOICES:
+    if not isinstance(body, Mapping) or set(body) != {"choice"} \
+            or not isinstance(body["choice"], str) or body["choice"] not in CHOICES:
         raise InvalidRequest("本文は {choice: right|partly|wrong}")
     choice = body["choice"]
     body_sha = request_body_sha({"operation": DECISION_OPERATION, "attempt_id": attempt_id, "item_id": item_id, "choice": choice})

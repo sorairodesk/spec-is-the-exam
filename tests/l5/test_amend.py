@@ -263,6 +263,42 @@ class RecalcFinalTest(AmendBase):
                                                                "m9_review": out["m9_review"]})
 
 
+class RecalcOrderTest(AmendBase):
+    """§9.14：追記は承認の時点で適用する鍵と対象を固定する。前の追記が終わるまで次は再計算できない。"""
+
+    REVERT = {**BODY, "new_acceptance": {"change_keys": ["R3", "A2"], "keep_keys": ["A8", "A9"]},
+              "reason": "A3 の別解は誤りだった"}
+
+    def setUp(self):
+        super().setUp()
+        self.fill("a1")
+        self.ready_of("a1")
+        self.batch(jst_now(), now=FAR)
+        self.final_of("a1")
+        self.a, _ = self.approve()
+        self.b, _ = self.approve(self.REVERT, rid="am-2", count=1)
+        self.aid, self.bid = self.a["amendment"]["amendment_id"], self.b["amendment"]["amendment_id"]
+
+    def test_targets_fixed_at_approval(self):
+        rows = self.conn.execute("SELECT amendment_id, attempt_id FROM rubric_amendment_targets "
+                                 "ORDER BY amendment_id").fetchall()
+        self.assertEqual({(r["amendment_id"], r["attempt_id"]) for r in rows},
+                         {(self.aid, "a1"), (self.bid, "a1")})
+
+    def test_later_amendment_waits_for_earlier(self):
+        with self.assertRaises(StateConflict):
+            self.recalc(self.bid)
+        self.assertEqual(self.count("grades", "amendment_id IS NOT NULL"), 0)
+
+    def test_earlier_amendment_uses_its_own_key_even_after_revert(self):
+        out = self.recalc(self.aid)
+        r = out["results"][0]
+        self.assertEqual(F(r["m5_new"]["num"], r["m5_new"]["den"]), F(25, 3))
+        out = self.recalc(self.bid)
+        self.assertTrue(out["complete"])
+        self.assertEqual(F(out["results"][0]["m5_new"]["num"], out["results"][0]["m5_new"]["den"]), 10)
+
+
 class LiveNoticeTest(AmendBase):
     def test_before_final_student_sees_reason_only(self):
         resp, _ = self.approve()
@@ -363,10 +399,16 @@ class RoutesAmendTest(routes_test.RoutesM9Test):
 
         recalc = f"/amendments/{aid}/recalc"
         self.assertEqual(self.client("p1").post(recalc, json_body={}).status, 422)
-        self.assertEqual(self.client("p9").post(recalc, json_body={}, headers={"X-Request-Id": "rc0"}).status, 403)
-        r = self.client("p1").post(recalc, json_body={}, headers={"X-Request-Id": "rc1"})
+        self.assertEqual(self.client("p1").post(recalc, json_body={}, headers={"X-Request-Id": "rc0"}).status, 422)
+        self.assertEqual(self.post("p9", recalc, {}, req="rc0", rev=0).status, 403)
+        r = self.post("p1", recalc, {}, req="rc1", rev=0)
         self.assertEqual(r.status, 200, r.text)
         self.assertTrue(r.json()["complete"])
+        self.assertEqual(r.header("ETag"), '"1"')
+        again = self.post("p1", recalc, {}, req="rc1", rev=0)
+        self.assertEqual((again.status, again.header("Idempotent-Replay")), (200, "true"))
+        self.assertEqual(again.json(), r.json())
+        self.assertEqual(self.post("p1", recalc, {}, req="rc2", rev=0).status, 409)
         view = self.client("p1").get(f"/amendments/{aid}").json()
         self.assertTrue(view["sha256_ok"])
         self.assertEqual(view["recalc"]["done"], ["a1"])
