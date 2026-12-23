@@ -133,6 +133,18 @@ class TicketHttpTest(TicketBase):
         self.assertEqual(self.count("change_tickets"), 1)
         self.assertEqual(self.count("decisions"), 1)
 
+    def test_crlf_text_resend_with_new_request_id_is_idempotent_and_has_decision_id(self):
+        self.to_revising()
+        body = self.changed(cost="管理\r\n負担")
+        first = self.post(body, req="tk-1")
+        self.assertEqual(first.status, 201, first.text)
+        again = self.post(body, req="tk-2")
+        self.assertEqual(again.status, 200, again.text)
+        self.assertEqual(again.json()["ticket_id"], first.json()["ticket_id"])
+        self.assertEqual(again.json()["cost"], "管理\n負担")
+        self.assertTrue(first.json()["decision_id"])
+        self.assertEqual(again.json()["decision_id"], first.json()["decision_id"])
+
     def test_same_content_with_new_request_id_is_idempotent(self):
         self.to_revising()
         first = self.post(req="tk-1")
@@ -211,6 +223,10 @@ class TicketValidationTest(TicketBase):
     def test_reason_needs_a_requirement_id(self):
         self.reject(self.changed(reason="期間を設定値にする"), "reason-no-rid")
 
+    def test_reason_with_requirement_id_not_in_ledger_is_422(self):
+        self.reject(self.changed(affected=["R3"], reason="R99 のため期間を変更する"), "reason-unknown-r")
+        self.reject(self.changed(reason="R3 と R99 のため期間を変更する"), "reason-partly-unknown-r")
+
     def test_overlong_value(self):
         self.reject(self.changed(variant="あ" * 4001), "too-long")
 
@@ -257,3 +273,21 @@ class TicketModuleTest(TicketBase):
         ticket_mod.submit_ticket(self.conn, "a1", "s1", GOOD_TICKET, request_id="r1")
         self.assertTrue(ticket_mod.has_ticket(self.conn, "a1"))
         self.assertEqual(ticket_mod.get_ticket(self.conn, "a1")["variant"], GOOD_TICKET["variant"])
+
+    def test_legacy_attempt_with_p2_snapshot_and_no_ticket_needs_no_ticket(self):
+        """導入前に P2 を凍結した Attempt（P2 の snapshot があり変更票がない）は、変更票を求められない。"""
+        self.to_revising()
+        target = attempts.AttemptState.PREDICTING
+        self.assertIn("変更票", attempts.missing_evidence(self.conn, "a1", target))
+        self.conn.execute("INSERT INTO snapshots(snapshot_id, attempt_id, phase, git_ref) VALUES ('p2x','a1','P2','c')")
+        self.assertNotIn("変更票", attempts.missing_evidence(self.conn, "a1", target))
+
+    def test_new_attempt_without_ticket_and_snapshot_still_needs_ticket(self):
+        self.to_revising()
+        self.assertIn("変更票", attempts.missing_evidence(self.conn, "a2", attempts.AttemptState.PREDICTING))
+
+    def test_decisions_public_validation_names(self):
+        from n1.specgate import decisions
+        self.assertTrue(decisions.is_empty_value("なし"))
+        self.assertEqual(decisions.unknown_requirement_refs("R3 と R99", {"R3"}), ["R99"])
+        self.assertEqual(decisions.normalize_text(" ＡＢ "), "ab")

@@ -28,6 +28,21 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
 
 
+def normalize_text(text: str) -> str:
+    """比較用に正規化した文字列（NFKC・空白除去・casefold）。"""
+    return _norm(text)
+
+
+def is_empty_value(text: str) -> bool:
+    """「なし」と同じ扱いにする、中身のない値か。"""
+    return _norm(text) in {_norm(x) for x in _EMPTY_ALTERNATIVES}
+
+
+def unknown_requirement_refs(reason: str, known_requirements: set) -> list[str]:
+    """理由の本文の R の ID のうち、known_requirements（台帳の要件 ID）にないもの。"""
+    return [r for r in requirement_refs(reason) if r not in known_requirements]
+
+
 def requirement_refs(reason: str) -> list[str]:
     """理由の本文に出る R の ID（出た順、重複なし）。"""
     seen = []
