@@ -11,7 +11,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, choice, hidden, hint, panel, textarea, text_input
-from n1.web.display_en import student_text as en
+from n1.web.ja_en import quiz_text as en
 from n1.web.pages.student_change import MAX_REASON_CHARS
 from n1.web.services import get
 from n1.web.strings import t

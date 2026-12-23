@@ -1,0 +1,88 @@
+"""教授の画面に出る M9 の理由と 409 の文を、L5 の実際の文言で確かめる（日本語が残らない・内部名を出さない）。"""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+from n1.web.ja_en import error_text, m9_reason_text
+
+JAPANESE = re.compile("[　-ヿ㐀-鿿＀-￯]")
+
+M9_REASONS = (
+    "要確認なし",
+    "M8 ① が要確認",
+    "M8 ①・② が要確認",
+    "採点待ち（ORAL_PENDING）",
+    "M8 の記録がない",
+    "M8 の②を算出できない（理由なし）",
+    "締切より後に READY になった（次のバッチ）",
+)
+ERRORS = (
+    "READY へ進む採点が足りない: 口頭 q1 が未記録、p2_revision.spec_revision が未採点",
+    "READY へ進む採点が足りない: p1_judgment.stack_rationale が未判定（教授の判定がない）",
+    "確定できない（未判定・欠測）: p2_revision.spec_revision が未採点、p2_turn_decision が未採点",
+    "M9 の分類（①フラグか②抽選の母集団）に入っていない",
+    "READY のあとに成績が変わった。refresh_ready で M8 を取り直してから確定する",
+    "再計算が済んでいない改訂がある。再計算してから確定する: am_1、am_2",
+    "ORAL_PENDING から READY へは遷移できない",
+    "FINAL から FINAL へは遷移できない",
+    "FINAL の後は採点を変えない",
+    "READY では教授の枠を採点しない",
+    "revision が一致しない（現在 4）",
+    "確定できるのはコースの教授だけ",
+)
+
+
+class ErrorEnglishTest(unittest.TestCase):
+    def test_m9_reasons_become_english(self):
+        for raw in M9_REASONS:
+            with self.subTest(raw=raw):
+                self.assertIsNone(JAPANESE.search(m9_reason_text(raw)), m9_reason_text(raw))
+
+    def test_conflict_messages_become_english(self):
+        for raw in ERRORS:
+            with self.subTest(raw=raw):
+                shown = error_text(raw)
+                self.assertIsNone(JAPANESE.search(shown), shown)
+                self.assertNotIn("p2_revision.spec_revision", shown)
+                self.assertNotIn("p1_judgment.", shown)
+
+    def test_m9_panel_shows_english_reason(self):
+        from n1.web.pages.prof_m9 import m9_classification
+
+        for raw in M9_REASONS:
+            with self.subTest(raw=raw):
+                html = str(m9_classification({"category": "sample_pool", "reason": raw, "selected": True}))
+                self.assertIsNone(JAPANESE.search(html), html)
+
+    def test_error_note_and_error_page_show_english(self):
+        from n1.api.router import Request
+        from n1.api.ui import _common as common
+        from n1.api.ui._detail import error_note
+        from n1.contracts import StateConflict
+
+        for raw in ERRORS:
+            with self.subTest(raw=raw):
+                exc = StateConflict(raw)
+                self.assertIsNone(JAPANESE.search(str(error_note(exc))), str(error_note(exc)))
+
+                def handler(req, exc=exc):
+                    raise exc
+
+                response = common.page(handler)(None)
+                body = response.body.decode("utf-8") if isinstance(response.body, bytes) else str(response.body)
+                self.assertEqual(response.status, 409)
+                self.assertIsNone(JAPANESE.search(body), body)
+                self.assertNotIn("p2_revision.spec_revision", body)
+
+    def test_unknown_message_is_kept(self):
+        self.assertEqual(error_text("未知の文"), "未知の文")
+        self.assertEqual(m9_reason_text("未知の理由"), "未知の理由")
+
+    def test_internal_name_in_unknown_sentence_is_relabelled(self):
+        self.assertNotIn("p2_revision.spec_revision", error_text("未知: p2_revision.spec_revision"))
+
+
+if __name__ == "__main__":
+    unittest.main()

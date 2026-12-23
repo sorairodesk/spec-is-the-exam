@@ -188,7 +188,7 @@ class StubDay3FlowTest(UiTest):
         page = self.page()
         self.assertIn("mutation quiz (current)", page)
         for text in ("Problem 1", "Problem 2", "library_submission.py", "days = 21", "days = 22", "borrow", "変異で結果が変わるか",
-                     "最後の一覧の件数", "期限の検査", "捕まらない", "理由を説明する", 'name="p1_q2_1"', 'name="p2_q3"'):
+                     "Number of items in the last list", "期限の検査", "捕まらない", "理由を説明する", 'name="p1_q2_1"', 'name="p2_q3"'):
             self.assertIn(text, page)
         self.assertNotIn(SECRET_MARKER, page)
         self.assertNotIn("MUT-C2-A2-01", page)
@@ -489,7 +489,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         self.assertEqual(form_post(p1, "/ui/exam_versions/ev1/m9/batches", future).status, 409)
 
         page = self.page("p1")
-        for text in ("2. Draw population", "要確認なし", "Initial draw", "The cutoff of the second and later samples is 00:00 JST"):
+        for text in ("2. Draw population", "Nothing flagged", "Initial draw", "The cutoff of the second and later samples is 00:00 JST"):
             self.assertIn(text, page)
         self.assertIn(batch["cutoff_jst"], page)
         # バッチが 1 件あるので、次のバッチの締切の既定値は直前の 00:00 JST

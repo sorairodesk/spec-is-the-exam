@@ -8,6 +8,7 @@ from typing import Any
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, hidden, hint, not_connected
 from n1.web.format import JST
+from n1.web.ja_en import m9_reason_text
 from n1.web.strings import t
 
 M9_CATEGORIES = {"flag": "m9_cat_flag", "sample_pool": "m9_cat_pool", "excluded": "m9_cat_excluded"}
@@ -64,7 +65,7 @@ def m9_classification(cls: Any) -> Raw:
     return Raw(
         '<table>'
         f'<tr><th>{e(t("m9_col_category"))}</th><td>{e(_label(M9_CATEGORIES, cls.get("category")))}</td></tr>'
-        f'<tr><th>{e(t("m9_col_reason"))}</th><td>{e(cls.get("reason") or "—")}</td></tr>'
+        f'<tr><th>{e(t("m9_col_reason"))}</th><td>{e(m9_reason_text(cls.get("reason")) or "—")}</td></tr>'
         f'<tr><th>{e(t("m9_col_draw"))}</th><td>{e(selected)}</td></tr>'
         f'<tr><th>{e(t("m9_col_cutoff"))}</th><td class="mono">{e(cls.get("cutoff_jst"))}</td></tr>'
         f'<tr><th>{e(t("m9_col_batch"))}</th><td class="mono">{e(cls.get("batch_id"))}</td></tr>'
