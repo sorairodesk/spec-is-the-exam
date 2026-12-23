@@ -179,10 +179,11 @@ class FreezeWithSourceTest(ServiceTestBase):
         r = self.freeze_http(self.body(sub))
         self.assertEqual(r.status, 200, r.text)
         out = r.json()
-        self.assertEqual((out["state"], out["source"]), ("FROZEN", sub["source"]))
+        claimed = {**sub["source"], "verified": False}  # HTTP の本文の source は自己申告（§9.14）
+        self.assertEqual((out["state"], out["source"]), ("FROZEN", claimed))
         self.assertEqual(out["contract"]["runner"], "fake")
         store, commit = self.app.ctx.evidence, out["git_commit"]
-        self.assertEqual(store.read(commit, "submission_source.json"), canonical.dumps(sub["source"]))
+        self.assertEqual(store.read(commit, "submission_source.json"), canonical.dumps(claimed))
         self.assertEqual(store.read(commit, "code/pkg/impl.py").decode("utf-8"), SPLIT_CODE["pkg/impl.py"])
         self.assertEqual(store.read(commit, "tests/tests/unit/test_borrow.py").decode("utf-8"),
                          SPLIT_TESTS["tests/unit/test_borrow.py"])
@@ -238,9 +239,10 @@ class FreezeP2WithSourceTest(P2Flow):
             code_files=code, test_files=SPLIT_TESTS, store=self.app.ctx.evidence, contract_run=self.contract,
             runner="fake", source=source,
         )
-        self.assertEqual(final["source"], source)
+        trusted = {**source, "verified": True}  # サーバーが取り込んだもの
+        self.assertEqual(final["source"], trusted)
         store, commit = self.app.ctx.evidence, final["git_commit"]
-        self.assertEqual(json.loads(store.read(commit, "submission_source.json")), source)
+        self.assertEqual(json.loads(store.read(commit, "submission_source.json")), trusted)
         self.assertEqual(store.read(commit, "code/pkg/query.py").decode("utf-8"), SPLIT_CODE["pkg/query.py"])
 
 
