@@ -13,9 +13,11 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import uuid
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "src"))
@@ -47,6 +49,14 @@ def submission(version):
 class ReferenceCasesTest(unittest.TestCase):
     maxDiff = None
 
+    def setUp(self):
+        # 監督記録は常用のデータディレクトリに書かない（N1_DATA_DIR があればそちらを使う）
+        tmp = tempfile.TemporaryDirectory(prefix="n1l2ref-")
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"N1_DATA_DIR": os.environ.get("N1_DATA_DIR") or tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+
     def tearDown(self):
         # このテストの実行が作ったコンテナだけを見る（ほかのテスト・層の podman と並行しても誤検知しない）
         out = subprocess.run(["podman", "ps", "-a", "--filter", "name=" + MINE, "--format", "{{.Names}}"],
@@ -58,7 +68,7 @@ class ReferenceCasesTest(unittest.TestCase):
         idx = suite.load_index()
         self.assertEqual(len(cases), 30)
         res, verdicts = suite.run_suite(code_files=submission("p1"), cases=cases, limits_id=LID,
-                                        run_meta=RunMeta("ref-%s-p1-contract" % STAMP))
+                                        run_meta=RunMeta("ref-%s-p1-contract" % STAMP), retry_timeouts=False)
         self.assertEqual(res.status, "ok", res.infra_reason)
         scored = idx["p1_contract_scored_ids"]
         pre = idx["p1_precondition_ids"]
@@ -74,7 +84,7 @@ class ReferenceCasesTest(unittest.TestCase):
     def _card(self, suite_name, version):
         cases = suite.load_suite(suite_name)
         pr = suite.run_pair(before_files=submission("p1"), after_files=submission(version), cases=cases,
-                            limits_id=LID, run_id_prefix="ref-%s-%s" % (STAMP, suite_name))
+                            limits_id=LID, run_id_prefix="ref-%s-%s" % (STAMP, suite_name), retry_timeouts=False)
         self.assertTrue(pr.comparable, pr.problems)
         self.assertEqual(pr.before.image_digest, pr.after.image_digest)
         ok = {c.case_id: pr.classes[c.case_id] == EXPECT_CLASS[c.purpose] for c in cases}
