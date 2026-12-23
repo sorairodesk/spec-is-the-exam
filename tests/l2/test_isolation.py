@@ -79,7 +79,7 @@ def script(case_id, *calls):
 
 def run(tag, code, scripts, code_files=None):
     return run_cases(code_files=code_files or student(code), case_scripts=scripts, limits_id=LID,
-                     run_meta=RunMeta(rid(tag)))
+                     run_meta=RunMeta(rid(tag)), retry_timeouts=False)
 
 
 def record(res):
