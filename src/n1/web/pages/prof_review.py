@@ -233,7 +233,8 @@ def m9_section(att: Any, classification: Any, batches: list, request_id: str, *,
     return panel(t("prof_m9_head"), "".join(str(b) for b in body))
 
 
-BLOCKER_KEYS = {"m9_unclassified": "prof_blocker_m9_unclassified"}
+BLOCKER_KEYS = {"m9_unclassified": "prof_blocker_m9_unclassified",
+                "amendment_pending": "prof_blocker_amendment_pending"}
 
 
 def finalize_decision(review: dict, m9_classified: bool | None) -> tuple[bool, list[str]]:

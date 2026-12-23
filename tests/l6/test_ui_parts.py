@@ -123,6 +123,20 @@ class PartCssTest(UiTest):
         self.assertEqual(client.get("/ui/static/parts/ok.css").status, 200)
         self.assertNotIn("dir.css", client.get("/ui/").text)
 
+    def test_parts_folder_that_is_itself_a_symlink_is_refused(self):
+        root = self.with_parts({})
+        (root / "parts").rmdir()
+        outside = root.parent / (root.name + "-outside")
+        outside.mkdir()
+        self.addCleanup(lambda: [p.unlink() for p in outside.iterdir()] and None or outside.rmdir())
+        (outside / "example.css").write_text("SECRET-OUTSIDE{}", encoding="utf-8")
+        (root / "parts").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(layout.part_css_names(), [])
+        self.assertFalse(layout.is_servable(root / "parts" / "example.css"))
+        r = self.login("student").get("/ui/static/parts/example.css")
+        self.assertEqual(r.status, 404)
+        self.assertNotIn("SECRET-OUTSIDE", r.text)
+
     def test_existing_pages_have_no_part_links_when_folder_is_absent(self):
         page = self.login("student").get("/ui/").text
         self.assertIn("/ui/static/app.css", page)
