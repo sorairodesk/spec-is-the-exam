@@ -82,7 +82,11 @@ EVIDENCE_REQUIREMENTS: dict[AttemptState, list[tuple[str, str]]] = {
     ],
     AttemptState.PREDICTING: [
         # 設計 §2.2・§4 M1：転換時の判断（変更票）が要る（interfaces §9.10）。P2 の判断ログも同じ取引で書かれる
-        ("変更票", "SELECT 1 FROM change_tickets WHERE attempt_id=?"),
+        # 変更票の導入前に P2 を凍結した Attempt（変更票がないまま P2 の snapshot がある）は、遡って要求しない（§9.14）。
+        # 新しい Attempt は、変更票がないと freeze_p2 が snapshot を作らないので、この抜け道では通れない。
+        ("変更票",
+         "SELECT 1 FROM change_tickets WHERE attempt_id=?"
+         " UNION ALL SELECT 1 FROM snapshots WHERE attempt_id=? AND phase='P2'"),
         ("P2 の snapshot（親は P1）",
          "SELECT 1 FROM snapshots p2 JOIN snapshots p1 ON p1.snapshot_id=p2.parent_snapshot_id"
          " WHERE p2.attempt_id=? AND p2.phase='P2' AND p1.phase='P1' AND p1.attempt_id=p2.attempt_id"),

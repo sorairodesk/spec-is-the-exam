@@ -1,4 +1,4 @@
-"""変更票（M1 の転換時の判断ログ）。interfaces §9.10、設計 §2.2・§4 M1。
+"""変更票（M1 の転換時の判断ログ）。interfaces §9.10・§9.14、設計 §2.2・§4 M1。
 
 学生は REVISING のあいだ、P2 の凍結の前に、変更票を1件だけ確定する。同じ取引で decisions に phase='P2' の行を書く
 （traceability.md と既存の表示はこの行を読む）。自動の採点はしない。
@@ -35,13 +35,13 @@ _OPTION_KEYS = {"title", "cost"}
 
 def _is_empty_value(text: str) -> bool:
     """M1 の「なし」と同じ扱いにする値か。"""
-    return m1._norm(text) in {m1._norm(x) for x in m1._EMPTY_ALTERNATIVES}
+    return m1.is_empty_value(text)
 
 
 def _text(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise InvalidRequest(f"{name} が空")
-    text = value.strip()
+    text = canonical.normalize(value).strip()  # 保存と比較で同じ正準化（CRLF → LF）
     if len(text) > MAX_LEN:
         raise InvalidRequest(f"{name} が長すぎる（{MAX_LEN} 文字まで）")
     if _is_empty_value(text):
@@ -56,7 +56,12 @@ def ledger_ids(ledger: dict) -> set[str]:
     return out
 
 
-def validate(body: Any, known_ids: set[str]) -> dict:
+def requirement_ids(ledger: dict) -> set[str]:
+    """教員台帳にある R の ID。"""
+    return {r["id"] for r in ledger.get("requirements", [])}
+
+
+def validate(body: Any, known_ids: set[str], known_requirements: set[str] | None = None) -> dict:
     """本文を検証し、正規化した値を返す。不正は InvalidRequest（422）。"""
     if not isinstance(body, dict):
         raise InvalidRequest("本文は JSON オブジェクト")
@@ -73,7 +78,7 @@ def validate(body: Any, known_ids: set[str]) -> dict:
     if (not isinstance(raw_affected, list) or not raw_affected
             or any(not isinstance(x, str) or not x.strip() for x in raw_affected)):
         raise InvalidRequest("affected は R/AC の ID の文字列の配列（1件以上）")
-    affected = [x.strip() for x in raw_affected]
+    affected = [canonical.normalize(x).strip() for x in raw_affected]
     if len(set(affected)) != len(affected):
         raise InvalidRequest("affected に重複がある")
     unknown = sorted(x for x in affected if x not in known_ids)
@@ -89,7 +94,7 @@ def validate(body: Any, known_ids: set[str]) -> dict:
             raise InvalidRequest(f"options[{i}] は title と cost だけを持つオブジェクト")
         options.append({"title": _text(option["title"], f"options[{i}].title"),
                         "cost": _text(option["cost"], f"options[{i}].cost")})
-    if len({m1._norm(o["title"]) for o in options}) != OPTION_COUNT:
+    if len({m1.normalize_text(o["title"]) for o in options}) != OPTION_COUNT:
         raise InvalidRequest("options の title が重複している")
 
     rec = body["recommendation"]
@@ -100,6 +105,10 @@ def validate(body: Any, known_ids: set[str]) -> dict:
     refs = m1.requirement_refs(reason)
     if not refs:
         raise InvalidRequest("reason に要件 ID（R1 など）の参照が要る")
+    if known_requirements is not None:
+        unknown_refs = m1.unknown_requirement_refs(reason, known_requirements)
+        if unknown_refs:
+            raise InvalidRequest("reason が台帳にない要件を参照している: " + "、".join(unknown_refs))
     cost = _text(body["cost"], "cost")
     return {"variant": variant, "invariant": invariant, "affected": affected, "options": options,
             "recommendation": rec, "reason": reason, "cost": cost, "requirement_refs": refs}
@@ -188,14 +197,15 @@ def submit_ticket(
             raise RevisionConflict(f"revision が一致しない（現在 {att.revision}）")
 
         ev = get_exam_version(conn, att.exam_version_id)
-        known = ledger_ids(ExamMaterials(ev.manifest, resolver).ledger())
-        clean = validate(body, known)
+        ledger = ExamMaterials(ev.manifest, resolver).ledger()
+        clean = validate(body, ledger_ids(ledger), requirement_ids(ledger))
 
         existing = get_ticket(conn, attempt_id)
         if existing is not None:
             if not _same_content(existing, clean):
                 raise StateConflict("変更票は確定済み（別の内容には変えられない）")
-            response = {**existing, "revision": att.revision}
+            decision_id = _ticket_decision_id(conn, attempt_id)
+            response = {**existing, "decision_id": decision_id, "revision": att.revision}
             _store_idempotency(conn, attempt_id, request_id, body_sha, actor_id, response)
             conn.execute("COMMIT")
             return response, True
@@ -238,6 +248,14 @@ def submit_ticket(
         raise
     conn.execute("COMMIT")
     return response, False
+
+
+def _ticket_decision_id(conn: sqlite3.Connection, attempt_id: str) -> str | None:
+    """初回に変更票と同じ取引で書いた P2 の判断ログの ID。"""
+    row = conn.execute(
+        "SELECT decision_id FROM decisions WHERE attempt_id=? AND phase='P2' ORDER BY server_time_utc, decision_id LIMIT 1",
+        (attempt_id,)).fetchone()
+    return row["decision_id"] if row else None
 
 
 def get_ticket_by_id(conn: sqlite3.Connection, ticket_id: str) -> dict:
