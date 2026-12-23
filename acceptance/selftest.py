@@ -8,6 +8,7 @@ podman は、--image-digest を渡したときだけ使う。
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import hashlib
 import json
 import shutil
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,11 +24,14 @@ import common as c  # noqa: E402
 import g1  # noqa: E402
 import g4  # noqa: E402
 import g6  # noqa: E402
+import g6_class  # noqa: E402
+import serve_shifted  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent
 CANDIDATE = ""
 IMAGE = ""
+QUIET = {"runs": 0, "case_timeout": 0, "infra_error": 0}
 
 
 class StepDiffs(unittest.TestCase):
@@ -59,7 +64,23 @@ class ResultRules(unittest.TestCase):
         r.pre.true("前提", pre)
         for i, s in rows:
             r.row(i, s)
-        return r.finish()["verdict"]
+        return r.finish(QUIET)["verdict"]
+
+    def test_troubles_are_required(self):
+        """時間切れと基盤の失敗の件数を渡さないと、結果を作れない。"""
+        r = c.Result("X", "trial", {}, ["a"])
+        for bad in ({}, {"runs": 1, "case_timeout": 0}, {**QUIET, "case_timeout": None}):
+            with self.assertRaises(RuntimeError):
+                r.finish(bad)
+        doc = r.finish({"runs": 3, "case_timeout": 2, "infra_error": 1})
+        self.assertIn("case_timeout 2 件、infra_error 1 件（worker の Run 3 件）", c.markdown(doc, []))
+
+    def test_types_are_compared_deeply(self):
+        for a, b in (([1], [True]), ({"a": [1]}, {"a": [1.0]}), ({1: "x"}, {True: "x"}), ([0], [False]), ((1,), [1]), ({1}, {True})):
+            k = c.Checks()
+            k.eq("型", a, b)
+            self.assertEqual(k.status(), c.FAIL, (a, b))
+        self.assertTrue(c.same({"a": [1, None, "x"]}, {"a": [1, None, "x"]}))
 
     def test_only_all_pass(self):
         self.assertEqual(self.verdict([("a", c.PASS), ("b", c.PASS)]), c.PASS)
@@ -78,7 +99,46 @@ class ResultRules(unittest.TestCase):
             r = c.Result("X", "gate", {} if dirty is None else {"acceptance_dirty": dirty}, ["a"])
             r.pre.true("前提", True)
             r.row("a", c.PASS)
-            self.assertEqual(r.finish()["verdict"], want)
+            self.assertEqual(r.finish(QUIET)["verdict"], want)
+
+
+class Outputs(unittest.TestCase):
+    """結果の書き込み先。製品・期待値・封印した集合・ほかのファイルを上書きしないこと。"""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="n1-l7-out-", dir="/tmp"))
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def allowed(self, out, report=None, **kw):
+        try:
+            c.check_outputs(argparse.Namespace(src=kw.pop("src", SRC), out=Path(out), report=report and Path(report), **kw))
+        except SystemExit as exc:
+            self.assertEqual(exc.code, 2)
+            return False
+        return True
+
+    def test_places(self):
+        self.assertTrue(self.allowed(self.dir / "a.json", self.dir / "a.md"))
+        self.assertTrue(self.allowed(HERE.parent / "docs/reports/acceptance-zz.json"))
+        for bad in (SRC / "materials/expected/g4/g4.json", HERE.parent / "docs/reports/other.json", "/tmp/a.json", "/tmp/n1-l7-a.json",
+                    self.dir / "../x/a.json", self.dir / "a.txt", Path.home() / "a.json"):
+            self.assertFalse(self.allowed(bad), bad)
+        self.assertFalse(self.allowed(self.dir / "a.json", self.dir / "a.json"))
+        self.assertFalse(self.allowed(self.dir / "set/a.json", sealed=self.dir / "set"))
+        self.assertFalse(self.allowed(self.dir / "src/a.json", src=self.dir / "src"))
+
+    def test_existing_files_and_links(self):
+        f = self.dir / "a.json"
+        f.write_text('{"cases": []}', "utf-8")
+        self.assertFalse(self.allowed(f), "ほかのファイル")
+        f.write_text(json.dumps({"schema": "n1.acceptance/v1"}, indent=1), "utf-8")
+        self.assertTrue(self.allowed(f), "前の結果は上書きしてよい")
+        (self.dir / "hard.json").hardlink_to(f)
+        self.assertFalse(self.allowed(self.dir / "hard.json"))
+        (self.dir / "soft.json").symlink_to(self.dir / "none.json")
+        self.assertFalse(self.allowed(self.dir / "soft.json"))
+        (self.dir / "away").symlink_to(SRC / "materials")
+        self.assertFalse(self.allowed(self.dir / "away/new.json"))
 
 
 class G1Metrics(unittest.TestCase):
@@ -202,6 +262,56 @@ class G1Synthetic(unittest.TestCase):
         p, doc = self.run_g1(sealed=Path("/var/none"))
         self.assertEqual((p.returncode, doc), (2, None))
 
+    def refused(self, *extra, **kw):
+        p, doc = self.run_g1(*extra, **kw)
+        self.assertEqual((p.returncode, doc), (2, None), p.stderr[-500:])
+        self.assertIn("REFUSED", p.stderr)
+
+    def test_trial_refuses_sealed_hashes(self):
+        """公開の台帳のハッシュを合成の台帳に写すと、封印した集合を trial で開けてしまう。"""
+        public = g1.parse_ledger(c.git(SRC, "show", f"{g1.LEDGER_COMMIT}:{g1.LEDGER_PATH}"))
+        f = self.dir / "ledger.md"
+        text = f.read_text("utf-8")
+        f.write_text(text + f"| `{next(iter(public['files'].values()))}` | `spec-09.json` |\n", "utf-8")
+        self.refused()
+
+    def test_trial_refuses_links(self):
+        (self.dir / "link").symlink_to(self.set)
+        self.refused(sealed=self.dir / "link")
+        kept = self.dir / "kept.json"
+        (self.set / "spec-01.json").rename(kept)
+        (self.set / "spec-01.json").symlink_to(kept)
+        self.refused()
+        (self.set / "spec-01.json").unlink()
+        (self.set / "spec-01.json").hardlink_to(kept)
+        self.refused()
+
+    def test_phase_conflict(self):
+        """段階の指定が注釈と違うとき、黙ってどちらかを使わない。"""
+        self.refused("--phase-for", "spec-77.json=p1")
+        self.refused("--phase-for", "spec-01.json=p3")
+        real = json.loads((self.set / "annotation-01.json").read_text("utf-8"))["phase"]
+        _, doc = self.run_g1("--phase-for", "spec-01.json=" + ("p2" if real == "p1" else "p1"))
+        self.assertEqual((doc["verdict"], doc["total"]["judged"]), (c.FAIL, 28))
+
+    def test_duplicated_product_rule(self):
+        """製品が同じ規則を2度返したら、その仕様の判定を数えない。"""
+        def gate(spec, phase, *_):
+            return {"rules": [{"rule_id": r, "status": "pass"} for r in [*g1.RULES, "F01"]]}
+        res = c.Result("G1", "trial", {}, g1.ROWS)
+        ledger = g1.parse_ledger((self.dir / "ledger.md").read_text("utf-8"))
+        keys = {"rules": "rules", "rule": "rule_id", "status": "status"}
+        g1.evaluate(res, self.set, ledger, {}, "r", "d", keys, {}, gate)
+        self.assertEqual(len(res.extra["judgements"]), 0)
+        self.assertEqual(res.finish(QUIET)["verdict"], c.FAIL)
+
+    def test_unreadable_folder_hides_path(self):
+        """置き場所を読めないとき、パスを出さずに照合の失敗として残す。"""
+        k = c.Checks()
+        self.assertFalse(g1.check_hashes(k, self.dir / "secret-place", {"files": {}, "seal": ""}))
+        self.assertEqual(k.status(), c.FAIL)
+        self.assertNotIn("secret-place", json.dumps(k.items, ensure_ascii=False, default=str))
+
 
 class Broken(unittest.TestCase):
     """候補の写しを /tmp に作り、わざと壊して commit し、G2・G4 が FAIL になることを見る。"""
@@ -306,6 +416,18 @@ class G4Projection(unittest.TestCase):
         with self.assertRaises(ValueError):
             g4.project(steps, {"kind": "unknown"})
 
+    def test_script_must_be_the_fixed_one(self):
+        """worker に渡した台本が、行の台本と違うものでは合格にしない。"""
+        fixed = {"case_id": "MUT-1-YES", "steps": [{"op": "borrow", "n": 1}]}
+        self.assertTrue(g4.same_script([{"case_id": "other"}, dict(fixed)], "MUT-1-YES", fixed))
+        for sent in ([], [{"case_id": "other", "steps": fixed["steps"]}], [fixed, fixed], [{**fixed, "steps": []}],
+                     [{**fixed, "steps": [{"op": "borrow", "n": True}]}]):
+            self.assertFalse(g4.same_script(sent, "MUT-1-YES", fixed), sent)
+
+    def test_troubles(self):
+        rows = [{"runs": [{"case_timeout": 2, "status": "ok"}, {"case_timeout": 0, "status": "infra_error"}]}, {}]
+        self.assertEqual(g4.troubles(rows), {"runs": 2, "case_timeout": 2, "infra_error": 1})
+
 
 class G6Rules(unittest.TestCase):
     """サーバーを使わずに、G6 の行の決め方と点の計算を調べる。"""
@@ -314,7 +436,83 @@ class G6Rules(unittest.TestCase):
         r = c.Result("G6", "trial", {}, list(g6.ROWS))
         r.pre.true("前提", True)
         book.finish(r)
-        return {k: v["status"] for k, v in r.rows.items()}, r.finish()["verdict"]
+        return {k: v["status"] for k, v in r.rows.items()}, r.finish(QUIET)["verdict"]
+
+    def test_image_must_be_the_fixed_one(self):
+        """名前が別の Image を指していたら、サーバーを起動する前に止まる。"""
+        real, other = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+        with unittest.mock.patch.object(c, "image_id", return_value=other):
+            for digest in (real, "latest", "a" * 64, "sha256:" + "a" * 12):
+                with self.assertRaises(SystemExit):
+                    g6.fixed_image("localhost/x", digest)
+            self.assertEqual(g6.fixed_image("localhost/x", other), other)
+        with unittest.mock.patch.object(c, "image_id", return_value=None), self.assertRaises(SystemExit):
+            g6.fixed_image("localhost/x", real)
+
+    def test_over_limit(self):
+        """イメージや harness の起動の失敗を、無限ループを止めた証拠に数えない。"""
+        def run(reason):
+            return {"infra_reason": reason}
+        self.assertTrue(g6.over_limit([run(None)], [{"outcome": "case_timeout", "n": 3}]))
+        self.assertTrue(g6.over_limit([run("worker terminated: cause=cpu(cgroup); exit=137")], []))
+        for runs, cases in (([], []), ([run("supervisor: no such image")], []), ([run("worker terminated: cause=infra; exit=125")], []),
+                            ([run(None)], [{"outcome": "return", "n": 3}]), ([run(None)], [{"outcome": "case_timeout", "n": 0}]),
+                            ([run("worker terminated: cause=cpu(cgroup)"), run("supervisor: x")], [])):
+            self.assertFalse(g6.over_limit(runs, cases), (runs, cases))
+
+    def test_rejected_log(self):
+        """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
+        log = "x\nデモの教材の検証に失敗（1 件）: sha_mismatch:rules/ruleset.json\n"
+        self.assertEqual(g6_class.rejected(log), [("sha_mismatch", "rules/ruleset.json")])
+        self.assertIsNone(g6_class.rejected("Address already in use"))
+        self.assertIsNone(g6_class.rejected(log.replace("1 件", "2 件")))
+
+    def test_median(self):
+        self.assertIsNone(g6.median([]))
+        self.assertEqual([g6.median([g6.F(x) for x in v]) for v in ([5], [9, 1, 5], [4, 1], [1, 9, 2, 4])],
+                         [5, 5, g6.F(5, 2), 3])
+
+    def test_amended_points(self):
+        """別解 A1 を足すと、選んだ人は上がり、選ばなかった人は下がり、一致が0の人は変わらない（5·|S∩K|/|S∪K|）。"""
+        old, new = g6.C2_KEYS["change"], g6.C2_KEYS["change"] + ["A1"]
+        base = {**g6.PLAN["base"], "over": []}
+
+        def predict(plan, keys=None):
+            return g6.expected_points(plan, keys)["slots"]["P2-PREDICT"]
+        n = len(old)
+        self.assertEqual((predict(base), predict(base, new)), (10, 5 + g6.F(5 * n, n + 1)))
+        over = {**base, "over": ["A1"]}
+        self.assertEqual((predict(over), predict(over, new)), (5 + g6.F(5 * n, n + 1), 10))
+        none = {**base, "picked": ["A4"]}
+        self.assertEqual((predict(none), predict(none, new)), (5, 5))
+
+    def test_class_plan(self):
+        """授業の計画に、両方の source、要確認、抽選外が必ず入ること。"""
+        plans = g6_class.CLASS
+        kinds = {n: g6.expected_category(p) for n, p in plans.items()}
+        self.assertEqual({n for n, k in kinds.items() if k == "flag"}, {"m7"})
+        for source in ("student_revision", "reference"):
+            self.assertGreaterEqual(sum(p["source"] == source for p in plans.values()), 3)
+        self.assertGreater(sum(k == "sample_pool" for n, k in kinds.items() if n != "late"), 2)
+
+    def test_class_failure_reaches_every_row(self):
+        """授業が途中で止まったら、そこで照合するはずだった行をどれも PASS にしない。"""
+        b = g6.Book()
+        b.facts, b.logs, b.servers = {}, [], []
+        rows = ("G6-T1", "G6-T2", "G6-T5", "G6-T6")
+        for r in rows:
+            b.c[r].true("ほかの照合", True)
+        server = argparse.Namespace(stop=lambda: None, log=[])
+        with unittest.mock.patch.object(g6_class, "Server", return_value=server), \
+                unittest.mock.patch.object(g6_class, "run_class", side_effect=g6.Stop("途中で止まった")):
+            g6.section(b, "G6-T2", "複数人の授業", g6_class.classroom, b, argparse.Namespace(src=SRC), Path("/tmp"), None, "x", {})
+        self.assertEqual({b.c[r].status() for r in rows}, {c.FAIL})
+
+    def test_shifted_clock(self):
+        real = dt.datetime.now(dt.timezone.utc)
+        kind = serve_shifted.shifted(72)
+        self.assertAlmostEqual((kind.now(dt.timezone.utc) - real).total_seconds(), 72 * 3600, delta=5)
+        self.assertIsInstance(real, kind)
 
     def test_status_of_rows(self):
         b = g6.Book()
