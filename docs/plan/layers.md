@@ -125,3 +125,17 @@ M9 の統合後の追加（`3cd77b5` から切る。仕様は `interfaces.md` §
 | L7（Opus、実装とは別） | `layer/L7-review-fix3` | `acceptance/` |
 
 podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
+
+## 8. 12/23 22時からの回の割当（排他。§1・§5〜§7 より優先）
+
+#75〜#79 に付いた自動レビューの指摘を直し、利用者の決定（P2-6 の分類、空の提出）を実装する。採否と口は `interfaces.md` §9.19。各担当は最新の `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L0・L2（1担当、Sonnet） | `layer/L0-review-fix4` | `materials/tools/build_proposals.py` と、そのテスト（`tests/l1/` の該当ファイル）、`tests/l2/test_retry.py` |
+| L3（Sonnet） | `layer/L3-review-fix4` | `src/n1/specgate/`（`decisions.py` を除く）、`tests/l3/` |
+| L4（Sonnet） | `layer/L4-p2-6` | `src/n1/mutation/`、`tests/l4/` |
+| L5・L6（1担当、Sonnet） | `layer/L6-review-fix4` | `src/n1/web/`、`src/n1/api/ui/`、`tests/l5/test_v2_e2e.py`、`tests/l6/` |
+| L7（Opus、実装とは別） | `layer/L7-review-fix4` | `acceptance/` |
+
+podman を使うテストは L4 だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
