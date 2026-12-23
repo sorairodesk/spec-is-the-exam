@@ -51,6 +51,10 @@ def _split_params(value: str) -> tuple[str, dict[str, str]]:
                 raise InvalidRequest("multipart の部分の見出しの引用符が閉じていない")
             val = rest[i + 1:end]
             i = end + 1
+            while i < n and rest[i] in " \t":
+                i += 1
+            if i < n and rest[i] != ";":  # 引用符の後ろは ; か末尾だけ
+                raise InvalidRequest("multipart の部分の見出しの引用符のあとが壊れている")
         else:
             end = rest.find(";", i)
             end = n if end < 0 else end
@@ -139,7 +143,14 @@ def parse(body: bytes, content_type: str | None) -> list[Part]:
     parts: list[Part] = []
     while True:
         if body.startswith(b"--", pos):
-            return parts  # 終わりの区切り。後ろの付記（epilogue）は無視する
+            # 終わりの区切り。`--` のあとは空白（transport padding）と CRLF か本文の末尾。
+            # 付記（epilogue）は CRLF のあとだけ許し、無視する。
+            end = pos + 2
+            while end < len(body) and body[end] in b" \t":
+                end += 1
+            if end < len(body) and not body.startswith(_CRLF, end):
+                raise InvalidRequest("multipart の終わりの区切りが壊れている")
+            return parts
         # 区切りの行の末尾の空白（transport padding）は許す
         while pos < len(body) and body[pos] in b" \t":
             pos += 1

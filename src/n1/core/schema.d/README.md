@@ -16,5 +16,7 @@
 CREATE TABLE IF NOT EXISTS exam_points(...);
 ```
 
-- 指せるのは同じファイルで作る表だけ。`schema.sql` の表や、ほかのファイルの表を指すと `SchemaDError` で止める。
+- 指せるのは `db.py` の `MUTABLE_ALLOWED`（`booking_slots`・`booking_reservations`）にある表で、同じファイルで作るものだけ。ほかの表を指すと `SchemaDError` で止める。許可の追加は L1 の変更（interfaces §9.14）。
+- 表名は `schema.sql` の表と、ほかの `schema.d` のファイルの表とぶつかってはならない。`sqlite_` で始まる名前も使えない（`SchemaDError`）。
+- SQL は文字列・引用符・コメントを区別して文に分け、全ファイルを検査してから 1 つの取引で適用する。
 - 指定のない表は、これまでどおり追記のみ。
