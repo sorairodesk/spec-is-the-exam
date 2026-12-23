@@ -355,12 +355,17 @@ def my_containers():
 
 @unittest.skipUnless(have_image(), "worker image not built")
 class RetryPodmanTest(unittest.TestCase):
+    def make_data_dir(self):
+        tmp = tempfile.TemporaryDirectory(prefix="n1retrypm")
+        self.addCleanup(tmp.cleanup)
+        return tmp.name
+
     def test_retry_output_save_failure_leaves_no_container(self):
         contract = open(os.path.join(HERE, "dummy", "library_contract.py"), "rb").read()
         code = b"def init_library(**k): return None\ndef spin(**k):\n    while True: pass\n"
         scripts = [{"schema": "n1.case/v1", "case_id": "K-spin", "purpose": "F2P", "card": None, "ac_ids": [],
                     "steps": [{"call": "spin", "args": {}}]}]
-        tmp = tempfile.mkdtemp(prefix="n1retrypm")
+        tmp = self.make_data_dir()
         run_id = "retry-%s-full" % STAMP
         with mock.patch.dict(os.environ, {}), \
                 mock.patch.object(supervisor, "open", _full_disk_for(os.sep + supervisor.RETRY_DIR + os.sep + "K-"),
@@ -381,7 +386,7 @@ class RetryPodmanTest(unittest.TestCase):
         scripts = [{"schema": "n1.case/v1", "case_id": cid, "purpose": "F2P", "card": None, "ac_ids": [],
                     "steps": [{"call": call, "args": {}}]}
                    for cid, call in (("K-spin", "spin"), ("K-fine", "fine"))]
-        tmp = tempfile.mkdtemp(prefix="n1retrypm")
+        tmp = self.make_data_dir()
         run_id = "retry-%s" % STAMP
         with mock.patch.dict(os.environ, {}):
             os.environ.pop("N1_DATA_DIR", None)
