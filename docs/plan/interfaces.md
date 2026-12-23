@@ -557,3 +557,29 @@ PC が混むと、正しい答案の1ケースが実時間の上限（3秒）に
 - JSON はリポジトリの中に書けない。版の照合は開封の前に済ませる。封印時の一覧との一致を、合格の必須条件にする。
 - G6 の回答は、固定した教材と設計から作る。製品が返した鍵は回答に使わず、別に照合する。
 - 附表 T7 は、隔離できないときにコードが動かないことと、契約点が保留されることを照合する。この動作を合格とみなすかは STATUS.md の (d) の返事で決まるため、それまで行の結果は「未評価」とする。
+
+**統合のときに追認したこと**
+- スライド（L3）：GET は既存の ref を書き換えない。DB にある提出の ref が欠けているときだけ、GET で補ってよい。
+- 英語の表示（L6）：`src/n1/web/ja_en.py` は、ほかの層の日本語の文を表示の直前に英語にする表である。保存値と API の JSON は原文のままにする。ほかの層で利用者に見える文を足したら、この表にも足す。
+
+### 9.16 M9 の閲覧・読了の記録と、D2・D3 の表示（2026-12-23 午後）
+
+設計 §6.2 と §7 M9 の「実閲覧を記録し成績から分離」、「全Attempt数、各区分の人数、有効母数、ユニーク閲覧、読了、教員準備・口頭時間は別計測」が未実装だったため、次のとおり足す。
+
+**保存（L5、`schema.d/70-readings.sql`、どちらも追記のみ）**
+- `professor_views(attempt_id, professor_id, first_viewed_at_utc, created_at_utc, PRIMARY KEY(attempt_id, professor_id))`：初回だけ記録する。開き直しても行は増えない。
+- `professor_readings(reading_id PRIMARY KEY, attempt_id, professor_id, kind, minutes, recorded_at_utc, created_at_utc)`：`kind` は `read`（読了）・`prep`（準備の分数）・`oral`（口頭の分数）。`minutes` は `read` では NULL、ほかは 0〜600 の整数。
+
+**公開関数（L5、`src/n1/grading/readings.py`）**
+- `record_view(conn, attempt_id, *, professor_id) -> str`：初回閲覧の時刻を返す。
+- `record_reading(conn, attempt_id, *, kind, minutes=None, actor_id, request_id) -> dict`：そのコースの教授だけ。冪等は既存の `idempotency` を使い、同じ要求 ID で本文が違えば 409。`read` は、M9 で `flag` か `sample_pool` に分類したあとだけ受け付ける。1人の教授の `read` は1答案に1回だけ数える。分数は、教授・答案・種類ごとの最新の行を採る。
+- `reading_state(conn, attempt_id) -> dict`、`reading_summary(conn, exam_version_id) -> dict`：後者は、全 Attempt 数、`flag`・`sample_pool`（抽選で選ばれた数も）・`excluded`・未分類の人数、ユニーク閲覧（1人以上の教授が開いた Attempt 数）、読了した Attempt 数、準備と口頭の分数の合計（記録した Attempt 数を添える）。
+- 記録は Attempt の revision と状態を変えない。点、M8、M9 の分類と抽選、READY・FINAL の条件のどれにも使わない。FINAL のあとも記録できる。
+
+**表示（L6、教授だけ。文は英語）**
+- 1人分の画面：採点の状態で開いたときに `record_view` を呼ぶ。失敗しても画面は出す。`Mark as read` のボタン、準備と口頭の分数の欄、記録済みの内容を出す。点に使わないことを短く示す。
+- 一覧：試験版ごとに `reading_summary` を出す。有効母数は既存の M8 の集計の欄を使う。
+- D2：公開から初回閲覧までと、初回閲覧から改訂提出（P2 の snapshot）までを、別々の値で出す。延長は印で区別し、並べ替えや順位に使わない。欠けていれば N/A。
+- D3：固定 P2P のうち P1 で合格した数を分母、そのうち P2 でも合格した数を分子にする。分母0か、Run が揃わなければ N/A。`machine.py` の既存の比較の結果を使う。
+- 学生の画面と API には、どれも出さない。
+- D1（変更量の予測と実績）は今回入れず、未実装として STATUS.md に残す。

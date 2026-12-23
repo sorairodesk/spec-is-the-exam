@@ -92,3 +92,9 @@ G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）�
 | L7（Opus） | `layer/L7-review-fix2` | `acceptance/`、`docs/reports/acceptance-*.md` |
 
 podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は修正の統合後に別に行う。
+
+上の修正を統合したあとの追加（`766aeb1` から切る。仕様は `interfaces.md` §9.16）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L5・L6（1担当、Sonnet） | `layer/L5-m9-readings` | `src/n1/grading/readings.py`、`src/n1/grading/machine.py`（D3 の読み出しだけ）、`src/n1/core/schema.d/70-readings.sql`、`src/n1/web/`、`src/n1/api/ui/`、`tests/l5/`、`tests/l6/` |
