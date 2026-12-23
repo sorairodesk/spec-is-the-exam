@@ -127,6 +127,21 @@ def maintenance(p1_run, p2_run, ids: list[str], purpose: str) -> dict | None:
     return out
 
 
+def d3_value(maintenance: Mapping[str, Any] | None) -> dict | None:
+    """D3 維持：固定 P2P のうち P1 で合格した数（kept＋new_regression）が分母、P2 でも合格した数（kept）が分子。
+
+    maintenance は grade の state["machine"]["maintenance"]（上の maintenance の結果）。P2P の診断がない・
+    判定できないケースがある・分母が 0 なら None（N/A）。採点の結果には使わない。
+    """
+    p2p = (maintenance or {}).get("p2p")
+    if not isinstance(p2p, Mapping) or p2p.get("undetermined"):
+        return None
+    kept, regressed = int(p2p.get("kept", 0)), int(p2p.get("new_regression", 0))
+    if kept + regressed <= 0:
+        return None
+    return {"numerator": kept, "denominator": kept + regressed}
+
+
 def p1_trace_provider():
     """L3 の P1 追跡の関数。無ければ None（未接続）。"""
     try:

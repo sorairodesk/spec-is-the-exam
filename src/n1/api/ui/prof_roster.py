@@ -6,6 +6,7 @@ from n1.api.deps import open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import prof_data
+from n1.api.ui import prof_readings as readings
 from n1.contracts import Forbidden, N1Error
 from n1.web import services as svc
 from n1.web.pages import prof_m8 as m8_page
@@ -54,5 +55,6 @@ def roster(req: Request) -> Response:
         shown = [exam] if exam else versions
         main = (page.nav(exam_version_id=exam or (versions[0] if versions else None))
                 + str(page.roster_table(rows, sort=sort, descending=descending, exam=exam))
-                + _m8_summary(req, conn, shown))
+                + _m8_summary(req, conn, shown)
+                + readings.summary_for(req, conn, shown))
         return common.html_response(t("prof_roster_title"), main, user=user)

@@ -44,6 +44,8 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | grading.classification | classification(conn, attempt_id) -> dict or None（batch_id・category・reason・cutoff_jst・selected） | L5 n1.grading.m9 |
 | grading.p1_trace | p1_trace(conn, attempt_id) -> dict（confirmed・required・pending・items） | L3 n1.specgate（成績の P1-TRACE の内訳） |
 | grading.cohort_summary | cohort_summary(conn, exam_version_id) -> dict（sources→指標→{n, median}） | L5 n1.grading.m8（interfaces §9.12。一覧の参考集計） |
+| grading.record_view・record_reading・reading_state・reading_summary・timing_view | 教授の閲覧・読了・分数と D2 | L5 n1.grading.readings（interfaces §9.16） |
+| grading.d3_value | d3_value(maintenance) -> {numerator, denominator} or None | L5 n1.grading.machine（interfaces §9.16） |
 
 | written.submit_answer・latest_answer・record_decision | L5 n1.grading.written（選定理由の答えと、教授の判定） | U2 で追加 |
 | review.review_view・record_presentation・load_rubric | L5 n1.grading.review・rubric（教授の 1 人分） | U2 で追加 |
@@ -141,6 +143,12 @@ class GradingSlot:
     classification: Callable[..., Any] | None = None
     p1_trace: Callable[..., Any] | None = None
     cohort_summary: Callable[..., Any] | None = None
+    record_view: Callable[..., Any] | None = None
+    record_reading: Callable[..., Any] | None = None
+    reading_state: Callable[..., Any] | None = None
+    reading_summary: Callable[..., Any] | None = None
+    timing_view: Callable[..., Any] | None = None
+    d3_value: Callable[..., Any] | None = None
 
     @property
     def view_connected(self) -> bool:
@@ -242,6 +250,8 @@ GRADING_SOURCES = {
     "n1.grading.m9": ("run_batch", "list_batches", "batch_count", "classification"),
     "n1.specgate": ("p1_trace",),
     "n1.grading.m8": ("cohort_summary",),
+    "n1.grading.readings": ("record_view", "record_reading", "reading_state", "reading_summary", "timing_view"),
+    "n1.grading.machine": ("d3_value",),
 }
 
 
