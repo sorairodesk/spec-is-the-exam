@@ -26,6 +26,7 @@ from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
 from n1.grading import evidence, oral, points as points_mod, quiz, rubric as rubric_mod, written as written_mod
+from n1.grading import amend_targets as amend_targets_mod
 from n1.grading import keys as keys_mod
 from n1.grading import m8 as m8_mod
 from n1.grading import m9 as m9_mod
@@ -337,6 +338,7 @@ BLOCKER_PREDICTION = "prediction_not_fixed"
 BLOCKER_MISSING = "input_missing"
 BLOCKER_GRADE_CHANGED = "grade_changed_since_ready"
 BLOCKER_M9 = "m9_unclassified"
+BLOCKER_AMENDMENT_PENDING = "amendment_pending"
 
 
 def _finalize_checks(conn: sqlite3.Connection, att, state: Mapping) -> list[tuple[str, str]]:
@@ -344,6 +346,7 @@ def _finalize_checks(conn: sqlite3.Connection, att, state: Mapping) -> list[tupl
 
     - not_ready：READY ではない（この場合ほかは数えない）
     - prediction_not_fixed：影響予測が固定されていない
+    - amendment_pending：この答案を対象に含む承認済みの改訂で、再計算が済んでいないものがある（READY は止めない）
     - input_missing：口頭・Quiz・教授の枠・記述の判定・機械点のどれかが未判定
     - grade_changed_since_ready：最新の READY の成績と今の成績が違う（refresh_ready が要る）
     - m9_unclassified：M9 の①か②に入っていない
@@ -355,6 +358,10 @@ def _finalize_checks(conn: sqlite3.Connection, att, state: Mapping) -> list[tupl
         prediction_mod.require_prediction_fixed(conn, att.attempt_id)
     except StateConflict as exc:
         out.append((BLOCKER_PREDICTION, str(exc)))
+    pending_amendments = amend_targets_mod.pending_amendments(conn, att.attempt_id)
+    if pending_amendments:
+        out.append((BLOCKER_AMENDMENT_PENDING,
+                    "再計算が済んでいない改訂がある。再計算してから確定する: " + "、".join(pending_amendments)))
     missing = _missing_for_ready(state) + pending_slots(state["grade"])
     if missing:
         out.append((BLOCKER_MISSING, "確定できない（未判定・欠測）: " + "、".join(dict.fromkeys(missing))))

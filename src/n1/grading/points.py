@@ -19,6 +19,7 @@ from n1.core import attempts, canonical
 from n1.core.db import utc_now
 from n1.core.manifest import get_exam_version
 from n1.grading import rubric as rubric_mod
+from n1.grading._store import request_body_sha
 
 OPERATION = "points.save"
 
@@ -121,7 +122,8 @@ def save_points_replayed(
     rubric = rubric_mod.load(ev.manifest, resolver)
     points = rubric_mod.validate_points(rubric, body)  # v1 は 409、形・合計の違いは 422
     scope = f"points:{exam_version_id}"
-    body_sha = canonical.sha256({"operation": OPERATION, "exam_version_id": exam_version_id, "points": points})
+    # 冪等の判定は、正規化する前の本文で行う（{"points": …} で包んだ本文と、辞書そのままの本文は別の本文）
+    body_sha = request_body_sha({"operation": OPERATION, "exam_version_id": exam_version_id, "body": body})
     if conn.in_transaction:
         raise RuntimeError("save_points は取引の外から呼ぶ")
     if request_id is not None:
