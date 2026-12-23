@@ -98,3 +98,10 @@ podman を使うテストは L2 だけが回す。L7 は自己テストまでと
 | 担当 | ブランチ | 書いてよいパス |
 |---|---|---|
 | L5・L6（1担当、Sonnet） | `layer/L5-m9-readings` | `src/n1/grading/readings.py`、`src/n1/grading/machine.py`（D3 の読み出しだけ）、`src/n1/core/schema.d/70-readings.sql`、`src/n1/web/`、`src/n1/api/ui/`、`tests/l5/`、`tests/l6/` |
+
+M9 の統合後の追加（`3cd77b5` から切る。仕様は `interfaces.md` §9.17）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L3・L6（1担当、Sonnet） | `layer/L3-p1-compare` | `src/n1/specgate/service.py`、`src/n1/api/`（P1 側の Run を学生に出さない処理に限る）、`src/n1/web/`、`tests/l3/`、`tests/l5/`（比較の読み出しのテストの追加だけ）、`tests/l6/` |
+| L7（Opus、実装とは別） | `layer/L7-p1-compare` | `acceptance/` |
