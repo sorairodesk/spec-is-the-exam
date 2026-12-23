@@ -216,8 +216,8 @@ def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: b
 def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bool, slides_open: bool,
                slides_connected: bool, slides: dict | None, upload_connected: bool, github_connected: bool,
                spec: dict | None = None, spec_open: bool = False, spec_connected: bool = True,
-               ticket_missing: bool = False) -> str:
-    """5 段階目。P2 の仕様、main の再提出（P2）、発表用スライドの PDF。変更票が先（interfaces §9.10）。"""
+               ticket_missing: bool = False, code_done: bool = False) -> str:
+    """5 段階目。code_done は P2 のコードを提出（凍結）済みであること。P2 の仕様、main の再提出（P2）、発表用スライドの PDF。変更票が先（interfaces §9.10）。"""
     attempt = e(att.attempt_id)
     head = f'<h1>{e(t("submit_again_title"))}</h1>{deadline_line(att)}'
     spec_block = spec_card(att, request_id, spec, save_connected=spec_connected) if spec_open else ""
@@ -226,6 +226,8 @@ def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bo
     if code_open and ticket_missing:
         code = (f'<h2>{e(t("submit_again_code"))}</h2>'
                 f'<p><a class="btn btn-advance" href="/ui/attempts/{attempt}/ticket">{e(t("student_ticket_link"))}</a></p>')
+    elif not code_open and code_done:
+        code = f'<h2>{e(t("submit_again_code"))}</h2><p>{status_badge("ok", t("submit_repo_done"))}</p>'
     elif not code_open:
         code = f'<h2>{e(t("submit_again_code"))}</h2><p>{status_badge("na", t("submit_repo_not_open"))}</p>' \
                f'<p class="hint">{e(t("submit_again_code_state"))}</p>'

@@ -7,7 +7,7 @@
 | # | 扱い（Day 1 の暫定。Duet／ユーザーが覆せる） |
 |---|---|
 | D1 生成経路 | API クレジット枯渇のため、製品のコード生成は既定で「保存済み生成物の再生」とし、画面に再生であることを表示する（設計 §8 G6、附表「版と再生」）。生成は `GenerationProvider` の裏に置き、Claude API を呼ぶ実装は今回は作らない（`interfaces.md` §7）。 |
-| D2 役割 | 教材担当＝`materials-author`（Sonnet、`src/` を読まない別文脈）。G1 独立担当＝`holdout-sealer`（Sonnet、`src/`・辞書・開発 fixture を読まない別文脈）。実装担当＝`layer-implementer`（Sonnet、層ごとに別文脈）。Day 5 の検収担当は、実装した文脈と別の Opus サブエージェントにする。Astra は実装レビューで、検収の判定はしない。 |
+| D2 役割 | 教材担当＝`materials-author`（Opus、`src/` を読まない別文脈）。G1 独立担当＝`holdout-sealer`（Opus、`src/`・辞書・開発 fixture を読まない別文脈）。実装担当＝`layer-implementer`（Opus、層ごとに別文脈）。2026-12-22 11:00 に利用者の変更（main `441d33d`）で Sonnet から Opus に替えた。同日 15:46 に利用者の承認（main `a055296`）で、実装・教材・封印の3担当を Sonnet に戻した。アセンブラ、検収、最終ゲート、予備レビューは Opus のまま。Day 5 の検収担当は、実装した文脈と別の Opus サブエージェントにする。Astra は実装レビューで、検収の判定はしない。 |
 | D3 配備先 | thinkpad-server（podman 4.9.3、rootless、cgroup v2）。Day 1 に L2 が永続ディスク・隔離・強制終了を実測する。不合格なら設計 §9 の縮退分岐を STATUS に記録する。 |
 | D4 リポジトリ | `sorairodesk/spec-is-the-exam`（本リポジトリ）。 |
 | D5 A案判断 | 12/24 18:00 に材料を STATUS.md へ書き、同日夜にユーザーが判断する。 |
@@ -24,11 +24,12 @@
 | L2 隔離実行 | worker イメージ、監督、資源上限と強制終了・回収、ケースごとの子プロセス、構造化結果チャネル、Run 記録、契約ケースの実行と F2P/P2P 判定、M4 用の元版／変異版の並行 Run | `src/n1/runner/`、`runner/`（Containerfile・worker 内ハーネス）、`tests/l2/`、`docs/reports/isolation-poc-*.md` | §3.2（安全と再現性・隔離）・§5 前半（F2P/P2P）、レビュー P2-2・P2-6 | L1 の `n1.contracts`・`core.db`、L0 の `library_contract.py` と契約ケース |
 | L3 仕様ゲート・生成 | 仕様文書の解析、F01–F14、M1 判断ログ、M2 生成ガード、M7 表示、M3 行列（AST 突合）、`traceability.md` 再生成、`GenerationProvider`（再生） | `src/n1/specgate/`、`src/n1/generation/`、`src/n1/api/routes_spec.py`、`tests/l3/` | §4・§3.2（生成の許可）・§8 G2（F01–14 の42件） | L0 の辞書・規則版・開発 fixture、L1 |
 | L4 変更・変異 | 変更公開・閲覧記録、影響予測と M5 採点、MutationTemplate の検証、AST 変換4種、witness、参照フォールバックと `fallback_reason`、Quiz と Q1–Q3 採点 | `src/n1/change/`、`src/n1/mutation/`、`src/n1/api/routes_change.py`、`tests/l4/` | §2.2・§5・§5.1、P2-1・P2-6 | L0・L1・L2 |
-| L5 採点・診断 | Grade と各枠の算式（有理数）、口頭記録と三点照合、M8①②、M9 分類・バッチ・抽選、RubricAmendment と再計算 | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`tests/l5/` | §3.1（別解）・§6・§6.1・§6.2、P2-3・P2-7・P3-4・P3-7 | L0・L1・L4 |
-| L6 UI | 学生画面・教授画面（最小 UI）、テンプレートと静的ファイル | `src/n1/web/`、`src/n1/api/routes_ui.py`、`tests/l6/` | §3.2（画面）・§4 M3 表示・§5.1 表示・§6.2 表示 | L1・L3〜L5 の service |
+| L5 採点・診断 | Grade と各枠の算式（有理数）、口頭記録と三点照合、M8①②、M9 分類・バッチ・抽選、RubricAmendment と再計算 | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`tests/l5/` | §3.1（別解）・§6・§6.1・§6.2、P2-3・P2-7・P3-4・P3-7 | L0・L1・L2・L3・L4（L2・L3 は 12/22 15:46 の利用者の承認で追認） |
+| L6 UI | 学生画面・教授画面（最小 UI）、テンプレートと静的ファイル | `src/n1/web/`、`src/n1/api/routes_ui.py`、`src/n1/api/ui/`、`src/n1/booking/`、`src/n1/core/schema.d/40-booking.sql`、`tests/l6/` | §3.2（画面）・§4 M3 表示・§5.1 表示・§6.2 表示 | L1・L3〜L5 の service |
+| L6-UI0 画面の土台（12/22 追加） | 色と部品の CSS、ページの枠、部品、文言の置き場、画面ごとのファイル分け（`ui.md` §2 の U0） | `src/n1/web/`、`src/n1/api/routes_ui.py`、`src/n1/api/ui/`（新設）、`tests/l6/` | `ui.md` 全体、§3.2（画面） | L1・L3〜L5 の service。U0 のあいだ、旧 L6 は `src/n1/web/`・`routes_ui.py` を書かない |
 | L7 検収 | G1 開封、G2 57件・G4 5行・G6 と附表の実行器と結果表 | `acceptance/`、`docs/reports/acceptance-*.md` | §8 | 全層。Day 5 に実装と別の担当が走らせる |
 
-注：`src/n1/api/app.py`・`deps.py`・`errors.py` は L1。各層の HTTP は自分の `routes_*.py` に書き、L1 の `app.py` がモジュール名の一覧から読み込む（`interfaces.md` §8）。DB のスキーマ（`src/n1/core/schema.sql`）は L1 だけが書く。列の追加が要る層は、アセンブラに報告し、アセンブラが `interfaces.md` を改訂して L1 に戻す。
+注：`src/n1/api/app.py`・`deps.py`・`errors.py` は L1。各層の HTTP は自分の `routes_*.py` に書き、L1 の `app.py` がモジュール名の一覧から読み込む（`interfaces.md` §8）。DB のスキーマ（`src/n1/core/schema.sql`）は L1 だけが書く。機能ごとの表（`src/n1/core/schema.d/<番号>-<名前>.sql`）は、その機能の層が自分のファイルだけを書く（`ui.md` §6）。列の追加が要る層は、アセンブラに報告し、アセンブラが `interfaces.md` を改訂して L1 に戻す。
 
 ## 2. 共通の決まり（全層のプロンプトに入れる）
 
@@ -60,3 +61,19 @@
 | C2/C1/C6 の適格＋影響集合 | 3 | L0 | L4 | L7 |
 
 G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）、実行 L7（隔離 CLI）。
+
+## 5. 12/23 の修正の回の割当（排他。§1 より優先）
+
+自動レビュー（#27〜#57）の指摘を直す。採否は `interfaces.md` §9.14。各担当は `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L1 | `layer/L1-review-fix` | `src/n1/core/db.py`、`src/n1/api/multipart.py`、`tests/l1/` |
+| L3 | `layer/L3-review-fix` | `src/n1/specgate/`（`decisions.py` を除く）、`src/n1/api/routes_spec.py`、`tests/l3/` |
+| L4 | `layer/L4-review-fix` | `src/n1/change/`、`src/n1/specgate/decisions.py`、`src/n1/core/attempts.py`（変更票の条件だけ）、`tests/l4/` |
+| L5 | `layer/L5-review-fix` | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`src/n1/api/routes_change.py`（予測の採点の表示だけ）、`src/n1/core/schema.d/` の L5 のファイル、`tests/l5/` |
+| L6 学生 | `layer/L6-review-fix-student` | `src/n1/web/pages/{student,submit,booking}_*.py`、`src/n1/api/ui/{student,submit,booking}_*.py`、`src/n1/web/strings_{student,submit,booking}.py`、`src/n1/web/static/parts/{student,submit,booking}*.css`、`src/n1/booking/`、`src/n1/core/schema.d/40-booking.sql`、`tests/l6/{student,submit,booking}/` |
+| L6 教授 | `layer/L6-review-fix-prof` | `src/n1/web/`・`src/n1/api/ui/`・`tests/l6/` のうち、L6 学生のパスを除いた残り |
+| L2 | `layer/L2-load-flake`（#56 の続き） | `src/n1/runner/`、`tests/l2/` |
+| L0 | `layer/L0-proposals-guard` | `materials/tools/build_proposals.py` と、それが読む本文ハッシュの固定ファイル |
+| L7（Opus） | `layer/L7-acceptance`（#53 の続き） | `acceptance/`、`docs/reports/acceptance-*.md` |

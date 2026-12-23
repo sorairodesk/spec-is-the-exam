@@ -6,6 +6,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e, join_raw
 from n1.web.components import advance_button, button, hidden, hint, not_connected, select
+from n1.web.display_en import staff_text
 from n1.web.format import jst
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.pages.student_change import MAX_REASON_CHARS  # noqa: F401  (再エクスポート用)
@@ -169,7 +170,7 @@ def oral_panel(att: Any, card: dict, request_id: str, *, record_connected: bool)
         ]
         for v in variants.get(q) or []:
             form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> '
-                        f'<span class="mono">{e(get(v, "id"))}</span> {e(get(v, "text"))}</label><br>')
+                        f'<span class="mono">{e(get(v, "id"))}</span> {e(staff_text(get(v, "text")))}</label><br>')
         form.append("</fieldset>")
         for name, label_key in names:
             form.append(f'<label>{e(t(label_key))} {select("part_" + name, ORAL_LEVELS)}</label> ')

@@ -6,7 +6,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import link_button, link_table, hint
-from n1.web.pages.student_quiz import score_text
+from n1.web.pages.prof_reasons import score_label as score_text
 from n1.web.strings import t
 
 HEADERS = (("no", "prof_col_no"), ("name", "prof_col_name"), ("id", "prof_col_id"),

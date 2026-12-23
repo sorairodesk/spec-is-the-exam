@@ -24,7 +24,7 @@ EN: dict[str, str] = {
     "booking_join_closed": "This slot has ended.",
     "booking_join_no_link": "The Zoom link has not been set yet.",
     "booking_not_yet": "Not yet. Booking opens after you submit again and finish the quick check.",
-    "booking_state_conflict": "Booking is not open yet (state {state}).",
+    "booking_state_conflict": "Booking is not open yet (now: {state}).",
     "booking_no_reservation": "You have not picked a time yet.",
     "booking_pick_a_time": "Pick a time",
     # ---------------------------------------------------------------- professor: Schedule

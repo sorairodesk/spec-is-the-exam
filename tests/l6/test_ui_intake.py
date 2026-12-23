@@ -179,8 +179,8 @@ class P1IntakeTest(UiTest):
         self.assertNotIn("multipart/form-data", page)
         self.assertNotIn('name="folder"', page)
         self.assertNotIn('name="github_url"', page)
-        self.assertIn("Upload intake (L1, L3): Not connected", page)
-        self.assertIn("Fetching from GitHub (L3): Not connected", page)
+        self.assertIn("Upload intake: Not connected", page)
+        self.assertIn("Fetching from GitHub: Not connected", page)
         self.assertIn('name="code"', page)
 
     def test_folder_upload_is_passed_to_from_entries_and_freeze(self):
