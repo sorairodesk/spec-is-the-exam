@@ -88,7 +88,7 @@ G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）�
 | L3 | `layer/L3-review-fix2` | `src/n1/specgate/`（`decisions.py` を除く）、`src/n1/api/routes_spec.py`、`tests/l3/` |
 | L5 | `layer/L5-review-fix2` | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`src/n1/core/schema.d/` の L5 のファイル、`tests/l5/` |
 | L6（学生・教授・予約を1担当） | `layer/L6-review-fix2` | `src/n1/web/`、`src/n1/api/ui/`、`src/n1/booking/`、`tests/l6/` |
-| L2 | `layer/L2-load-flake`（#56 の続き。承認まで統合しない） | `src/n1/runner/`、`tests/l2/` |
+| L2 | `layer/L2-load-flake`（#56 の続き。12/23 15:10 に承認済み。`integration` に取り込む） | `src/n1/runner/`、`tests/l2/` |
 | L7（Opus） | `layer/L7-review-fix2` | `acceptance/`、`docs/reports/acceptance-*.md` |
 
 podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は修正の統合後に別に行う。
