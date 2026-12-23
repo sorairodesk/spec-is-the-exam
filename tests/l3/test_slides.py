@@ -129,7 +129,7 @@ class StoreTest(SlidesBase):
         self.assertTrue(g.header("Content-Disposition").startswith("attachment"))
         self.assertEqual(g.header("X-Content-Type-Options"), "nosniff")
         store = self.app.ctx.evidence
-        commit = store.resolve(f"refs/attempts/{self.aid}/SLIDES")
+        commit = store.resolve(f"refs/attempts/{self.aid}/SLIDES-1")
         self.assertIsNotNone(commit)
         self.assertEqual(store.read(commit, "slides.pdf"), PDF_A)
 
@@ -156,7 +156,9 @@ class StoreTest(SlidesBase):
         self.assertNotEqual(first["sha256"], second["sha256"])
         self.assertEqual(self.get().body, PDF_B)
         store = self.app.ctx.evidence
-        new = store.resolve(f"refs/attempts/{self.aid}/SLIDES")
+        old = store.resolve(f"refs/attempts/{self.aid}/SLIDES-1")
+        new = store.resolve(f"refs/attempts/{self.aid}/SLIDES-2")
+        self.assertEqual(store.read(old, "slides.pdf"), PDF_A)  # 前の版の ref は動かない
         parents = store._git("rev-list", "--parents", "-n", "1", new).decode().split()[1:]
         self.assertEqual(len(parents), 1)
         self.assertEqual(store.read(parents[0], "slides.pdf"), PDF_A)  # 前の版が残る
@@ -179,7 +181,7 @@ class StoreTest(SlidesBase):
         self.revising()
         self.post(PDF_A)
         store = self.app.ctx.evidence
-        ref = f"refs/attempts/{self.aid}/SLIDES"
+        ref = f"refs/attempts/{self.aid}/SLIDES-1"
         store._git("update-ref", "-d", ref)
         self.assertIsNone(store.resolve(ref))
         self.assertEqual(self.get().body, PDF_A)
@@ -190,7 +192,7 @@ class StoreTest(SlidesBase):
         before = self.rows("SELECT state, revision FROM attempts WHERE attempt_id=?", self.aid)
         self.post(PDF_A)
         self.assertEqual(self.rows("SELECT state, revision FROM attempts WHERE attempt_id=?", self.aid), before)
-        self.assertTrue(evidence.ref_name(self.aid, "SLIDES").endswith("/SLIDES"))
+        self.assertTrue(evidence.ref_name(self.aid, "SLIDES-1").endswith("/SLIDES-1"))
         self.assertEqual(slides.PHASE, "SLIDES")
 
 

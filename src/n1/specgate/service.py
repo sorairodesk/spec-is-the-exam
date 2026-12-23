@@ -279,17 +279,34 @@ def _encode(files: dict) -> dict:
 SOURCE_PATH = "submission_source.json"
 
 
-def _source(value) -> dict | None:
-    """提出の出どころ（intake の Submission の source）。None か正規 JSON にできるオブジェクト。"""
+def _source(value, *, verified: bool = True) -> dict | None:
+    """提出の出どころ（intake の Submission の source）。None か正規 JSON にできるオブジェクト。
+
+    verified は、サーバーが取り込んだもの（ZIP・フォルダ・GitHub）なら True、HTTP の本文で渡された自己申告なら
+    False（interfaces §9.14）。値に verified があっても使わず、呼び出し側の指定で置き換える。
+    """
     if value is None:
         return None
     if not isinstance(value, dict):
         raise InvalidRequest("source はオブジェクト")
+    value = {**value, "verified": bool(verified)}
     try:
         canonical.dumps(value)
     except (TypeError, ValueError) as exc:
         raise InvalidRequest(f"source を正規 JSON にできない: {exc}") from exc
     return value
+
+
+def _stored_source(store: EvidenceStore, commit: str, fallback: dict | None) -> dict | None:
+    """凍結版の commit に残っている source。途中で止まった凍結の snapshot を使い直すとき、新しく渡された
+    source ではなく、すでにある commit のものを応答に出す（interfaces §9.8 の冪等・§9.14）。"""
+    if fallback is None:
+        return None
+    try:
+        stored = json.loads(store.read(commit, SOURCE_PATH))
+    except (EvidenceError, ValueError):
+        return None
+    return stored if isinstance(stored, dict) else None
 
 
 def _freeze_body(spec_json, code_files: dict, test_files: dict, source: dict | None) -> dict:
@@ -430,7 +447,7 @@ def _settle(stored: dict, issue: str) -> tuple[dict, bool]:
 def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore,
               require_tests: bool = True, contract_run=None, runner=None,
-              source: dict | None = None) -> tuple[dict, bool]:
+              source: dict | None = None, source_verified: bool = True) -> tuple[dict, bool]:
     """凍結の本体。戻り値は (応答, 再送かどうか)。
 
     判断ログ（P1）は先に確定しておく（足りなければ L1 の transition が 409）。
@@ -444,12 +461,14 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     2・3 で止まっても AUTHORING のままで、同じ中身の再送は 1 の行を使い直して続きから進む。
     contract_run は L2 の関数の差し替え（テスト用）、runner は contract_run に渡す runner。
     source は提出の出どころ（intake の Submission の source）。渡せば commit に submission_source.json を置く。
+    source_verified は、HTTP の本文の自己申告なら False（verified: false を付ける）。再送で commit がすでにあれば、
+    応答の source はその commit のもの。
     """
     att = attempts.get_attempt(conn, attempt_id)
     _require_owner(att, actor_id)
     code_files = _text_files(code_files, "code_files", allow_empty=False)
     test_files = _text_files(test_files, "test_files", allow_empty=not require_tests)
-    source = _source(source)
+    source = _source(source, verified=source_verified)
     body_sha = sha_of(_freeze_body(spec_json, code_files, test_files, source))
     operation = attempts.operation_name(AttemptState.FROZEN)
 
@@ -511,7 +530,7 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "contract": contract,
     }
     if source is not None:
-        response["source"] = source
+        response["source"] = _stored_source(store, commit, source) or source
     issue = new_id("iss_")
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
@@ -615,7 +634,7 @@ def require_p2_editable(conn, att: Attempt) -> None:
 def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
               spec_json, code_files, test_files, store: EvidenceStore, require_tests: bool = True,
               contract_run=None, runner=None, quiz_runner=None, prepare=None,
-              materials_resolver=None, source: dict | None = None) -> tuple[dict, bool]:
+              materials_resolver=None, source: dict | None = None, source_verified: bool = True) -> tuple[dict, bool]:
     """REVISING -> PREDICTING（P2 の凍結）。戻り値は (応答, 再送かどうか)。
 
     設計 §3.2「P2を不変保存し、YES/NOのペアと鍵参照が揃ってから遷移」。手順は次のとおり。
@@ -635,7 +654,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
     _require_owner(att, actor_id)
     code_files = _text_files(code_files, "code_files", allow_empty=False)
     test_files = _text_files(test_files, "test_files", allow_empty=not require_tests)
-    source = _source(source)
+    source = _source(source, verified=source_verified)
     body_sha = sha_of(_freeze_body(spec_json, code_files, test_files, source))
     operation = attempts.operation_name(AttemptState.PREDICTING)
 
@@ -698,7 +717,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "contracts": contracts,
     }
     if source is not None:
-        base["source"] = source
+        base["source"] = _stored_source(store, commit, source) or source
     # 3. 出題の準備（取引の外。変異の Run を動かす）。
     try:
         pair, template, order = _prepare_quiz_pair(
@@ -778,7 +797,7 @@ def freeze_phase_for(conn, att: Attempt, request_id: str) -> str:
 def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_revision: int,
            spec_json: dict | None = None, code_files: dict | None = None, test_files: dict | None = None,
            store: EvidenceStore | None = None, provider=None, contract_run=None, runner=None,
-           quiz_runner=None, source: dict | None = None) -> Attempt:
+           quiz_runner=None, source: dict | None = None, source_verified: bool = True) -> Attempt:
     """AUTHORING -> FROZEN、または REVISING -> PREDICTING（UI 向けの形）。凍結後の Attempt を返す。
 
     REVISING では freeze_p2 を呼ぶ。出題の準備が保留になったら REVISING のままの Attempt を返す。
@@ -817,11 +836,12 @@ def freeze(conn, attempt_id: str, *, actor_id: str, request_id: str, expected_re
         freeze_p2(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
                   spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
                   require_tests=require_tests, contract_run=contract_run, runner=runner, quiz_runner=quiz_runner,
-                  source=source)
+                  source=source, source_verified=source_verified)
         return attempts.get_attempt(conn, attempt_id)
     freeze_p1(conn, attempt_id, actor_id=actor_id, request_id=request_id, expected_revision=expected_revision,
               spec_json=spec_json, code_files=code_files, test_files=test_files, store=store,
-              require_tests=require_tests, contract_run=contract_run, runner=runner, source=source)
+              require_tests=require_tests, contract_run=contract_run, runner=runner, source=source,
+              source_verified=source_verified)
     return attempts.get_attempt(conn, attempt_id)
 
 
