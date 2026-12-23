@@ -1467,9 +1467,6 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
             not_isolated(c, label, seen[label])
         c.eq("隔離できないとき成績の行は0件", 0, srv.n("grades"))
         b.facts["no_podman"] = seen
-        # 照合がすべて通っても、附表の「任意実行の API・UI を止める」の読み方が決まるまで合格にしない（interfaces §9.15）
-        b.open["G6-T7"].append("隔離できないときの動作（API HTTP {}、画面 HTTP {}）を附表の「止める」とみなすかは、STATUS.md の"
-                               "「判断が必要なこと」(d) の返事待ち".format(seen["API"]["http"], seen["画面"]["http"]))
     finally:
         srv.stop()
         b.logs.extend(srv.log)
@@ -1525,7 +1522,11 @@ def over_limit(runs: list[dict], cases: list[dict]) -> bool:
 
 
 def not_isolated(c: Checks, label: str, s: dict) -> None:
-    """隔離できないとき、コードが動かず、契約の点が保留されること（interfaces §9.6・§9.15）。"""
+    """隔離できないとき、凍結の要求は受け付け、コードは動かさず、契約の点を保留にすること（interfaces §9.6・§9.15）。
+
+    要求を断る実装は、利用者が決めた読み方と違うので合格にしない。
+    """
+    c.true(f"隔離できないときも、凍結の要求は受け付ける（{label}）", s["http"] < 400, f"HTTP {s['http']}")
     c.true(f"隔離できないとき、動いたケースも合格のケースもない（{label}）",
            all(x["outcome"] == "missing" and x["verdict"] != "pass" for x in s["outcomes"] if x["n"]), s["outcomes"])
     if s["http"] >= 400:
@@ -1688,6 +1689,7 @@ def run_troubles(servers: list[Server], drives: dict) -> list[dict]:
     """Run ごとの case_timeout と infra_error。わざと起こした分（無限ループの答案、隔離できないサーバー）は印を付けて分ける。
 
     無限ループの答案でも、P1 の凍結版に付いた p2_contract の Run は正しいコードを動かすので、ふつうの Run に数える。
+    DB の case_timeout は再実行のあとの結果なので、初回の時間切れと再実行で直った件数は監督記録から取る。
     """
     names = {d.att: n for n, d in drives.items()}
     out = []
@@ -1698,10 +1700,41 @@ def run_troubles(servers: list[Server], drives: dict) -> list[dict]:
             name = names.get(r["attempt_id"], "？")
             out.append({"server": s.data.name, "drive": name, "run_id": r["run_id"], "purpose": r["purpose"],
                         "phase": r["phase"], "status": r["status"], "cases": r["cases"], "case_timeout": r["case_timeout"],
+                        **first_timeouts(s.data / "runner" / "runs" / r["run_id"] / "supervisor.json", r["run_id"], r["case_timeout"]),
                         "infra_reason": json.loads(r["result_json"]).get("infra_reason"),
                         "deliberate": s.data.name in ("no-podman", "wrong-image")
                         or name == "probe" and r["purpose"] in P2_CODE_RUNS and r["phase"] != "P1"})
     return out
+
+
+def first_timeouts(path: Path, run_id: str, final: int) -> dict:
+    """監督記録から、初回の時間切れの件数と、再実行で直った（完了した）件数を取る。final は DB に残った時間切れの件数。
+
+    読めない記録と、DB と合わない記録は、0件とせず None にして理由を残す。
+    """
+    try:
+        doc = json.loads(path.read_text("utf-8"))
+        if doc["run_id"] != run_id:
+            raise ValueError("別の Run の記録")
+        retry = doc["retry"]
+        if retry is None:  # 時間切れがないか、初回が infra_error なので、再実行していない
+            return {"first_timeout": final, "recovered": 0, "record_error": None}
+        first = [k for k, v in retry["first_outcomes"].items() if v == "case_timeout"]
+        # 再実行が ok で終わったときだけ、その結果が採用される
+        second = retry["second_outcomes"] if retry["enabled"] and retry["second_status"] == "ok" else {}
+        if sum(second.get(k, "case_timeout") == "case_timeout" for k in first) != final:
+            raise ValueError("DB の時間切れの件数と合わない")
+        return {"first_timeout": len(first), "recovered": sum(second.get(k) == "completed" for k in first), "record_error": None}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        why = type(exc).__name__ if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}"
+        return {"first_timeout": None, "recovered": None, "record_error": why}
+
+
+def retry_counts(runs: list[dict]) -> dict:
+    """初回の時間切れ、再実行で直った件数、監督記録を読めなかった Run の数。読めなかった分は件数に入っていない。"""
+    read = [r for r in runs if r["record_error"] is None]
+    return {"first_timeout": sum(r["first_timeout"] for r in read), "recovered": sum(r["recovered"] for r in read),
+            "unread_runs": len(runs) - len(read)}
 
 
 def trouble_table(runs: list[dict]) -> list[str]:
@@ -1709,12 +1742,16 @@ def trouble_table(runs: list[dict]) -> list[str]:
     for deliberate, label in ((False, "ふつうの Run"), (True, "わざと起こした Run")):
         part = [r for r in runs if r["deliberate"] == deliberate]
         rows.append([label, len(part), sum(r["case_timeout"] > 0 for r in part), sum(r["case_timeout"] for r in part),
-                     sum(r["status"] == "infra_error" for r in part)])
-    bad = [r for r in runs if r["case_timeout"] or r["status"] == "infra_error"]
+                     sum(r["status"] == "infra_error" for r in part), *retry_counts(part).values()])
+    bad = [r for r in runs if r["case_timeout"] or r["status"] == "infra_error" or r["first_timeout"] or r["record_error"]]
     keys = ("server", "drive", "purpose", "phase", "status", "cases", "case_timeout", "infra_reason", "deliberate", "run_id")
-    return [*common.table(["区分", "Run", "時間切れのある Run", "case_timeout の件数", "infra_error の Run"], rows), "",
-            *common.table(["サーバー", "答案", "目的", "凍結版", "状態", "件数", "case_timeout", "infra の理由", "わざと", "Run"],
-                          [[r[k] for k in keys] for r in bad])]
+    return [*common.table(["区分", "Run", "時間切れのある Run", "case_timeout の件数", "infra_error の Run", "初回の時間切れ",
+                           "再実行で直った件数", "監督記録を読めない Run"], rows), "",
+            "case_timeout は再実行のあとに残った件数。初回の時間切れと再実行で直った件数に、監督記録を読めない Run の分は入っていない。", "",
+            *common.table(["サーバー", "答案", "目的", "凍結版", "状態", "件数", "case_timeout", "infra の理由", "わざと", "Run",
+                           "初回の時間切れ", "再実行で直った"],
+                          [[r[k] for k in keys] + ([f"読めない（{r['record_error']}）"] * 2 if r["record_error"]
+                                                   else [r["first_timeout"], r["recovered"]]) for r in bad])]
 
 
 def fixed_image(name: str, digest: str) -> str:
@@ -1810,7 +1847,8 @@ def main() -> int:
     c.true("自分のサーバーが止まっている", b.servers and all(s.proc.poll() is not None for s in b.servers), len(b.servers))
     b.finish(res)
     troubles = run_troubles(b.servers, drives)
-    res.extra = {"drives": {n: d.facts for n, d in drives.items()}, "facts": b.facts, "runs": troubles, "http_log": b.logs}
+    res.extra = {"drives": {n: d.facts for n, d in drives.items()}, "facts": b.facts, "runs": troubles,
+                 "retries": retry_counts(troubles), "http_log": b.logs}
     doc = res.finish(trouble_counts(troubles))
     body = ["## 行ごとの結果", "", *common.table(["行", "内容", "結果", "照合", "外れ", "外れた照合・未評価の理由"], [
         [r["id"], r.get("title", ""), r["status"], r.get("checks_total", 0), r.get("checks_failed", 0),

@@ -97,7 +97,8 @@ def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks, out: dic
         sent[run_id] = json.loads(json.dumps(kw["case_scripts"]))  # 渡した時点の内容を残す
         record = {"run_id": run_id, "status": "例外", "infra_reason": None, "case_timeout": 0}
         out["runs"].append(record)
-        res = seen[run_id] = run_cases(**kw)
+        # 時間切れを製品の再実行で直させず、初回の結果のまま照合する（interfaces §9.15）
+        res = seen[run_id] = run_cases(**kw | {"retry_timeouts": False})
         record |= {"status": res.status, "infra_reason": getattr(res, "infra_reason", None),
                    "case_timeout": sum(x.outcome == "case_timeout" for x in res.cases)}
         return res
