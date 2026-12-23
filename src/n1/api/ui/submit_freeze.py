@@ -14,6 +14,7 @@ from n1.core import attempts
 from n1.web import services as svc
 from n1.web import views
 from n1.web.format import state_label
+from n1.web.pages.submit_steps import MAIN_BRANCH
 from n1.web.strings import t
 
 router = Router()
@@ -120,8 +121,11 @@ def collect_submission(form: dict[str, list[str]], uploads: list[Any],
     github_ref = one(form, "github_ref").strip()
     pasted = bool(one(form, "code").strip()) or any(
         one(form, f"test_body_{i}").strip() for i in range(1, views.SUBMISSION_TEST_SLOTS + 1))
+    other_chosen = pasted or bool(chosen["folder"]) or bool(chosen["zip"])
+    # 欄の既定値（main）だけでは GitHub を選んだことにしない。ZIP・フォルダと一緒に届くため
+    github_chosen = bool(github_url or (github_ref and (github_ref != MAIN_BRANCH or not other_chosen)))
     used = [name for name, flag in (("paste", pasted), ("folder", bool(chosen["folder"])),
-                                    ("zip", bool(chosen["zip"])), ("github", bool(github_url or github_ref)))
+                                    ("zip", bool(chosen["zip"])), ("github", github_chosen))
             if flag]
     if len(used) > 1:
         labels = " / ".join(t(f"msg_method_{name}") for name in used)
@@ -200,11 +204,11 @@ def freeze_p2(req: Request) -> Response:
         after = do_freeze(conn, att.attempt_id, actor_id=user.user_id, request_id=request_id,
                           expected_revision=revision, **files)
         # L3 は出題の準備が保留になると、P2 を凍結したまま REVISING の Attempt を返す
-        step = step_redirect(form, att.attempt_id)
-        if step is not None:
-            return step
         state_after = svc.get(after, "state")
         pending = state_after is not None and AttemptState(state_after) == AttemptState.REVISING
+        step = step_redirect(form, att.attempt_id)
+        if step is not None and not pending:  # 準備が保留なら、段階の画面（P2 凍結後は再提出欄が閉じる）ではなく保留の表示を出す
+            return step
         if pending or submission is not None:
             current = attempts.get_attempt(conn, att.attempt_id)
             return detail_tools.detail(req, conn, user, current, is_owner=True, is_prof=False,

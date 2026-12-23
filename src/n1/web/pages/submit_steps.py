@@ -208,7 +208,6 @@ def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: b
     revision = revision if isinstance(revision, dict) else {}
     parts.append(field_label(t("spec_revision_note"), "again-note"))
     parts.append(textarea("revision_note", value=str(revision.get("note") or ""), rows=2, field_id="again-note"))
-    parts.append(hidden("parent_spec_sha", revision.get("parent_spec_sha") or ""))
     parts.append(f'<p>{button(t("submit_again_spec_button"))}</p></form>')
     return card("".join(parts))
 
