@@ -78,17 +78,51 @@ class BuildQuizPairTest(unittest.TestCase):
         with self.assertRaises(PreparationPending):
             build_quiz_pair(files, t, runner=runner)
 
-    def test_case_limit_on_original_is_undecided_p2_6(self):
-        for outcome in ("case_timeout", "case_memory", "case_output_limit", "malformed", "absent"):
+    def test_time_and_memory_limit_on_original_is_p2_contract_fail(self):
+        yes, no = ("original", "MUT-C2-A2-01-YES"), ("original", "MUT-C2-A2-01-NO")
+        for overrides, roles in (({no: "case_timeout"}, ["no"]), ({yes: "case_memory"}, ["yes"]),
+                                 ({yes: "case_timeout", no: "case_memory"}, ["yes", "no"])):
+            with self.subTest(overrides=overrides):
+                t, files, runner = setup(overrides=overrides)
+                d = build_quiz_pair(files, t, runner=runner)
+                self.assertIsInstance(d, FallbackDecision)
+                self.assertEqual(d.fallback_reason, "p2_contract_fail")
+                self.assertEqual([role for role, _ in d.detail], roles)
+
+    def test_other_incomplete_on_original_is_undecided_p2_6(self):
+        for outcome in ("case_output_limit", "malformed", "absent"):
             with self.subTest(outcome=outcome):
                 t, files, runner = setup(overrides={("original", "MUT-C2-A2-01-NO"): outcome})
-                with self.assertRaises(UndecidedPolicy):
+                with self.assertRaises(UndecidedPolicy) as cm:
                     build_quiz_pair(files, t, runner=runner)
+                self.assertEqual(cm.exception.reason, "original_not_completed")
 
-    def test_definite_contract_fail_wins_over_undecided(self):
-        t, files, runner = setup(overrides={("original", "MUT-C2-A2-01-NO"): "case_timeout",
-                                            ("original", "MUT-C2-A2-01-YES"): "fail"})
-        self.assertEqual(build_quiz_pair(files, t, runner=runner).fallback_reason, "p2_contract_fail")
+    def test_limit_mixed_with_other_incomplete_is_undecided(self):
+        for limit in ("case_timeout", "case_memory"):
+            for other in ("case_output_limit", "malformed", "absent"):
+                with self.subTest(limit=limit, other=other):
+                    t, files, runner = setup(overrides={("original", "MUT-C2-A2-01-YES"): limit,
+                                                        ("original", "MUT-C2-A2-01-NO"): other})
+                    with self.assertRaises(UndecidedPolicy) as cm:
+                        build_quiz_pair(files, t, runner=runner)
+                    self.assertEqual(cm.exception.reason, "original_not_completed")
+
+    def test_definite_contract_fail_wins_over_incomplete(self):
+        for other in ("case_timeout", "case_memory", "case_output_limit", "malformed", "absent"):
+            with self.subTest(other=other):
+                t, files, runner = setup(overrides={("original", "MUT-C2-A2-01-NO"): other,
+                                                    ("original", "MUT-C2-A2-01-YES"): "fail"})
+                self.assertEqual(build_quiz_pair(files, t, runner=runner).fallback_reason, "p2_contract_fail")
+
+    def test_incomplete_after_original_contract_is_undecided(self):
+        # 原版の witness と変異版は、時間・メモリの上限超過でも分類を決めない
+        for version, case in (("original", "WITNESS"), ("mutant", "YES")):
+            for outcome in ("case_timeout", "case_memory", "case_output_limit", "malformed", "absent"):
+                with self.subTest(version=version, outcome=outcome):
+                    t, files, runner = setup(overrides={(version, "MUT-C2-A2-01-" + case): outcome})
+                    with self.assertRaises(UndecidedPolicy) as cm:
+                        build_quiz_pair(files, t, runner=runner)
+                    self.assertEqual(cm.exception.reason, "mutant_not_completed")
 
 
 class ChooseTest(unittest.TestCase):
@@ -135,7 +169,8 @@ class ChooseTest(unittest.TestCase):
         versions = {SHA(ref["library_submission.py"]): "original", SHA(ref_mut["library_submission.py"]): "mutant",
                     SHA(student["library_submission.py"]): "student"}
         # 学生版は原版で契約に落ちる → 参照ペアへ。参照ペアも成立しない → 準備保留
-        for over in ({("mutant", "MUT-C2-A2-01-WITNESS"): "fail"}, {("mutant", "MUT-C2-A2-01-YES"): "case_timeout"}):
+        for over in ({("mutant", "MUT-C2-A2-01-WITNESS"): "fail"}, {("mutant", "MUT-C2-A2-01-YES"): "case_timeout"},
+                     {("original", "MUT-C2-A2-01-YES"): "case_timeout"}):
             with self.subTest(over=over):
                 runner = FakeRunner(t, versions, overrides={("student", "MUT-C2-A2-01-YES"): "fail", **over})
                 with self.assertRaises(PreparationPending) as cm:
