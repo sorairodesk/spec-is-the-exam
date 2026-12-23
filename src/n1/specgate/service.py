@@ -297,16 +297,40 @@ def _source(value, *, verified: bool = True) -> dict | None:
     return value
 
 
-def _stored_source(store: EvidenceStore, commit: str, fallback: dict | None) -> dict | None:
-    """凍結版の commit に残っている source。途中で止まった凍結の snapshot を使い直すとき、新しく渡された
-    source ではなく、すでにある commit のものを応答に出す（interfaces §9.8 の冪等・§9.14）。"""
-    if fallback is None:
-        return None
+def _stored_source(store: EvidenceStore, commit: str) -> tuple[dict | None, bool]:
+    """凍結版の commit に残っている source と、読み出しに失敗したか。戻り値は (source, unreadable)。
+
+    途中で止まった凍結の snapshot を使い直すとき、再送で渡された source にかかわらず、すでにある commit の
+    ものを応答に出す（interfaces §9.8 の冪等・§9.15）。保存がなければ (None, False)、読み出しに失敗したら
+    (None, True)。
+    """
+    try:
+        listed = store._git("ls-tree", "--name-only", commit, SOURCE_PATH)  # noqa: SLF001
+    except EvidenceError:
+        return None, True
+    if not listed.strip():
+        return None, False
     try:
         stored = json.loads(store.read(commit, SOURCE_PATH))
     except (EvidenceError, ValueError):
-        return None
-    return stored if isinstance(stored, dict) else None
+        return None, True
+    return (stored, False) if isinstance(stored, dict) else (None, True)
+
+
+def _put_stored_source(response: dict, store: EvidenceStore, commit: str, requested: dict | None) -> None:
+    """応答の source を、commit に保存した値で決める（再送時の指定は使わない）。
+
+    保存があればそれ、なければ null（再送で source を指定した場合）か、キーなし（どちらも source なし）。
+    読み出しに失敗したら null に source_unreadable: true を付ける。
+    """
+    stored, unreadable = _stored_source(store, commit)
+    if stored is not None:
+        response["source"] = stored
+    elif unreadable:
+        response["source"] = None
+        response["source_unreadable"] = True
+    elif requested is not None:
+        response["source"] = None
 
 
 def _freeze_body(spec_json, code_files: dict, test_files: dict, source: dict | None) -> dict:
@@ -529,8 +553,7 @@ def freeze_p1(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "gate": {"label": GATE_LABEL, **result},
         "contract": contract,
     }
-    if source is not None:
-        response["source"] = _stored_source(store, commit, source) or source
+    _put_stored_source(response, store, commit, source)
     issue = new_id("iss_")
     attempts.transition(
         conn, att.attempt_id, to_state=AttemptState.FROZEN, expected_revision=expected_revision,
@@ -716,8 +739,7 @@ def freeze_p2(conn, attempt_id: str, *, actor_id: str, request_id: str, expected
         "gate": {"label": GATE_LABEL, **result},
         "contracts": contracts,
     }
-    if source is not None:
-        base["source"] = _stored_source(store, commit, source) or source
+    _put_stored_source(base, store, commit, source)
     # 3. 出題の準備（取引の外。変異の Run を動かす）。
     try:
         pair, template, order = _prepare_quiz_pair(

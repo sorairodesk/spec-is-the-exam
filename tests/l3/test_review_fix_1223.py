@@ -242,7 +242,33 @@ class StoredSourceTest(unittest.TestCase):
             tree = store.put_tree(service._snapshot_tree({"a": 1}, {"x.py": "X = 1\n"}, {}, old))  # noqa: SLF001
             commit = store.make_commit(tree, None, "p1")
             new = {"kind": "zip", "sha256": "1" * 64, "verified": True}
-            self.assertEqual(service._stored_source(store, commit, new), old)  # noqa: SLF001
+            self.assertEqual(service._stored_source(store, commit), (old, False))  # noqa: SLF001
+            self.assertNotEqual(new, old)
+
+    def test_replay_source_comes_from_commit(self):
+        """§9.15：再送の指定にかかわらず、commit に保存した source の有無を含めて復元する。"""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = evidence.EvidenceStore(tmp + "/ev.git")
+            stored = {"kind": "zip", "sha256": "0" * 64, "verified": True}
+            claimed = {"kind": "github", "commit_sha": "f" * 40, "verified": False}
+            with_src = store.make_commit(store.put_tree(
+                service._snapshot_tree({"a": 1}, {"x.py": "X = 1\n"}, {}, stored)), None, "p1")  # noqa: SLF001
+            without = store.make_commit(store.put_tree(
+                service._snapshot_tree({"a": 1}, {"x.py": "X = 1\n"}, {}, None)), None, "p1")  # noqa: SLF001
+            resp: dict = {}
+            service._put_stored_source(resp, store, with_src, None)  # noqa: SLF001
+            self.assertEqual(resp, {"source": stored})  # 初回だけ指定、再送では指定なし
+            resp = {}
+            service._put_stored_source(resp, store, without, claimed)  # noqa: SLF001
+            self.assertEqual(resp, {"source": None})  # 初回は指定なし、再送で指定
+            resp = {}
+            service._put_stored_source(resp, store, without, None)  # noqa: SLF001
+            self.assertEqual(resp, {})  # 1ファイルの提出の応答は変えない
+            resp = {}
+            service._put_stored_source(resp, store, "0" * 40, claimed)  # noqa: SLF001
+            self.assertEqual(resp, {"source": None, "source_unreadable": True})
 
 
 if __name__ == "__main__":

@@ -66,6 +66,21 @@ def _latest_payload(conn, attempt_id: str) -> dict | None:
     return payload
 
 
+def _all_payloads(conn, attempt_id: str) -> list[dict]:
+    """提出の記録を、記録の順（rowid）に全部。番号 n を持たない古い記録には、順番を n とする。"""
+    rows = conn.execute(
+        "SELECT payload_json FROM audit_events WHERE action=? AND target=? ORDER BY rowid",
+        (ACTION, attempt_id),
+    ).fetchall()
+    payloads = []
+    for ordinal, row in enumerate(rows, start=1):
+        payload = _info_from_row(row)
+        if payload is not None:
+            payload.setdefault("n", ordinal)
+            payloads.append(payload)
+    return payloads
+
+
 def _public(payload: dict) -> dict:
     return {"sha256": payload["sha256"], "size": payload["size"], "uploaded_at": payload["uploaded_at"]}
 
@@ -79,7 +94,7 @@ def slides_info(conn, attempt_id: str, *, store: EvidenceStore | None = None) ->
     if payload is None:
         return None
     if store is not None:
-        _publish_quietly(store, attempt_id, payload)
+        _publish_all_quietly(store, conn, attempt_id)
     return _public(payload)
 
 
@@ -89,7 +104,7 @@ def read_slides(conn, attempt_id: str, *, store: EvidenceStore | None = None) ->
     if payload is None:
         raise NotFound("スライドはまだ提出されていない")
     store = store or service.evidence_store_for(conn)
-    _publish_quietly(store, attempt_id, payload)
+    _publish_all_quietly(store, conn, attempt_id)
     try:
         data = store.read(payload["commit"], FILE_NAME)
     except EvidenceError as exc:
@@ -103,6 +118,12 @@ def _publish_quietly(store: EvidenceStore, attempt_id: str, payload: dict) -> No
         store.publish_ref(attempt_id, f"{PHASE}-{payload['n']}", payload["commit"])  # 中で attempt_lock を取る
     except EvidenceError:
         log.exception("SLIDES の ref を作れない: attempt=%s n=%s", attempt_id, payload["n"])
+
+
+def _publish_all_quietly(store: EvidenceStore, conn, attempt_id: str) -> None:
+    """DB に記録のある全版の ref を作る。欠けた旧版（並行提出や途中の停止で残ったもの）もここで復旧する。"""
+    for payload in _all_payloads(conn, attempt_id):
+        _publish_quietly(store, attempt_id, payload)
 
 
 def upload_slides(conn, attempt_id: str, data, *, actor_id: str, request_id: str, expected_revision: int | None,
@@ -151,7 +172,5 @@ def upload_slides(conn, attempt_id: str, data, *, actor_id: str, request_id: str
         conn, attempt_id, user_id=actor_id, request_id=request_id, revision=expected_revision,
         body_sha=request_sha, operation=OP_SLIDES, check=check, build=build,
     )
-    latest = _latest_payload(conn, attempt_id)  # 記録済みの最新の版（冪等の再送でも同じ）。ref を足すだけ
-    if latest is not None:
-        _publish_quietly(store, attempt_id, latest)
+    _publish_all_quietly(store, conn, attempt_id)  # 自分の版も、先に確定した他の提出の版も（欠けていれば）作る
     return response, replayed
