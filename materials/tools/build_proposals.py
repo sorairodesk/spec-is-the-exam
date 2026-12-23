@@ -10,8 +10,11 @@ materials/grading/proposal-prompt.md の方法で Claude が 2026-12-22 に1度�
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -197,6 +200,53 @@ PROPOSALS = [
 ]
 
 
+def open_out_dir(create: bool) -> int | None:
+    """OUT の記述子を返す。途中の要素を1つずつ開き、symlink があれば OSError にする。
+
+    create が False で OUT がまだ無いときは None。
+    """
+    out = OUT.absolute()
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(out.anchor, flags)
+    try:
+        for part in out.parts[1:]:
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    os.close(fd)
+                    return None
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(part, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def matches_existing(dir_fd: int, name: str, expected: bytes) -> bool | None:
+    """既存の出力先が同じ内容の通常ファイルなら True、それ以外なら False、無ければ None。"""
+    try:
+        # O_NONBLOCK: FIFO を開くときに書き手を待たない。
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return False
+    with open(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        return fh.read(len(expected) + 1) == expected
+
+
+def refuse_out_dir(error: OSError) -> int:
+    print(f"拒否: 出力先のディレクトリを開けない（symlink は使わない）: {OUT}: {error.strerror}", file=sys.stderr)
+    return 1
+
+
 def main() -> int:
     # 1) すべての本文を固定のハッシュと照合する。1件でも違えば何も書かない。
     planned = []
@@ -224,26 +274,40 @@ def main() -> int:
             "x_source": p["source"],
         }
         text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        # 2) 既存の提案ファイルは上書きしない。内容が違えば拒否する。
-        target = OUT / p["file"]
-        if target.exists() and target.read_bytes() != text.encode("utf-8"):
-            errors.append(f"{p['file']}: 既存の提案ファイルと内容が違う。上書きしない")
-        planned.append((target, text, data["answer_sha256"]))
+        planned.append((p["file"], text.encode("utf-8"), data["answer_sha256"]))
+    # 2) 既存の提案ファイルは上書きしない。symlink、通常ファイル以外、内容の違うファイルは拒否する。
+    try:
+        dir_fd = open_out_dir(create=False)
+    except OSError as e:
+        return refuse_out_dir(e)
+    if dir_fd is not None:
+        for name, content, _ in planned:
+            if matches_existing(dir_fd, name, content) is False:
+                errors.append(f"{name}: 既存の出力先（symlink か内容の違うファイル）には書かない")
+        os.close(dir_fd)
     if errors:
         for e in errors:
             print("拒否:", e, file=sys.stderr)
         return 1
-    OUT.mkdir(parents=True, exist_ok=True)
-    for target, text, digest in planned:
-        # 排他的に作る。既存のファイル（symlink を含む）には書かない。内容が同じ既存ファイルはそのまま残す。
-        try:
-            with open(target, "x", encoding="utf-8") as fh:
-                fh.write(text)
-        except FileExistsError:
-            if target.is_symlink() or not target.is_file() or target.read_bytes() != text.encode("utf-8"):
-                print(f"拒否: {target.name}: 既存の出力先（symlink か内容の違うファイル）には書かない", file=sys.stderr)
-                return 1
-        print(target.name, digest)
+    try:
+        dir_fd = open_out_dir(create=True)
+    except OSError as e:
+        return refuse_out_dir(e)
+    try:
+        for name, content, digest in planned:
+            # 検証済みのディレクトリを基準に排他的に作る。内容が同じ既存ファイルはそのまま残す。
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666, dir_fd=dir_fd)
+            except FileExistsError:
+                if not matches_existing(dir_fd, name, content):
+                    print(f"拒否: {name}: 既存の出力先（symlink か内容の違うファイル）には書かない", file=sys.stderr)
+                    return 1
+            else:
+                with open(fd, "wb") as fh:
+                    fh.write(content)
+            print(name, digest)
+    finally:
+        os.close(dir_fd)
     return 0
 
 
