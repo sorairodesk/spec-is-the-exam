@@ -77,3 +77,18 @@ G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）�
 | L2 | `layer/L2-load-flake`（#56 の続き） | `src/n1/runner/`、`tests/l2/` |
 | L0 | `layer/L0-proposals-guard` | `materials/tools/build_proposals.py` と、それが読む本文ハッシュの固定ファイル |
 | L7（Opus） | `layer/L7-acceptance`（#53 の続き） | `acceptance/`、`docs/reports/acceptance-*.md` |
+
+## 6. 12/23 午後の修正の回の割当（排他。§1・§5 より優先）
+
+朝の修正（#53・#56・#58〜#64）に付いた自動レビューの指摘を直す。採否は `interfaces.md` §9.15。#56 のほかは `integration`（`4f083fe`）から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L0・L1・L4（1担当） | `layer/L1-review-fix2` | `materials/tools/build_proposals.py`、`src/n1/core/db.py`、`src/n1/core/schema.d/README.md`、`tests/l1/`、`src/n1/change/`、`tests/l4/` |
+| L3 | `layer/L3-review-fix2` | `src/n1/specgate/`（`decisions.py` を除く）、`src/n1/api/routes_spec.py`、`tests/l3/` |
+| L5 | `layer/L5-review-fix2` | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`src/n1/core/schema.d/` の L5 のファイル、`tests/l5/` |
+| L6（学生・教授・予約を1担当） | `layer/L6-review-fix2` | `src/n1/web/`、`src/n1/api/ui/`、`src/n1/booking/`、`tests/l6/` |
+| L2 | `layer/L2-load-flake`（#56 の続き。承認まで統合しない） | `src/n1/runner/`、`tests/l2/` |
+| L7（Opus） | `layer/L7-review-fix2` | `acceptance/`、`docs/reports/acceptance-*.md` |
+
+podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は修正の統合後に別に行う。
