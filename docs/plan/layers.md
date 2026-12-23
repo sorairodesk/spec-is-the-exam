@@ -47,7 +47,7 @@
 |---|---|---|
 | Day 1（12/22） | L0、G1、L1（土台）、L2（隔離 PoC） | L0：G2 57件・G4 5行の期待値と契約ケースを commit し SHA を報告。G1：封印と台帳。L1：`n1.contracts`、スキーマ、正規 JSON、Git 証拠保存、2ロールのデモログインと初稿保存（DRAFT→AUTHORING）。L2：配備先でダミー隔離テスト1件成功、CPU 超過とメモリ超過の worker が強制終了・回収されたことを監督記録（原因・上限・時刻・イメージ digest・終了・回収）で確認。 |
 | Day 2（12/23） | L1（状態機械の残り）、L2（F2P/P2P 隔離実行、P2-4 前倒し）、L3、L4（公開と予測）、L6（最小 UI） | サーバーの生成ガード、契約の隔離実行、状態ごとの受入（DRAFT〜REVISING）。 |
-| Day 3（12/24） | L4（変異2問）、L5（口頭・READY・FINAL）、L6、L3（行列） | 合成 C2 を学生・教授の両役で DRAFT→FINAL まで通す。18:00 に A案材料を STATUS へ。P2-6 の §5.1 追記案を Duet に出す。 |
+| Day 3（12/24） | L4（変異2問）、L5（口頭・READY・FINAL）、L6、L3（行列） | 合成 C2 を学生・教授の両役で DRAFT→FINAL まで通す。18:00 に A案材料を STATUS へ。P2-6 の §5.1 への追記は 12/23 22:00 に承認済みで、L4 に実装する。 |
 | Day 4（12/25） | L4（witness、3種の fallback_reason）、L5（M8/M9・再採点）、L2（障害の負例） | 全ケースを事前期待値と比較。 |
 | Day 5（12/26） | L7（実装と別の Opus 検収担当） | G1 開封、G2 57/57、G4 5/5、G6＋附表。 |
 | Day 6（12/27） | アセンブラが最終ゲート | 正午に凍結、G1/G2/G4/G6 の個別判定。 |
@@ -125,3 +125,17 @@ M9 の統合後の追加（`3cd77b5` から切る。仕様は `interfaces.md` §
 | L7（Opus、実装とは別） | `layer/L7-review-fix3` | `acceptance/` |
 
 podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
+
+## 8. 12/23 22時からの回の割当（排他。§1・§5〜§7 より優先）
+
+#75〜#79 に付いた自動レビューの指摘を直し、利用者の決定（P2-6 の分類、空の提出）を実装する。採否と口は `interfaces.md` §9.19。各担当は最新の `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L0・L2（1担当、Sonnet） | `layer/L0-review-fix4` | `materials/tools/build_proposals.py` と、そのテスト（`tests/l1/` の該当ファイル）、`tests/l2/test_retry.py` |
+| L3（Sonnet） | `layer/L3-review-fix4` | `src/n1/specgate/`（`decisions.py` を除く）、`tests/l3/` |
+| L4（Sonnet） | `layer/L4-p2-6` | `src/n1/mutation/`、`tests/l4/` |
+| L5・L6（1担当、Sonnet） | `layer/L6-review-fix4` | `src/n1/web/`、`src/n1/api/ui/`、`tests/l5/test_v2_e2e.py`、`tests/l6/` |
+| L7（Opus、実装とは別） | `layer/L7-review-fix4` | `acceptance/` |
+
+podman を使うテストは L4 だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
