@@ -601,11 +601,11 @@ class RealIntakeTest(UiTest):
 
     def test_real_intake_errors_are_422_pages(self):
         cases = [
-            ([("folder", "proj/pkg/helpers.py", b"X = 1\n")], {}, "最上位に library_submission.py がない"),
-            ([("folder", "proj/../x/library_submission.py", b"")], {}, "パスに .. は使えない"),
+            ([("folder", "proj/pkg/helpers.py", b"X = 1\n")], {}, "library_submission.py is required at the top level"),
+            ([("folder", "proj/../x/library_submission.py", b"")], {}, "is not allowed in a path"),
             ([("zip", "a.zip", b"not a zip")], {}, None),
             ([], {"github_url": "https://gitlab.com/owner/repo", "github_ref": "main"},
-             "https://github.com/&lt;owner&gt;/&lt;repo&gt; の形だけ"),
+             "Use a URL of the form https://github.com/&lt;owner&gt;/&lt;repo&gt;"),
         ]
         for files, fields, reason in cases:
             with self.subTest(reason or files):
