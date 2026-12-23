@@ -7,6 +7,7 @@ from n1.api.render import escape
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import prof_data
+from n1.api.ui import prof_readings as readings
 from n1.contracts import AttemptState, InvalidRequest, N1Error, NotFound
 from n1.core.manifest import get_exam_version
 from n1.web import services as svc
@@ -83,6 +84,7 @@ def student(req: Request) -> Response:
         head = f'<p class="hint">{t("prof_state")}: {escape(state_label(att.state.value))}</p>'
         if att.state not in common.GRADING_STATES:
             return common.html_response(title, back + head, user=user)
+        readings.try_record_view(req, conn, att, user)
         grade = prof_data.student_grade(req, conn, att.attempt_id)
         rubric = grade["rubric"]
         if not rubric.has_items:
@@ -119,6 +121,7 @@ def student(req: Request) -> Response:
         if att.state in M9_STATES:
             m9_html, m9_classified = _m9_section(conn, services, att, request_id)
             main.append(m9_html)
+        main.append(readings.section_for(req, conn, att, user, grade["state"], request_id))
         main.append(page.action_section(att, review, request_id, m9_classified))
         main.append(f'<p><a class="btn" href="/ui/attempts/{att.attempt_id}">{t("prof_open_record")}</a></p>')
         return common.html_response(title, "".join(main), user=user)

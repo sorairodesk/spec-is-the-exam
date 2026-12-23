@@ -106,6 +106,19 @@ _ERROR_WHOLE = (
     (re.compile(r"^締切は前のバッチより後にする（引き直さない）$"),
      lambda m: "The cutoff must be after the previous batch (no redraw)"),
     (re.compile(r"^後続のバッチの締切は 00:00 JST$"), lambda m: "Later batches must have a cutoff of 00:00 JST"),
+    # 閲覧・読了の記録（interfaces §9.16）
+    (re.compile(r"^閲覧・読了を記録できるのはコースの教授だけ$"),
+     lambda m: "Only the course professor can record views and readings"),
+    (re.compile(r"^M9 で精読の対象に分類する前と、対象外の答案には読了を記録しない$"),
+     lambda m: "Reading cannot be recorded before the reading sample picks this answer, or for an excluded answer"),
+    (re.compile(r"^同じ X-Request-Id で本文が異なる$"), lambda m: "The same request ID was used with a different body"),
+    (re.compile(r"^同じ X-Request-Id で操作が異なる$"), lambda m: "The same request ID was used for a different action"),
+    (re.compile(r"^この X-Request-Id は別の利用者の要求で使われている$"),
+     lambda m: "This request ID was used by another user"),
+    (re.compile(r"^kind は .* のどれか$"), lambda m: "The kind must be read, prep or oral"),
+    (re.compile(r"^minutes は 0〜(\d+) の整数$"), lambda m: f"Minutes must be a whole number from 0 to {m[1]}"),
+    (re.compile(r"^read には分数を付けない$"), lambda m: "A read record has no minutes"),
+    (re.compile(r"^request_id が必要$"), lambda m: "A request ID is required"),
 )
 
 
