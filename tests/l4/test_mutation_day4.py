@@ -6,7 +6,7 @@
 - 参照代替の 3 つの理由（p2_contract_fail・ast_unmatched・witness_fail）が実行で起き、参照ペアに切り替わること。
 - P3-3：witness_fail の参照ペアを Quiz として保存し、M8 が source=reference と理由を返すこと。
 - 正誤と回帰：C1・C2・C6 の F2P は P1 の参照実装で不合格・変更後の参照実装で合格、P2P は両方で合格。
-- 障害の負例：参照実装の改ざんは準備保留、ケース単位の上限超過は UndecidedPolicy（P2-6 の承認待ち）で止まる。
+- 障害の負例：参照実装の改ざんは準備保留。原版のケースの時間上限超過は p2_contract_fail で参照ペアになる（P2-6）。
 
 学生役のコード（参照実装と、そのバイト列を書き換えた版）は、バイト列として runner に渡すだけで、
 ホストでは import も exec もしない。実行は `n1.runner.mutation_runner`・`contract_run`（podman）か
@@ -25,7 +25,7 @@ from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterials
 from n1.core import attempts, db, manifest
 from n1.core.evidence import EvidenceStore
 from n1.grading import m8
-from n1.mutation import (FallbackDecision, PreparationPending, QuizPair, UndecidedPolicy, build_quiz_pair,
+from n1.mutation import (FallbackDecision, PreparationPending, QuizPair, build_quiz_pair,
                          build_reference_pair, choose_quiz_pair, load_template, manifest_reader, quiz_effects,
                          slot_order)
 from n1.mutation import transforms as T
@@ -339,27 +339,29 @@ class Day4WorkerTest(unittest.TestCase):
             summary.append((card, got))
         print("\n正誤と回帰（p2_contract、隔離 worker）[件数, P1 で fail, 変更後で pass]: %s" % summary)
 
-    # ------------------------------------------------------------ 障害の負例（P2-6 の承認待ち）
+    # ------------------------------------------------------------ 時間上限の超過（P2-6）
 
-    def test_case_limit_on_original_stops_as_undecided(self):
-        """原版の YES がケースの時間上限を超える。契約の失敗とは数えず、P2-6 の決定まで止める。"""
+    def test_case_timeout_on_original_falls_back_to_reference(self):
+        """原版の YES がケースの時間上限を超える（再実行後も同じ）。p2_contract_fail で参照ペアになる。"""
         t = approved_template(TARGET)
         files = variant(base_files(t)["library_submission.py"], b"return self.STANDARD_DAYS", b"while True: pass")
+        results = []
 
         def runner(**kw):
-            meta = RunMeta("%s-%s" % (PREFIX, kw["run_meta"].run_id.rsplit("-", 1)[-1]))
-            return run_cases(**dict(kw, run_meta=meta))
+            meta = RunMeta("%s-limit%d-%s" % (PREFIX, len(results), kw["run_meta"].run_id.rsplit("-", 1)[-1]))
+            results.append(run_cases(**dict(kw, run_meta=meta)))
+            return results[-1]
 
-        with self.assertRaises(UndecidedPolicy) as cm:
-            build_quiz_pair(files, t, runner=runner, limits_id=LID)
-        self.assertEqual(cm.exception.reason, "original_not_completed")
-        outcomes = dict(cm.exception.detail["cases"])
-        print("\nケース上限の負例（隔離 worker）: %s" % outcomes)
-        self.assertIn("yes", outcomes)
-        self.assertIn(outcomes["yes"], ("case_timeout", "case_memory", "case_output_limit"))
-        # 参照ペアにも切り替えない（理由を仮置きしない）
-        with self.assertRaises(UndecidedPolicy):
-            choose_quiz_pair(files, [t], READ, runner=runner, limits_id=LID)
+        decision = build_quiz_pair(files, t, runner=runner, limits_id=LID)
+        self.assertIsInstance(decision, FallbackDecision)
+        self.assertEqual(decision.fallback_reason, "p2_contract_fail")
+        original = next(r for r in results if r.run_id.endswith("-orig"))
+        outcomes = {c.case_id: c.outcome for c in original.cases}
+        print("\nケース時間上限の負例（隔離 worker）: %s" % outcomes)
+        self.assertEqual(outcomes[t.cases["yes"].case_id], "case_timeout")
+
+        pair = choose_quiz_pair(files, [t], READ, runner=runner, limits_id=LID)
+        self.assertEqual((pair.source, pair.fallback_reason), ("reference", "p2_contract_fail"))
 
 
 if __name__ == "__main__":
