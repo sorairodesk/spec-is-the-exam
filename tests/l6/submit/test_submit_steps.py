@@ -395,7 +395,7 @@ class SpecOnStepFiveTest(Fixture):
         self.assertEqual(hidden_value(page, "next"), "again")
         self.assertIn("貸出を管理する", page)
         self.assertIn("IO1", page)  # 表を空で送って消さない
-        self.assertEqual(hidden_value(page, "parent_spec_sha"), "abc")
+        self.assertNotIn('name="parent_spec_sha"', page)  # 親はサーバーが決める（interfaces §9.14）
 
     def test_saving_from_step_five_returns_to_step_five(self):
         self.to_revising()
@@ -407,6 +407,21 @@ class SpecOnStepFiveTest(Fixture):
         self.assertEqual(r.status, 303, r.text[:300])
         self.assertEqual(dict(r.headers).get("Location"), self.path())
         self.assertEqual(self.saved[0]["fields"]["purpose"], "新しい目的")
+
+    def test_p2_parent_is_the_frozen_p1_spec_sha_whatever_the_form_says(self):
+        """#50：P1 の親が null でも、学生の入力でもなく、凍結した P1 の spec_sha が P2 の親になる。"""
+        self.to_revising()
+        for forged in ("", "abc", "9" * 64):
+            fields = self.fields(self.path(), next="again", purpose="p", io="", classes="", acceptance="", tradeoffs="",
+                                 io_defs="", classes_def="", terms="", requirements="", acceptance_criteria="",
+                                 trace="", out_of_scope="", tradeoff_items="", revision_note="21 日", parent_spec_sha=forged)
+            self.assertEqual(form_post(self.student, f"/ui/attempts/{self.aid}/spec", fields).status, 303)
+        self.assertEqual([x["revision"]["parent_spec_sha"] for x in self.saved], ["1" * 64] * 3)
+        self.assertEqual([x["revision"]["note"] for x in self.saved], ["21 日"] * 3)
+
+    def test_draft_spec_has_no_parent(self):
+        from n1.api.ui import student_spec
+        self.assertIsNone(student_spec.spec_from_form({"revision_note": ["x"], "parent_spec_sha": ["abc"]})["revision"]["parent_spec_sha"])
 
     def test_spec_form_is_hidden_before_revising(self):
         self.to_frozen()
