@@ -187,6 +187,35 @@ class StoreTest(SlidesBase):
         self.assertEqual(self.get().body, PDF_A)
         self.assertIsNotNone(store.resolve(ref))
 
+    def test_older_version_ref_published_after_stopped_upload(self):
+        """§9.15：A が DB の確定直後に止まり、その間に B が確定しても、SLIDES-1 が欠けない。"""
+        from unittest import mock
+
+        self.revising()
+        with mock.patch.object(slides, "_publish_quietly", lambda *a, **k: None):  # ref を張る前に止まる
+            self.assertEqual(self.post(PDF_A).status, 200)
+        store = self.app.ctx.evidence
+        self.assertIsNone(store.resolve(f"refs/attempts/{self.aid}/SLIDES-1"))
+        self.assertEqual(self.post(PDF_B, req="sl2").status, 200)
+        one = store.resolve(f"refs/attempts/{self.aid}/SLIDES-1")
+        two = store.resolve(f"refs/attempts/{self.aid}/SLIDES-2")
+        self.assertIsNotNone(one)
+        self.assertIsNotNone(two)
+        self.assertEqual(store.read(one, "slides.pdf"), PDF_A)
+
+    def test_older_missing_ref_is_restored_on_read(self):
+        self.revising()
+        self.post(PDF_A)
+        self.post(PDF_B, req="sl2")
+        store = self.app.ctx.evidence
+        old = f"refs/attempts/{self.aid}/SLIDES-1"
+        store._git("update-ref", "-d", old)
+        self.get()
+        self.assertIsNotNone(store.resolve(old))
+        store._git("update-ref", "-d", old)
+        slides_info(self.conn, self.aid, store=store)
+        self.assertIsNotNone(store.resolve(old))
+
     def test_does_not_touch_other_refs(self):
         self.revising()
         before = self.rows("SELECT state, revision FROM attempts WHERE attempt_id=?", self.aid)

@@ -116,10 +116,13 @@ def _recipe_pattern(name: str) -> re.Pattern:
 _RECIPE_PATTERNS = {name: _recipe_pattern(name) for name in _RECIPES}
 # 複数行になりうる文字列（三連の引用符、バッククォート）。中の行は recipe の定義ではない。
 _MULTILINE_STRINGS = re.compile(r'("""|\'\'\'|```|`)(.*?)\1', re.DOTALL)
+# 先頭から順に、コメント（# から行末）か文字列のどちらか早い方を取る。コメントの中のバッククォートや、
+# 文字列の中の # は、始まりとして数えない。
+_COMMENT_OR_STRING = re.compile(r'(#[^\n]*)|("""|\'\'\'|```|`)(.*?)\2', re.DOTALL)
 
 
 def _without_strings(text: str) -> str:
-    return _MULTILINE_STRINGS.sub(lambda m: m.group(1) * 2, text)
+    return _COMMENT_OR_STRING.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2) * 2, text)
 
 
 def inspect_justfile(items: list[tuple[list[str], bytes]]) -> dict:
