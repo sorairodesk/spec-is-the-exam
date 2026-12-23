@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from n1.api.render import Raw, escape as e, join_raw
-from n1.web.format import STATE_ORDER
+from n1.web.format import STATE_ORDER, state_label
 from n1.web.services import NOT_CONNECTED
 from n1.web.strings import t
 
@@ -143,11 +143,11 @@ def state_steps(state: str) -> Raw:
     items = []
     for i, name in enumerate(STATE_ORDER):
         if i == index:
-            items.append(f'<li class="current" aria-current="step">▶ {e(name)} {e(t("state_current"))}</li>')
+            items.append(f'<li class="current" aria-current="step">▶ {e(state_label(name))} {e(t("state_current"))}</li>')
         elif i < index:
-            items.append(f'<li class="done">✓ {e(name)}</li>')
+            items.append(f'<li class="done">✓ {e(state_label(name))}</li>')
         else:
-            items.append(f'<li>{e(name)}</li>')
+            items.append(f'<li>{e(state_label(name))}</li>')
     return Raw(f'<ol class="steps" aria-label="{e(t("state_steps_label"))}">' + "".join(items) + "</ol>")
 
 

@@ -137,6 +137,20 @@ def state_of(conn, attempt_id: str) -> tuple[str, int]:
     return row["state"], row["revision"]
 
 
+GOOD_TICKET = {
+    "variant": "標準の貸出期間が 14 日から 21 日に変わる",
+    "invariant": "冊数の上限と返却の扱いは変えない",
+    "affected": ["R3", "A2"],
+    "options": [
+        {"title": "期間を設定値にする", "cost": "設定の管理が増える"},
+        {"title": "期間を定数で直す", "cost": "次の変更でまた直す"},
+        {"title": "会員種別ごとに期間を持つ", "cost": "分岐が増える"},
+    ],
+    "recommendation": 1,
+    "reason": "R3 の期間だけが変わる。期間を設定値にして、冊数の上限には触れない",
+    "cost": "設定値の管理が増える",
+}
+
 GOOD_PREDICTION = {
     "change_set": ["R3", "A2"],
     "keep_set": ["A8", "A9"],

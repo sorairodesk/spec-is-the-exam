@@ -31,6 +31,7 @@ class QuickCheckTest(UiTest):
         self.change.release(conn, att.exam_version_id, prof)
         self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "x"},
                                       actor_id=self.student_id, request_id="pr", expected_revision=3)
+        self.change.add_ticket(conn, self.aid, self.student_id)
         self.url = f"/ui/attempts/{self.aid}/quick"
 
     def install(self, *, quiz: bool):

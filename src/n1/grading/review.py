@@ -13,6 +13,7 @@ from n1.change.materials import Resolver
 from n1.contracts import AttemptState
 from n1.core import attempts
 from n1.grading import grade as grade_mod
+from n1.grading import m8 as m8_mod
 from n1.grading import written as written_mod
 from n1.grading.score import Pending, score_json
 
@@ -60,6 +61,7 @@ def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver
         "items": items,
         "presentation": presentation,
         "missing": missing,
+        "m8": m8_mod.m8_result(conn, attempt_id),
         "can_finalize": att.state == AttemptState.READY and not missing,
     }
 

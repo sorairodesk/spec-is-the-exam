@@ -10,6 +10,7 @@ from typing import Any
 
 from n1.api.render import Raw, escape as e
 from n1.web.components import advance_button, button, card, hidden, hint, panel, select, text_input
+from n1.web.display_en import staff_text
 from n1.web.pages.prof_grade import ORAL_LEVELS, ORAL_MODES, MAX_ORAL_MEMO, professor_grade
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.services import get
@@ -116,7 +117,7 @@ def oral_section(att: Any, card_data: dict, parts_by_q: dict, request_id: str) -
                 hidden("target_student_test_sha", target.get("student_test_sha") or "")]
         form.append(f'<fieldset><legend>{e(t("prof_oral_variant"))}</legend>')
         for v in variants.get(q) or []:
-            form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> {e(get(v, "text"))}</label><br>')
+            form.append(f'<label><input type="radio" name="question_variant_id" value="{e(get(v, "id"))}"> {e(staff_text(get(v, "text")))}</label><br>')
         form.append("</fieldset>")
         for name in names:
             form.append(f'<label>{e(t(PART_LABELS.get(name, "prof_oral_score")))} {select("part_" + name, ORAL_LEVELS)}</label> ')
@@ -134,7 +135,22 @@ def _selected_options(options: list[tuple[str, str]], current: str | None, blank
     return "".join(opts)
 
 
-def inputs_section(att: Any, fields: list[dict], request_id: str) -> str:
+def ticket_rows(ticket: dict | None) -> str:
+    """学生の変更票（転換判断の根拠）。Turn decision の行の下に出す。"""
+    if ticket is None:
+        return f'<tr><td colspan="2" class="hint">{e(t("prof_ticket_none"))}</td></tr>'
+    rows = [(t("student_ticket_variant"), ticket["variant"]), (t("student_ticket_invariant"), ticket["invariant"]),
+            (t("student_ticket_affected"), " ".join(ticket["affected"]))]
+    for n, option in enumerate(ticket["options"], 1):
+        mark = " ✓" if n == ticket["recommendation"] else ""
+        rows.append((t("student_ticket_option", n=n) + mark, f'{option["title"]} / {option["cost"]}'))
+    rows += [(t("student_ticket_reason"), ticket["reason"]), (t("student_ticket_cost"), ticket["cost"])]
+    inner = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+    return (f'<tr><td colspan="2"><div class="ticket-view"><strong>{e(t("prof_ticket_head"))}</strong>'
+            f'<table>{inner}</table></div></td></tr>')
+
+
+def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict | None = None) -> str:
     """Spec revision・Turn decision などの教授の枠。選べる段階と今の値は L5 の rubric から来る。"""
     if not fields:
         return ""
@@ -144,6 +160,8 @@ def inputs_section(att: Any, fields: list[dict], request_id: str) -> str:
         select_html = (f'<select class="input" name="{e(f["key"])}"{"" if enabled else " disabled"}>'
                        + _selected_options(f["options"], f["current"], t("prof_input_unchanged")) + "</select>")
         rows.append(f'<tr><th>{e(t(f["label"]))}</th><td>{select_html}</td></tr>')
+        if f["key"] == "p2_turn_decision":
+            rows.append(ticket_rows(ticket))
     form = (f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/inputs">{hidden("request_id", request_id)}'
             f'{hidden("revision", att.revision)}<table>' + "".join(rows) + "</table>"
             + advance_button(t("prof_input_save"), disabled=not enabled) + "</form>")
@@ -214,17 +232,23 @@ def action_section(att: Any, review: dict, request_id: str) -> str:
     if state == "FINAL":
         body.append(f'<p>{e(t("prof_finalized"))}</p>')
     elif state == "READY":
-        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=bool(review.get("can_finalize"))))
+        can = bool(review.get("can_finalize"))
+        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=can,
+                          why=t("prof_finalize_why_ready")))
     elif state == "ORAL_PENDING":
-        body.append(_post(f"{base}/ready", request_id, att.revision, t("prof_mark_ready"), enabled=not missing))
+        body.append(_post(f"{base}/ready", request_id, att.revision, t("prof_mark_ready"), enabled=not missing,
+                          why=t("prof_ready_why")))
     else:
-        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=False))
+        body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=False,
+                          why=t("prof_finalize_why_state")))
     return card("".join(body))
 
 
-def _post(action: str, request_id: str, revision: Any, label: str, *, enabled: bool) -> str:
+def _post(action: str, request_id: str, revision: Any, label: str, *, enabled: bool, why: str = "") -> str:
+    """押せないときは、ボタンを薄くし、理由を 1 行添える（サーバー側の検査は変えない）。"""
+    reason = "" if enabled or not why else f'<p class="hint disabled-reason">{e(why)}</p>'
     return (f'<form method="post" action="{e(action)}">{hidden("request_id", request_id)}{hidden("revision", revision)}'
-            f'{advance_button(label, disabled=not enabled)}</form>')
+            f'{advance_button(label, disabled=not enabled)}{reason}</form>')
 
 
 def v1_body(grade: dict, att: Any) -> str:

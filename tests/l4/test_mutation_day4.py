@@ -284,6 +284,16 @@ class Day4WorkerTest(unittest.TestCase):
                     continue
                 # P3-3：witness_fail の参照ペアを P2 凍結と同じ取引で保存し、M8 が理由を返す
                 rows, views = quiz_effects(pair, t, slot_order(t), attempt_id=aid, p2_snapshot_id=p2)
+                # REVISING → PREDICTING には変更票が要る（interfaces §9.10）。公開の記録と票を直接置く
+                rel = self.conn.execute("SELECT change_release_id FROM change_releases WHERE exam_version_id=?",
+                                        (ev,)).fetchone()
+                if rel is None:
+                    self.conn.execute(
+                        "INSERT INTO change_releases(change_release_id, exam_version_id, card, released_by,"
+                        " released_at_utc) VALUES (?,?,?,?,?)", ("cr-%s" % ev, ev, "C2", "p1", "2026-12-22T00:00:00Z"))
+                    rel = {"change_release_id": "cr-%s" % ev}
+                rows = [("INSERT INTO change_tickets(ticket_id, attempt_id, change_release_id) VALUES (?,?,?)",
+                         ("tk-%s" % aid, aid, rel["change_release_id"]))] + rows
                 attempts.transition(self.conn, aid, to_state="PREDICTING", expected_revision=4,
                                     request_id="p2-%s" % aid, body_sha="x", actor_id="s1", effects=rows)
                 saved = self.conn.execute(

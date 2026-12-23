@@ -298,3 +298,232 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 ### 9.3 L2（PR #2）
 - `src/n1/runner/_types.py` は仮置き。Day 2 に `n1.contracts` の型へ置き換える。
 - Day 2 から、ハーネスは Run の終わりに `memory.events` の `oom_kill` と子の CPU 時間（rusage）を構造化チャネルへ出す。監督記録の `cause` はこれを根拠に書き、推定のときは `cause_basis: "inferred"` を付ける。
+- 自動レビューの修正（PR #2 head `6682dfb`、上限 `L-2026.12.22-2`）の追認：
+  - `compare(..., script=)` を足す。台本の初期貸出の ID と期待値に直書きされた ID を、`$new` の衝突の照合に使う。
+  - ケースの進行はハーネスの親（PID 1）が持ち、学生プロセスは一回限りのトークンつきの往復に応答するだけにする。学生が定義した例外は `OtherException:<名前>` で、契約の例外の派生クラスも契約の例外として扱わない。
+  - 予期しない非ゼロ終了は `infra_error`、構造化チャネルのスキーマ違反は `malformed`（§4・P2-6 の区別どおり）。
+
+### 9.4 L4（PR #6、head `d259f2b`。12:5x 追認）
+- `n1.change` の公開関数：`release(conn, exam_version_id, actor, *, expected_release_count=None, idempotency=None) -> ChangeRelease`、`record_view(conn, attempt_id) -> str`（初回閲覧の時刻。未公開は 409）、`card_for_attempt(conn, attempt_id) -> dict | None`、`submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt`、`require_prediction_fixed(conn, attempt_id)`。
+- 「なし」は `none_change`／`none_keep` で明示する。空の集合を「なし」と見なさない（設計 §3.2）。理由は ID ごとでも枠全体（`change`・`keep`）でもよく、1つ以上必須。
+- 学生向けのカードの項目は `card_id`・`title`・`variant`・`invariant`・`examples`（`input`・`before`・`after`）・`choice_ids`（提示順）・`prediction_fixed`。`options` は予測の確定後だけ。影響・維持の AC、適格の内訳は返さない。
+- **Part 2 を開く層（L3 の生成・改訂、L4 の変異、L5）は、処理の前に `require_prediction_fixed` を呼ぶ。**
+- 型 `ChangeRelease`・`QuizPair`・`FallbackDecision` は当面 L4 が定義する。Day 3 に `n1.contracts` へ移す（L1）。
+- 束縛（カードと各 Attempt の P1）は専用の表を作らず、audit の `change.bind` に記録する。
+- 公開の If-Match は公開の件数（0 か 1）。HTTP は `POST|GET /exam_versions/{id}/change_release`、`GET /attempts/{id}/change`、`POST|GET /attempts/{id}/prediction`。
+
+### 9.5 L3（PR #7、head `d0e7cf9`）と L2 Day 2（PR #2、head `dd039f2`）。12/22 13:xx 追認
+- L3 `n1.specgate`：`parse`、`run_gate`（phase は大小文字を区別しない。ExamVersion と L0 資産の版が違えば 422）、`save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision)`（状態と revision を変えない）、`latest_spec(conn, attempt_id) -> dict | None`、`freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, ...) -> Attempt`（仕様・コード・テスト・証拠 Git は省略でき、省略時は保存済み仕様と再生した生成物から作る）。P1 snapshot の `git_ref` は実在する commit で、DB の確定後に `refs/attempts/<id>/P1` を張る。
+- L3 `n1.generation`：`default_provider()`、`GenerationArtifact.is_replay`。再生データの形は `n1.replay/v1`（仕様の SHA が一致する件を先に、なければ `default`）。`code_sha`・`student_test_sha` は Git の tree SHA。型 `SpecDoc`・`GenerationArtifact` は当面 L3 が定義する（Day 3 に `n1.contracts` へ）。
+- 生成・判断ログ・仕様の保存は、REVISING のとき §9.4 の `require_prediction_fixed` を通す。ゲートのプレビューは記録しない（`gate_runs` は凍結のときだけ）。
+- UI からの生成も、L3 の公開関数 `n1.specgate.generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact`（PR #9、head `99fd256`）を通して `generation_artifacts` に記録し、ガードを通す。provider を直接呼ばない。HTTP の `POST /attempts/{id}/generate` もこの関数を通す。冪等の operation は `spec.generate`。
+- L1 追補（PR #3、head `1d035ea`）：`/demo/login` のコースの ExamVersion は、L0 資産（既定はリポジトリの固定 commit `97bfbab`）を `manifest.approve(resolver=GitResolver)` で正規に承認した版。デモを止めるのは `Config.demo_enabled=False`／`serve.py --no-demo` のときだけ。公開名 `manifest.ref_path`（旧名 `_ref_path` も残す）、`build_from_assets`、`ASSET_LIST_REF`、`GitResolver.preload`・`sha256_of`、`demo.default_repo`、`DemoMaterialsError`。デモのマニフェストの `runner` は仮の値で、L2・L5 の確定後に差し替える。
+- 本番の再生データの置き場所は未決。案は `materials/generation/replay/`（L0）。無い間、生成と省略形の `freeze` は 503。
+- 仕様の一時保存は当面 audit の `spec.save` の payload に置く。表を足すかは Day 3 に L1 と決める。
+- L2：`CaseVerdict`・`RunMeta` は当面 `n1.runner` に置く。`run_cases` は提出物の `library_contract.py` を公式の `materials/public/library_contract.py` で必ず上書きし、その sha256 を監督記録に残す。台本の配列は学生コードへ tuple で渡す（`$raw` は list のまま）。norm は dict を `{"type":"dict","items":[[k,v],...]}`、set・frozenset を `{"type":"set"|"frozenset","items":[...]}`、契約外の dataclass を `OtherType:<名前>` にする。学生プロセスの規約違反と上限外の終了は completed のまま全手順を `OtherException:ProtocolViolation`／`OtherException:ProcessExit`（fail）にし、`malformed`・`missing` は構造化チャネルの破損と監督の異常に限る。worker イメージは `localhost/n1-worker:d2b`（digest `sha256:395c3d55…f4c5`）。
+
+### 9.6 契約実行をアプリの流れにつなぐ（12/22 12:4x 決定。Day 2 ゲートの検収で未接続が分かったため）
+設計 §3.2 の AUTHORING → FROZEN は「形式 Run の版を確定」を求める。L2 の `run_suite` はアプリのどこからも呼ばれていなかった。次のように分担する。
+- **L1**：`runs` に `purpose TEXT NOT NULL`（`p1_contract`・`p2_contract`・`f2p`・`p2p`・`mutation`）と `phase TEXT`（`P1`・`P2`・null）を足す。`Config.runner_mode ∈ {"podman","fake"}` を足す。dataclass の既定は `fake`（テスト用）、`serve.py` の既定は `podman`、`--runner fake` で切り替える。`EVIDENCE_REQUIREMENTS` の AUTHORING → FROZEN に「P1 snapshot の `runs` 行（`purpose='p1_contract'`、`status` は問わない）」を足す。この要件の commit は L3 の接続と同時に `integration` へ入れる。
+- **L2**：`n1.runner.service.contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None) -> RunRecord`。承認済み ExamVersion のマニフェストから契約ケースと版（`contract_tests_sha`・`limits_id`・イメージ digest など）を取り、snapshot の code の tree を証拠 Git から読み、隔離実行して `runs`・`run_cases` に書く。同じ `(snapshot_id, purpose)` に `status='ok'` の行があればそれを返す（冪等）。直前が `infra_error` なら新しい Run を作り直す（同じ版・同じ入力）。コンテナの実行中は DB の書き込みトランザクションを持たない。`runner=None` なら `Config.runner_mode` に従う。`fake` は `src/n1/runner/fake.py` に置き、`result_json` に `"runner":"fake"` を必ず入れる（画面は再生と同じく偽物であることを表示する）。学生コードはホストで import/exec しない。
+- **L3**：`freeze` は P1 snapshot と gate_run を書いたあと、遷移の前に `contract_run(purpose='p1_contract')` を呼ぶ。`infra_error` でも凍結は進め、P1 契約の点は準備保留として表示する（再試行の HTTP は Day 4 の L2 の障害の負例と一緒に決める）。
+- **L4**：REVISING → PREDICTING の P2 の契約 Run とペア作成の Run は、同じ `contract_run`（`purpose='p2_contract'`・`mutation`）で記録する。
+- **L6**：`runs.result_json` の `runner` が `fake` なら、画面で偽の実行であることを表示する。
+- L1 の実装（PR #12）：値の一覧は `n1.contracts` の `RUN_PURPOSES`・`RUN_PHASES`・`RUNNER_MODES`。索引 `runs(snapshot_id, purpose)`。既存 DB の `runs` が空なら作り直して列を足し、行があれば `db.MigrationError` で止める。`serve.parse_args()`。証拠要件は `runs.attempt_id` が snapshot の Attempt と一致することも求めるので、`contract_run` は `attempt_id` を必ず書く。
+- L2 の実装（PR #15）：`contract_run` は `RunRecord` を返し、`get_run`・`latest_run`・`configure(mode)`・`read_code_tree` も公開。`runner=None` の既定は `configure` で決まるので、L1 が起動時に `configure(config.runner_mode)` を呼ぶ。トランザクションの中から呼ぶと RuntimeError。`p2_contract` は選ばれたカードのスイート全件、`f2p`・`p2p` はそのうち F2P・P2P のケース。`contract_tests_sha` は契約・索引・各ケースの台本と期待値の sha256 から作る。
+- **12/22 13:xx の決定**：
+  - Run とマニフェストに記録するイメージは podman の Image ID（d2b は `sha256:349e1fdd…`）。§9.5 の manifest digest の記述はこれに置き換える。
+  - `purpose='mutation'` は `contract_run(..., code_files=…)` で変異体のファイルを渡す（L2）。冪等のキーは `(snapshot_id, purpose, code_files のハッシュ)`。
+  - REVISING → PREDICTING（P2 の凍結）は L3 の `freeze` の P2 版が持つ。P2 snapshot・gate_run・`p2_contract`（と F2P・P2P）の Run のあと、L4 の `prepare_quiz` を呼び、`quiz_effects` を遷移の effects に入れる。ペアがそろわなければ凍結 P2 のまま準備保留。
+  - `quizzes`・`quiz_keys`・`quiz_answers` の書き込みと解答の受付は L4。L5 は Q1–Q3 を `n1.mutation.score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}` で受ける。
+  - L1：`quizzes.problem_json`、`quiz_scores.seq`（追記で直す）。
+  - L5：P1 契約・F2P・P2P の分母は、マニフェストの該当スイートの採点対象ケース数（p1_contract は前提を除く 22）。`infra_error` の Run は準備保留。fake の Run は Grade に fake と記録する。`grades.state ∈ {scoring, ready, final}`、口頭の mode ∈ `{in_person, remote, sync_written}`。
+- 変更の公開は、FROZEN の Attempt が1件もなくても許す（設計 §3.2 は禁じておらず、DRAFT の Attempt は束縛されずカードも見えないことを検収で確かめた）。UI の公開（`routes_ui.py`）は HTTP の公開と同じく冪等と If-Match を通す（L6）。
+
+### 9.7 Day 2〜3 の実装で増えた口の追認（12/22 15:xx、`integration` `5d4264b` 時点）
+実装済みのものを追認する。名前は実装に合わせる。§7 の名前との食い違いは、L5 の洗い出しを待って直す。
+- **L1**：`quizzes.problem_json TEXT NOT NULL`、`quiz_scores.seq`（PK は `(quiz_id, answer_id, seq)`。直すときは追記する）。デモのマニフェストの `m9.later_batch_rule = "later_bernoulli_initial_rate"`（P2-7 の決定）。
+- **L2**（`n1.runner.service`）：
+  - `contract_run(conn, *, attempt_id, snapshot_id, purpose, runner=None, code_files=None, store=None, materials_repo=None, code_role=None, case_ids=None) -> RunRecord`。
+    - `case_ids` は mutation のときだけ使える。渡した case_id だけを索引の順に実行する。指定が索引の外、空、または mutation 以外の purpose なら、実行も記録もせずに断る。
+    - 冪等のキーには、ケースの集合の SHA-256 も入る（`result_json.case_set_sha256`。全件なら null）。
+    - 12/22 L2 PR #31。Day 4 の検収で、全件を実行すると Run 全体の上限を無関係なケースが使うと分かったため。
+  - `mutation_runner(conn, *, attempt_id, snapshot_id, runner=None, store=None, materials_repo=None)` は `run_cases` と同じ呼び方の実行器を返す（L4 が使う。`code_role` は run_id の末尾 `-orig`・`-mut` から決める）。
+  - `run_score(record) -> RunScore | None`、`contract_scores(conn, attempt_id) -> dict`。
+  - `runs.result_json.scoring` が採点の件数を持つ（旧 `summary.p1_contract` を置き換える）。
+  - 監督記録の置き場所は、`N1_DATA_DIR` を指定していればそれ、なければ DB のあるディレクトリの下。
+  - `N1_RUNNER_SOCKET` を指定すると、`PodmanRunner` は Unix ソケット越しに別プロセスの実行器（`python3 -m n1.runner.remote --socket …`）へ頼む。プロトコルは `n1.runner-remote/v1`。web から渡すのはコード・台本・limits_id・RunMeta・契約・Image ID（64桁の16進）だけ。
+  - fake の変異の Run は、期待値（`x_mutant_steps`）から決定的な観測値を返す。
+- **L3**（`n1.specgate`）：
+  - `freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, spec_json, code_files, test_files, store, …) -> (dict, replayed)`（クイズの準備が保留なら REVISING のまま返す。HTTP は 202）。画面からコードとテストを渡す口は、L3・L6 が作っている。
+  - `p1_trace(conn, attempt_id, *, store=None, ledger=None) -> {"confirmed","required","pending","snapshot_id","items":[{r_id,ac_id,symbol,test_id,status}]}`。DB には書かない。分母は教員台帳の R→AC の組（今は9組すべてを必須として扱う）。
+- **L4**（`n1.mutation`）：
+  - `slot_order(template)`（v3 テンプレート）。
+  - `student_quiz(conn, attempt_id) -> list[dict]`（鍵を含まない）。
+  - `submit_answers(conn, attempt_id, body, …)`（解答の受付）。
+  - `score_machine(conn, quiz_id, answer_id) -> {"q1","q2","q3"}`（値は 0／1 の int）。
+- **L5**（`n1.grading`）：
+  - P1-TRACE は `p1_trace` の confirmed/required×10。pending、required=0、証拠を読めないときは未判定。
+  - `grades.p2_run_id` は F2P と P2P が同じ Run のときだけ入れる。個別の ID は `components_json.run_ids`。
+  - `refresh_ready`・`refresh_ready_request`、`m9.run_batch`。
+  - HTTP（教授のみ）：
+    - `POST /attempts/{id}/grade/refresh_ready`（If-Match は Attempt の revision）
+    - `POST /exam_versions/{id}/m9/batches`（本文は `{cutoff_jst}`、If-Match はバッチの数。2回目以降の締切は 00:00 JST だけ）
+    - `GET /exam_versions/{id}/m9/batches`、`GET /m9/batches/{batch_id}`、`GET /attempts/{id}/m9`
+- **L6**：教授の画面に、M9 バッチ（`POST /ui/exam_versions/{id}/m9/batches`）、成績の取り直し（`POST /ui/attempts/{id}/refresh_ready`）、P1-TRACE の内訳、P1 契約の準備保留を出す。
+- **L5（`30320c2` で追加）**：`amend.plan`・`amend.amend`・`amend.recalc`、`m8.compute`・`m8.m8_result`、`m9.classification`、`m9.m9_draw`（保存済みの抽選の再生と照合だけ）。§7 の `m8(evidence_key)`・`m9_classify`・`amend(conn, amendment)` は、これらの名前に読み替える。
+
+### 9.8 学生のプロジェクトの提出（12/22 16:xx 決定。数十ファイルの提出と GitHub からの提出）
+学生が自分のコードとテストを、画面からプロジェクト単位で出せるようにする。提出の方法は3つで、どれも同じ検査を通して、同じ凍結（`code_files`・`test_files`）に渡す。
+1. 貼り付け（既存。1ファイルの提出を変えない）
+2. フォルダか ZIP のアップロード
+3. GitHub の公開リポジトリの URL と、ブランチ・タグ・コミットのどれか
+
+**取り込み（L3、`src/n1/specgate/intake.py`）**
+- `Submission = {"code_files": {path: str}, "test_files": {path: str}, "source": dict, "skipped": [path]}`。path は `/` 区切りの相対パスで、`interfaces` §9.7 の freeze のパスの規則に従う。
+- `from_entries(entries: list[tuple[str, bytes]], *, source=None) -> Submission`。フォルダのアップロードと ZIP の展開後の共通の入口。
+  - 全員が同じ最上位のフォルダの下にあるときは、その1段を外す（GitHub の ZIP の `repo-sha/` もこれで外れる）。
+  - `.py` だけを取る。ほかは `skipped` に入れて凍結しない。`__pycache__`、`.git`、隠しフォルダ（`.` で始まる要素）も skipped。
+  - パスの要素が `tests` のフォルダの下にあるか、ファイル名が `test_*.py`・`*_test.py` ならテスト、それ以外はコード。
+  - `library_submission.py` が最上位のコードにないときは拒否する。
+  - UTF-8 でない、NUL を含む、絶対パス、`..`、空の要素は拒否する。
+  - 上限：コード・テストそれぞれ 64 ファイル（`FILE_LIMIT`）、1ファイル 256 KiB、`.py` の合計 2 MiB。
+- `from_zip(data: bytes) -> Submission`。ZIP 自体は 8 MiB まで。シンボリックリンク（外部属性で判定）、絶対パス、`..`、暗号化、展開後の合計 16 MiB 超え、エントリ 2,000 個超えを拒否する。圧縮率の高い爆弾は、展開しながら上限で止める。`source={"kind": "zip", "sha256": ZIP の sha256}`。
+- `from_github(url: str, ref: str, *, fetch=None) -> Submission`。
+  - URL は `https://github.com/<owner>/<repo>`（末尾の `/`・`.git` は許す）だけ。owner・repo は `[A-Za-z0-9_.-]`。
+  - `ref` はブランチ・タグ・40桁の SHA。`https://api.github.com/repos/<owner>/<repo>/commits/<ref>` で SHA を決め、`https://codeload.github.com/<owner>/<repo>/zip/<SHA>` を取得して `from_zip` に通す。リダイレクトは github.com・api.github.com・codeload.github.com の中だけ（名前を変えたリポジトリでは commits API がリダイレクトを返すため、api.github.com を加えた。12/22 L3 の報告で追認）。トークンは送らず、受け取らない。
+  - 非公開・存在しない・上限超え・時間切れ（合計 30 秒）は拒否する。
+  - hook、submodule、LFS、中のスクリプトは動かさない（ZIP を読むだけなので動かない）。
+  - `source={"kind": "github", "repo": "owner/repo", "ref": ref, "commit_sha": SHA, "zip_sha256": …}`。提出のあとに push されても、凍結した版は変わらない。
+  - `fetch(url) -> (status, headers, body)` は差し替え口。テストはネットワークを使わない。
+- 拒否は `IntakeError(reason)`。HTTP と画面では 422 にし、理由をそのまま見せる。
+- 凍結に `source=None` を足し、渡されたら凍結版の commit に `submission_source.json`（正規 JSON）として残す。P1・P2 とも同じ。
+- 提出のパスは、プロジェクトの最上位からの相対パスのまま凍結する。提出の `tests/test_x.py` は、凍結版では `tests/tests/test_x.py` に置かれる。証拠には学生のフォルダ構成をそのまま残したいので、これを正とする。
+- 中身が同じで `source` だけが違う再送は、冪等として、すでにある凍結版を返す。新しい `source` は残らない。
+
+**実行（L2）**
+- `read_code_tree` はサブフォルダの `.py` も相対パスのまま渡す。
+- worker 内の `_MemoryFinder` は、パッケージ（`pkg/__init__.py`）と、`__init__.py` のないフォルダ（名前空間パッケージ）を import できるようにする。`library_submission.py` からの相対でない import（`import helpers`、`from pkg import x`）が通ること。
+- 1ファイルの提出の結果は変えない。
+
+**対応表（L3、`trace_matrix`）**
+- 公開の操作は、今までどおり `library_submission.py` の名前で決める。ただし `library_submission.py` が別のモジュールから import して公開した関数・クラスは、定義のあるファイルまでたどって数える。
+- 同じ名前を複数のファイルで定義していても、`library_submission.py` の import で1つに決まれば ambiguous にしない。
+- テストはサブフォルダを含む全部の `test_files` から探す。
+
+**HTTP の本文（L1）**
+- `Config.max_body_bytes` の既定を 12 MiB にする（ZIP 8 MiB の multipart と、URL エンコードの貼り付けが入る大きさ）。JSON の API の挙動は変えない。
+- `Request.multipart() -> list[Part]`（`Part = name, filename, content_type, data: bytes`）を足す。標準ライブラリだけで書く（`cgi` は使わない）。同じ name の複数のファイル（`<input type=file multiple webkitdirectory>`）を順に返す。フォルダのアップロードのパスは filename に入る相対パスを使う。
+
+**画面（L6）**
+- P1 と P2 の提出画面に、貼り付けのほか、フォルダ（`webkitdirectory`）か ZIP のアップロードと、GitHub の URL・ref の欄を置く。同時に使えるのは1つ。
+- 取り込みの結果（コードとテストのファイルの一覧、skipped、GitHub の SHA）を凍結の結果の画面に出す。
+- 空の提出（どの方法も使わない）は、今は保存済みの生成物で凍結する逃げ道として残す（デモの手順のため）。学生に必ず出させるかどうかは、Duet と利用者の判断を待つ。
+
+### 9.9 配点の設定と、記述・スライドの人手の採点（12/22 17:xx 決定。利用者の 15:46 の承認による）
+
+設計 v1.2.1 との違いと理由は `docs/plan/amendment-2026-12-22.md` に書く。既存の rubric の版、固定した期待値、封印、設計書の本文は変えない。
+
+**rubric v2（L0）**
+- `materials/staff/rubric-internal-v2.json` を新しく足し、`MANIFEST-ASSETS.json` に v2 の資産として加える。v1 の資産はそのまま残す。
+- v2 の枠（合計 100、既定は P1 40・P2 60）：
+
+| 枠 | part | 点 | 内訳（sub のキーと段階） | 項目 |
+|---|---|---|---|---|
+| P1-CONTRACT | p1 | 10 | `p1_contract`（合格数/22×10） | 動作 |
+| P1-TRACE | p1 | 10 | `p1_trace` | 仕様書 |
+| P1-JUDGMENT | p1 | 20 | `p1_judgment.stack_rationale` 0/5/10（技術の選定理由）、`p1_judgment.design_intent` 0/5/10（設計意図。今の判断ログ） | 記述 |
+| P2-PREDICT | p2 | 10 | `p2_predict` | 変更対応 |
+| P2-REVISION | p2 | 15 | `p2_revision.f2p` 5・`p2_revision.p2p` 5（動作）、`p2_revision.spec_revision` 0/2.5/5（仕様書） | 動作・仕様書 |
+| P2-MUTATION | p2 | 10 | v1 と同じ | Quick check |
+| P2-TURN-DECISION | p2 | 5 | `p2_turn_decision` 0/2.5/5 | 変更対応 |
+| P2-PRESENTATION | p2 | 10 | `p2_presentation.craft` 0/2.5/5（工夫）、`p2_presentation.delivery` 0/2.5/5（見せ方） | Slides |
+| P2-ORAL | p2 | 10 | `p2_oral.q1` 0/2.5/5、`p2_oral.q2` 0/2.5/5 | Oral |
+
+- 7項目（`behavior` 20、`spec` 15、`written` 20、`change` 15、`quick_check` 10、`slides` 10、`oral` 10）と、各 sub がどの項目に入るかを v2 に書く。
+- L1 は、デモの固定 commit を v2 を含む commit に進め、新しいデモのコースの ExamVersion が v2 を指すようにする。すでに承認した ExamVersion は v1 のまま。
+
+**点の計算（L5）**
+- `score.py` は、マニフェストが指す rubric の版（v1 か v2）から枠・段階・項目を読む。`SLOTS`・`PART_POINTS`、`m8.py` の `P1_POINTS`・`P2_POINTS` の固定値をやめる。v1 の試験の結果は今と同じになること（既存のテストと G2・G4 の期待値はそのまま通る）。
+- 試験ごとの配点：表 `exam_points`（`src/n1/core/schema.d/` に L5 が置く。列は `exam_version_id` 主キー、`points_json`（7項目→0 以上の整数）、`updated_by`、`updated_at`）。行がなければ v2 の既定。
+- 保存できるのは、合計がちょうど 100 で、その ExamVersion の attempt が1つも FROZEN 以降に進んでいないとき（これを「公開前」とする）。それ以外は 409／422。
+- 項目の点 W を変えたら、その項目に入る sub の満点を「既定の満点 × W ÷ 項目の既定の点」にする（Fraction のまま）。P1・P2 の満点はその和として出し、M8 はその満点で割る。Grade の `components_json` に、使った `points_json` とその SHA-256 を残す。
+- `check_grading` は、マニフェストの grading が rubric の既定の P1・P2 と一致することを確かめる（試験ごとの配点の和ではない）。
+
+**記述の人手の採点（L5）**
+- 学生の記述：表 `written_answers`（`attempt_id`、`item_id`（`stack_rationale` など）、`body`、`body_sha256`、`submitted_at`。`schema.d`、L5）。`stack_rationale` は学生の3画面目（Why …?）で P1 の凍結より前に書く。`design_intent` は今の判断ログ（M1）を使う。
+- AI の提案は再生だけ：`materials/grading/proposals/*.json`（L0）。1件は `item_id`、`answer_sha256`（本文の UTF-8 の SHA-256）、`suggestion`（`right`／`partly`／`wrong`）、`rationale`、`correct_example`、`wrong_example`、`generated_by`（作った方法の記録）。一致する答えがなければ「提案なし」。製品は生成も API の呼び出しもしない。
+- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（見た提案。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
+- スライド（`p2_presentation.*`）と口頭（`p2_oral.*`）は、教授が段階を選ぶ（今の口頭の記録と同じ）。AI の提案は出さない。
+- READY・FINAL は、v2 では記述2つ・スライド2つ・口頭2問がそろうまで進めない（今の Pending の扱いと同じ）。
+
+**スライドの PDF（L3）**
+- `POST /attempts/{id}/slides`（multipart、欄 `slides`）。PDF だけ（先頭が `%PDF-`）、10 MiB まで。P2 の凍結と同じ締切で、P2 の凍結のあとは受け付けない（409）。
+- 本文は証拠の Git に置き、`refs/attempts/<id>/SLIDES` で指す。応答に `sha256` と `size`。教授と本人は `GET /attempts/{id}/slides` で取れる。中身は読まず、変換も実行もしない。
+
+**HTTP（L5）**
+- `GET`／`PUT /exam-versions/{id}/points`（教授）、`POST /attempts/{id}/written/{item_id}`（学生、本文）、`POST /attempts/{id}/written/{item_id}/decision`（教授、`choice`）、`POST /attempts/{id}/presentation`（教授、`craft`・`delivery`）。
+- 教授の1人分の画面のために、項目ごとの答え・提案・判定・点をまとめて返す `GET /attempts/{id}/review` を置く。
+
+### 9.10 変更票（M1 の転換時の判断ログ）（12/22 21:xx 決定。設計 §2.2・§4 M1 の必須項目が未実装と分かったため）
+
+表 `change_tickets` はあるが、書く処理がなく、P2 の凍結も変更票を確かめていなかった。設計は、転換時の判断1件を必須とし、変更票と兼用して同じ判断を二度入力させない、と決めている。
+
+- 口（L4、`n1.change`）：`submit_ticket(conn, attempt_id, actor_id, body, …)` と `POST /attempts/{id}/change-ticket`。教授と本人は `GET /attempts/{id}/change-ticket` で読める。他人は 403。
+- 書けるのは REVISING のあいだ、P2 の凍結の前だけ。それ以外は 409。1つの Attempt に1件で、確定したあとの別の内容は 409、同じ要求の再送は冪等。
+- 本文：`variant`（変更点）、`invariant`（維持点）、`affected`（R/AC の ID の一覧。教員台帳にない ID は 422）、`options`（ちょうど3件。各 `title`・`cost`）、`recommendation`（選んだ案の番号）、`reason`（学生の決定と理由。R の ID を含む）、`cost`（選んだ案の代償）。空欄と「なし」は、M1 と同じ規則で 422。`parent_p1_sha` と `change_release_id` はサーバーが付ける。
+- 同じ取引で `decisions` に `phase='P2'` の行も書く。`reason` と `cost` は変更票の値、`rejected_alternative` は選ばなかった2案の `title` をつなげた文。`traceability.md` と既存の表示は、この行を読む。
+- P2 の凍結（REVISING → PREDICTING）には、変更票が要る。L3 の `freeze_p2` は、snapshot を作って Run を起こす前に確かめて 409 を返す。L1 の `EVIDENCE_REQUIREMENTS` にも足す。
+- 学生の画面は、予測を確定したあとの段（5 Submit again）の前に、変更票の欄を出す。教授の1人分の画面は、転換判断（P2-TURN-DECISION）の行に変更票を出す。自動の採点はしない。
+- カードの対応案3件（`title`・`cost`・`recommended`）は、変更票が確定したあとにだけ学生へ見せる（API と画面の両方）。前は予測の確定後に出していたが、変更票を書く前に答えの例が見えるため改めた（12/22 の再検収の指摘）。
+- 変更票を求めるようになる前に P2 へ進んだ Attempt は、そのままにする（遡って要求しない）。対応案も今までどおり見せる。
+
+### 9.11 教材の英語の表示（12/22 21:xx 決定）
+
+画面は英語にするが、カード・問題文・口頭の問いの原文は日本語で、ハッシュで固定してある。原文、期待値、マニフェストは変えない。
+
+- L0 が、表示だけに使う訳を `materials/display/en-student.json`（公開後に学生へ見せてよいもの）と `en-staff.json`（職員だけ）に置く。1件は `asset`（`materials/` からの相対パス）、`pointer`（JSON Pointer）、`source_sha256`（原文の文字列の UTF-8 の SHA-256）、`text`。
+- L6 は、原文の SHA-256 で訳を引く。一致しなければ原文を出す。訳は採点に使わず、記録するのも原文の版のままにする。
+- 学生の画面は `en-staff.json` を読まない。未公開のカードや問いの訳を、公開前の画面に出さない。
+
+### 9.12 M8 の表示と source 別の参考集計（12/22 23:xx 決定。設計 §5.1・§6.2、附表の T2・T3・T4）
+
+検収の実行器の試運転で、M8 は計算して保存しているが、教授の画面に出していないと分かった。M8 の算式・閾値・保存の形は変えない。
+
+- L5：`review_view`（`GET /attempts/{id}/review`）の応答に `m8` を足す。中身は `m8.m8_result` の戻り値（READY の成績がなければ `null`）。
+- L5：`m8.cohort_summary(conn, exam_version_id)` と `GET /exam-versions/{id}/m8-summary`（教授だけ。学生は 403）を足す。Attempt ごとに `m8_result` と同じ選び方の1行を使い、`source`（`student_revision`・`reference`）と指標（`format_gap`・`delta`）ごとに `n`（値を算出できた件数。N/A は数えない）と `median`（Fraction のまま計算。0件なら `null`）を返す。2つの source を混ぜた中央値と順位は返さない。
+- L6：教授の1人分の画面に M8 の2指標を出す。`source=reference` なら、両方の値に `[reference]` と `fallback_reason` の説明を並べる（内部の値も残す）。学生の P2 の SHA と問題の元版の SHA も出す。N/A は N/A と理由を出し、0 と書かない。
+- L6：教授の一覧に、source 別の参考中央値と有効母数を出す。点や順位には使わない。学生の画面には M8 を出さない。
+
+### 9.13 時間切れのケースの再実行（12/22 23:xx の案。**Duet の承認待ち。承認まで `integration` に入れない**）
+
+PC が混むと、正しい答案の1ケースが実時間の上限（3秒）に当たり、`case_timeout` として減点される。検収の実行器の試運転で、同じ答案の P2P が 5 から 4 に下がった原因だった。Run は `status=ok` なので、再送しても直らない。混雑すると CPU 時間も増えるため、CPU の量では無限ループと区別できない。
+
+- L2：`run_cases` は、`case_timeout` になったケースだけを、新しい worker の別の Run で1回だけ再実行する。上限・イメージ・入力は同じ。
+- 2回目の結果を採る。2回とも `case_timeout` なら、今までどおり不合格。2回目が `infra_error` なら、全体を `infra_error`（準備保留）にする。
+- 両方の監督記録と、再実行したケースを残す。
+- 上限の値、期待値、封印、イメージは変えない。無限ループの答案は2回とも時間切れになり、不合格のまま。
+- 残る弱点：混雑が続けば2回とも当たる。たまに遅くなる答案には少し有利になる。
+- P2-6（学生原版の上限超過を `p2_contract_fail` にする）を入れるなら、この再実行を先に入れる。逆の順だと、混雑による時間切れが参照ペアへの切り替えになる。
+
+別に承認が要るもの：混雑時に、P1 の30件が Run 全体の CPU 上限（30秒）を使い切り、正しい答案が `infra_error` になることがある（調査では5回中2回）。案は、30件を2つの worker に分けるか、上限を上げるか。どちらも CPU の枠が実質増えるので、決まるまで変えない。
+
+### 9.14 自動レビュー（#27〜#57）の採否と、直すときに決めたこと（12/23 09:xx 決定）
+
+**採らない指摘**
+- 「§9.9 が正本にない」「採点基準が設計 §6 と違う」（#33・#35・#37）：§9.9 と `amendment-2026-12-22.md` に書いてある。`integration` に `main` の文書が入っていなかったため見えなかった。`main` の文書を `integration` に取り込む。
+- 「L6・L5 の書いてよいパスの外」（#35・#36・#38・#42〜#46・#51 ほか）：`layers.md` §1 を実際の割当に合わせて直した。#47 が L1 と L6 にまたがるのは、アセンブラが割り当てたもので追認する。
+- #29 の標準ライブラリのサブモジュールの隠蔽：影響は出した本人の答案に限られ、直すと worker のイメージと digest が変わる。検収の前には直さず、P2 として残す。
+- #42 の「P1 判断を別の画面にする」：設計 §6 と、利用者が承認した画面（1人分に全部の行を置く）が食い違う。判断を待つ。
+
+**採る指摘で、口が変わるもの**
+- `schema.d`（L1）：`schema.sql` の表名とほかの schema.d の表名の再定義を拒否する。SQL は文単位で検査し、全ファイルの検査が済んでから1つの取引で適用する。`n1:mutable` は `booking_slots`・`booking_reservations` と、すでに指定している L5 の表だけに許し、許可一覧を `db.py` に置く。
+- 予約（L6）：予約の表は更新を認めるが、枠の作成・削除、リンクの変更、予約・変更・取消を、同じ取引で監査記録に残す。
+- 凍結の `source`（L3）：HTTP の本文で渡された `source` は自己申告として `verified: false` を付け、サーバーが取り込んだもの（ZIP・フォルダ・GitHub）は `verified: true` にする。既存 commit と `source` が違う再送は、今までどおり既存の版を返し、応答の `source` も既存の版のものにする（§9.8 の冪等の決まりを保つ）。
+- スライド（L3）：提出ごとに不変の ref（`refs/attempts/<id>/SLIDES-<n>`）を作り、最新は DB の記録の順（時刻ではなく単調増加の番号）で決める。GET は ref を書き換えない。
+- 確定の条件（L5）：FINAL の可否は1つの関数で決め、`review_view` は `can_finalize` と `finalize_blockers`（理由のコードの一覧。M9 の未分類は `m9_unclassified`）を返す。画面はこれを使う。
+- 改訂の再計算（L5）：RubricAmendment は承認時に、適用する鍵と対象の Attempt を固定する。先の改訂の再計算が終わるまで、後の改訂は再計算できない（409）。再計算 API と配点の PUT は §8 の `If-Match`・`X-Request-Id` に従う。`GET /attempts/{id}/prediction` も、成績と同じ適用済みの鍵で採点する。
+- M8 の source 別集計（L5）：`attempts` を消し、指標ごとの `n` と `median` だけを返す（§9.12 のとおり）。
+- 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `specgate.decisions` の公開関数にする（L4 の L3 への依存を、この1モジュールに限って認める）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
+- P2 の仕様（L6）：`parent_spec_sha` は、凍結した P1 の `spec_sha` をサーバーが入れる。
+- 時間切れの再実行（L2、#56）：再実行は別の `run_id` を持ち、初回との対応を記録する。イメージは初回の Image ID に固定する。検収では再実行を切れるようにし、初回の時間切れを必ず結果に出す。承認待ちは変わらない。

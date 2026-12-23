@@ -12,6 +12,7 @@ from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
+from n1.web.format import state_label
 from n1.web.strings import t
 from n1.web.views import e
 
@@ -39,10 +40,10 @@ def public_card(card: Any) -> tuple[Any, list[str]]:
     examples = svc.get(card, "examples") or []
     safe["examples"] = ([{k: svc.get(ex, k) for k in views.EXAMPLE_PUBLIC_KEYS} for ex in examples]
                         if isinstance(examples, (list, tuple)) else [])
-    # 変更票の案は予測の確定後だけ（L4 も確定前は入れないが、UI でも重ねて絞る）
-    fixed = svc.get(card, "prediction_fixed") is True
-    safe["prediction_fixed"] = fixed
-    options = svc.get(card, "options") if fixed else None
+    # カードの対応案は、変更票の確定後だけ（L4 の card_for_attempt が確定前は入れない。interfaces §9.10）。
+    # 画面は L4 が返した options だけを出す。予測の確定だけでは出さない
+    safe["prediction_fixed"] = svc.get(card, "prediction_fixed") is True
+    options = svc.get(card, "options")
     safe["options"] = ([{k: svc.get(o, k) for k in views.OPTION_PUBLIC_KEYS} for o in options]
                        if isinstance(options, (list, tuple)) else [])
     choice_ids = svc.get(card, "choice_ids") or []
@@ -100,7 +101,7 @@ def change_view(req: Request) -> Response:
         user = require_user(req, conn)
         att, is_owner, _ = common.load_attempt(conn, req, user)
         if att.state not in common.CHANGE_VISIBLE_STATES:
-            raise StateConflict(t("msg_card_not_released", state=att.state.value))
+            raise StateConflict(t("msg_card_not_released", state=state_label(att.state.value)))
         change = svc.for_ctx(req.ctx).change
         parts = []
         card_title = t("detail_card")
@@ -131,7 +132,7 @@ def submit_prediction(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state != AttemptState.CHANGE_OPEN:
-            raise StateConflict(t("msg_prediction_state", state=att.state.value))
+            raise StateConflict(t("msg_prediction_state", state=state_label(att.state.value)))
         change = svc.for_ctx(req.ctx).change
         submit = svc.require(change.submit_prediction, t("nc_submit_prediction"))
         card_for = svc.require(change.card_for_attempt, t("nc_card_show"))
@@ -140,4 +141,4 @@ def submit_prediction(req: Request) -> Response:
         submit(conn, att.attempt_id, change_set=pred.change_set, keep_set=pred.keep_set, reasons=pred.reasons,
                none_change=pred.none_change, none_keep=pred.none_keep,
                actor_id=user.user_id, request_id=request_id, expected_revision=revision)
-    return Response.redirect(f"/ui/attempts/{att.attempt_id}/again")  # 5 Submit again へ進む
+    return Response.redirect(f"/ui/attempts/{att.attempt_id}/ticket")  # 変更票を書いてから 5 Submit again へ進む

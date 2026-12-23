@@ -179,8 +179,8 @@ class P1IntakeTest(UiTest):
         self.assertNotIn("multipart/form-data", page)
         self.assertNotIn('name="folder"', page)
         self.assertNotIn('name="github_url"', page)
-        self.assertIn("Upload intake (L1, L3): Not connected", page)
-        self.assertIn("Fetching from GitHub (L3): Not connected", page)
+        self.assertIn("Upload intake: Not connected", page)
+        self.assertIn("Fetching from GitHub: Not connected", page)
         self.assertIn('name="code"', page)
 
     def test_folder_upload_is_passed_to_from_entries_and_freeze(self):
@@ -352,6 +352,7 @@ class P2IntakeTest(UiTest):
         self.change.release(conn, att.exam_version_id, prof)
         self.change.submit_prediction(conn, self.aid, change_set=["A2"], keep_set=["A8"], reasons={"change": "期間"},
                                       actor_id=student_id, request_id="pr", expected_revision=3)
+        self.change.add_ticket(conn, self.aid, student_id)
         self.assertEqual(attempts.get_attempt(conn, self.aid).state, AttemptState.REVISING)
 
     def fields(self, **over) -> dict:

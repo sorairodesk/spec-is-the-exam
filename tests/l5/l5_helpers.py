@@ -18,6 +18,7 @@ from unittest import mock
 
 from n1.change import prediction as prediction_mod
 from n1.change import publication as release_mod
+from n1.change import ticket as ticket_mod
 from n1.change.materials import REPO_ROOT
 from n1.core import attempts, canonical, manifest
 from n1.core.db import new_id
@@ -56,6 +57,20 @@ GRADING = {"p1": 40, "p2": 60, "rounding": "display_half_up_2"}
 RUNNER = {"image_digest": "test", "limits_id": "L-2026.12.22-1", "scorer_commit": "test"}
 
 _ENTRY_KEYS = ("item_id", "version", "immutable_ref", "sha256", "visibility", "x_hash_basis")
+
+GOOD_TICKET = {
+    "variant": "標準の貸出期間が 14 日から 21 日に変わる",
+    "invariant": "冊数の上限と返却の扱いは変えない",
+    "affected": ["R3", "A2"],
+    "options": [
+        {"title": "期間を設定値にする", "cost": "設定の管理が増える"},
+        {"title": "期間を定数で直す", "cost": "次の変更でまた直す"},
+        {"title": "会員種別ごとに期間を持つ", "cost": "分岐が増える"},
+    ],
+    "recommendation": 1,
+    "reason": "R3 の期間だけが変わる。期間を設定値にして、冊数の上限には触れない",
+    "cost": "設定値の管理が増える",
+}
 
 GOOD_PREDICTION = {
     "change_set": ["R3", "A2"],
@@ -159,6 +174,9 @@ def predict(conn, attempt_id: str, student_id: str) -> None:
 
 def to_predicting(conn, attempt_id: str, student_id: str) -> None:
     """REVISING → PREDICTING：P2 snapshot と Quiz 2問・鍵（L3・L4 の代わりの fixture）。"""
+    # P2 の凍結の前に変更票を出す（interfaces §9.10。票がないと PREDICTING へ進めない）
+    ticket_mod.submit_ticket(conn, attempt_id, student_id, GOOD_TICKET, request_id=f"tk-{attempt_id}",
+                             expected_revision=4)
     s = p2_shas(attempt_id)
     p2 = f"snap-{attempt_id}-p2"
     effects = [(

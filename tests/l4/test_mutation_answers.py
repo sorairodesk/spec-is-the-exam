@@ -13,13 +13,14 @@ from n1.api.deps import COOKIE_NAME, sign_session
 from n1.api.testing import Client
 from n1.change import prediction as prediction_mod
 from n1.change import publication as release_mod
+from n1.change import ticket as ticket_mod
 from n1.contracts import Forbidden, IdempotencyConflict, InvalidRequest, NotFound, RevisionConflict, StateConflict
 from n1.core import attempts, canonical
 from n1.grading import quiz as grading_quiz
 from n1.mutation import (build_quiz_pair, quiz_effects, quiz_views, score_machine, slot_order, student_quiz,
                          submit_answers)
 
-from l4_helpers import GOOD_PREDICTION, TempDirTest, add_attempt, seed_course, state_of
+from l4_helpers import GOOD_PREDICTION, GOOD_TICKET, TempDirTest, add_attempt, seed_course, state_of
 from test_mutation_pair import setup as pair_setup
 
 SECRET = b"k" * 32
@@ -44,6 +45,8 @@ class AnswerFlowBase(TempDirTest):
 
     def freeze_p2(self, attempt_id="a1", actor="s1"):
         """L3 の P2 凍結の代わり：P2 snapshot と Quiz 2 問を、遷移と同じ取引で書く。"""
+        ticket_mod.submit_ticket(self.conn, attempt_id, actor, GOOD_TICKET, request_id=f"tk-{attempt_id}",
+                                 expected_revision=4)  # P2 の凍結の前に変更票（interfaces §9.10）
         t, files, runner = pair_setup()
         self.pair = build_quiz_pair(files, t, runner=runner)
         order = slot_order(t)

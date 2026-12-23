@@ -21,10 +21,14 @@ from n1.change.prediction import (
     submit_prediction,
 )
 from n1.change.publication import ChangeRelease, record_view, release
+from n1.change.ticket import get_ticket, has_ticket, submit_ticket
 
 __all__ = [
     "ChangeRelease",
     "card_for_attempt",
+    "get_ticket",
+    "has_ticket",
+    "submit_ticket",
     "is_prediction_fixed",
     "record_view",
     "release",

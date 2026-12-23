@@ -173,3 +173,54 @@ def m8_result(conn: sqlite3.Connection, attempt_id: str, grade_id: str | None = 
         grade_id = g["grade_id"]
     row = conn.execute("SELECT * FROM m8_results WHERE attempt_id=? AND grade_id=?", (attempt_id, grade_id)).fetchone()
     return None if row is None else _row_to_result(row)
+
+
+SOURCES = ("student_revision", "reference")
+METRICS = ("format_gap", "delta")
+
+
+def _median(values: list[Fraction]) -> Fraction | None:
+    """Fraction のままの中央値。偶数件は中央2件の平均。0件は None。"""
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def cohort_summary(conn: sqlite3.Connection, exam_version_id: str) -> dict:
+    """試験の版ごとの source 別の参考集計（点・順位には使わない）。
+
+    Attempt ごとに、m8_result と同じ選び方（最新の READY の成績の m8_results の1行）を1件だけ使う。
+    N/A（value のない指標）は n に数えず、0 で埋めない。2つの source は混ぜない。
+    """
+    rows = conn.execute(
+        "SELECT attempt_id FROM attempts WHERE exam_version_id=? ORDER BY attempt_id", (exam_version_id,),
+    ).fetchall()
+    values: dict[str, dict[str, list[Fraction]]] = {s: {m: [] for m in METRICS} for s in SOURCES}
+    counts = {s: 0 for s in SOURCES}
+    without_m8 = without_source = 0
+    for row in rows:
+        result = m8_result(conn, row["attempt_id"])
+        if result is None:
+            without_m8 += 1
+            continue
+        source = result["source"]
+        if source not in values:
+            without_source += 1
+            continue
+        counts[source] += 1
+        for metric in METRICS:
+            v = (result.get(metric) or {}).get("value")
+            if isinstance(v, Mapping) and "num" in v and "den" in v:
+                values[source][metric].append(Fraction(v["num"], v["den"]))
+    out: dict[str, Any] = {"exam_version_id": exam_version_id, "sources": {}}
+    for source in SOURCES:
+        entry: dict[str, Any] = {"attempts": counts[source]}
+        for metric in METRICS:
+            med = _median(values[source][metric])
+            entry[metric] = {"n": len(values[source][metric]), "median": None if med is None else _value(med)}
+        out["sources"][source] = entry
+    out["without_m8"] = without_m8
+    out["without_source"] = without_source
+    return out

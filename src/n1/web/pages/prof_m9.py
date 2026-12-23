@@ -25,15 +25,15 @@ def _label(table: dict, key: Any) -> str:
 def default_cutoff_jst(now: datetime.datetime | None = None, *, batch_count: int = 0) -> str:
     """M9 バッチの締切の既定値。
 
-    初回（バッチが 0 件）は現在の JST の 1 分前（秒は 0）。2 回目以降は直前の 00:00 JST
-    （L5 が 2 回目以降の締切を 00:00 JST に限るため）。
+    初回（バッチが 0 件）は現在の JST（ミリ秒まで、切り捨て）。L5 は締切が現在以前で、READY の時刻
+    （ミリ秒）以後なら受け付けるので、直前に READY になった答えも対象に入る。2 回目以降は直前の
+    00:00 JST（L5 が 2 回目以降の締切を 00:00 JST に限るため）。
     """
     now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(JST)
     if batch_count:
         cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    else:
-        cutoff = (now - datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
-    return cutoff.strftime("%Y-%m-%dT%H:%M:%S+09:00")
+        return cutoff.strftime("%Y-%m-%dT%H:%M:%S+09:00")
+    return now.isoformat(timespec="milliseconds")
 
 
 def m9_batch_form(exam_version_id: str, request_id: str, batch_count: int, default_cutoff: str, *, connected: bool,

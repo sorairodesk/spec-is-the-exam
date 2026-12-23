@@ -190,6 +190,29 @@ def quick_check_rows(conn, attempt_id: str, quiz_state: dict) -> list[dict]:
     return rows
 
 
+def m8_evidence(conn, attempt_id: str) -> dict:
+    """M8 の隣に出す SHA。学生の P2 の3つの SHA と、Quiz の問題元版（原版の Run が実行したコード）の SHA。
+
+    読むだけで、記録がなければ None（0 や空欄で埋めない）。
+    """
+    import json
+
+    p2 = conn.execute("SELECT spec_sha, code_sha, student_test_sha FROM snapshots WHERE attempt_id=? AND phase='P2'",
+                      (attempt_id,)).fetchone()
+    run = conn.execute(
+        "SELECT r.result_json FROM quizzes q JOIN runs r ON r.run_id=q.original_run_id"
+        " WHERE q.attempt_id=? AND q.superseded_by IS NULL ORDER BY q.slot LIMIT 1", (attempt_id,)).fetchone()
+    original = None
+    if run is not None:
+        try:
+            shas = json.loads(run["result_json"]).get("code_sha256")
+        except (ValueError, AttributeError):
+            shas = None
+        if isinstance(shas, dict) and shas:
+            original = sorted((str(name), str(sha)) for name, sha in shas.items())
+    return {"p2": None if p2 is None else dict(p2), "original": original}
+
+
 def rubric_of_current_request(att):
     """今のリクエストの試験の rubric。読めなければ None（v1 として扱う）。旧画面のフォームが使う。"""
     req = common._CURRENT_REQUEST.get()

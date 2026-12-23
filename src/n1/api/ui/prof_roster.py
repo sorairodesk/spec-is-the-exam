@@ -6,11 +6,26 @@ from n1.api.deps import open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import prof_data
-from n1.contracts import Forbidden
+from n1.contracts import Forbidden, N1Error
+from n1.web import services as svc
+from n1.web.pages import prof_m8 as m8_page
 from n1.web.pages import prof_roster as page
 from n1.web.strings import t
 
 router = Router()
+
+
+def _m8_summary(req: Request, conn, exam_version_id: str | None) -> str:
+    """一覧の下の source 別の参考集計。読めなくても、一覧そのものは出す。"""
+    if exam_version_id is None:
+        return ""
+    summary = svc.for_ctx(req.ctx).grading.cohort_summary
+    if summary is None:
+        return ""
+    try:
+        return m8_page.summary_section(summary(conn, exam_version_id))
+    except N1Error:
+        return ""
 
 
 @router.get("/ui/roster")
@@ -28,5 +43,7 @@ def roster(req: Request) -> Response:
         rows = [prof_data.summarize(req, conn, r) for r in prof_data.professor_rows(conn, user.user_id, exam)]
         rows = prof_data.sort_rows(rows, sort, descending)
         versions = prof_data.exam_versions_of(conn, user.user_id)
-        main = page.nav(exam_version_id=exam or (versions[0] if versions else None)) + str(page.roster_table(rows, sort=sort, descending=descending, exam=exam))
+        shown_exam = exam or (versions[0] if versions else None)
+        main = (page.nav(exam_version_id=shown_exam) + str(page.roster_table(rows, sort=sort, descending=descending, exam=exam))
+                + _m8_summary(req, conn, shown_exam))
         return common.html_response(t("prof_roster_title"), main, user=user)

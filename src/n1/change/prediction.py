@@ -162,11 +162,21 @@ def options_presented(conn: sqlite3.Connection, attempt_id: str, resolver: Resol
     return _options_for(conn, attempt_id, resolver)[1]
 
 
+def _options_visible(conn: sqlite3.Connection, att, prediction_fixed: bool) -> bool:
+    """対応案を見せてよいか。変更票の確定後。
+
+    変更票が導入される前に P2 へ進んだ Attempt（変更票なしで PREDICTING 以降）は、予測の確定後なら今までどおり出す。
+    """
+    if conn.execute("SELECT 1 FROM change_tickets WHERE attempt_id=?", (att.attempt_id,)).fetchone():
+        return True
+    return prediction_fixed and att.state not in (AttemptState.CHANGE_OPEN, AttemptState.REVISING)
+
+
 def card_for_attempt(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None = None) -> dict | None:
     """公開後の学生向けカード（L6 の UI と HTTP で共通）。未公開か CHANGE_OPEN より前なら None。
 
     項目は card_id・title・variant・invariant・examples（各例は input・before・after）と、
-    予測の確定後だけ options。ほかに choice_ids（提示した選択肢の ID、提示順）と prediction_fixed。
+    変更票の確定後だけ options（変更票の導入前に P2 へ進んだ Attempt は予測の確定後）。ほかに choice_ids（提示した選択肢の ID、提示順）と prediction_fixed。
     影響する AC・維持する AC・適格の内訳・公開範囲・選択順は入れない。閲覧の記録は record_view が行う。
     """
     att = attempts.get_attempt(conn, attempt_id)
@@ -176,7 +186,7 @@ def card_for_attempt(conn: sqlite3.Connection, attempt_id: str, resolver: Resolv
     ev = get_exam_version(conn, att.exam_version_id)
     mats = ExamMaterials(ev.manifest, resolver)
     fixed = is_prediction_fixed(conn, attempt_id)
-    out = release_mod.student_card(mats.card(rel["card"]), prediction_fixed=fixed)
+    out = release_mod.student_card(mats.card(rel["card"]), options_visible=_options_visible(conn, att, fixed))
     out["choice_ids"] = list(ledger_keys(mats.ledger(), rel["card"])["options_presented"])
     out["prediction_fixed"] = fixed
     return out
