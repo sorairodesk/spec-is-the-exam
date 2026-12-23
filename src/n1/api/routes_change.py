@@ -26,6 +26,7 @@ from n1.change.materials import ExamMaterials
 from n1.contracts import AttemptState, Forbidden, NotFound, StateConflict
 from n1.core import attempts, canonical
 from n1.core.manifest import get_exam_version
+from n1.grading import keys as keys_mod
 from n1.mutation import answers as answers_mod
 
 router = Router()
@@ -172,7 +173,8 @@ def get_prediction(req: Request) -> Response:
         if att.student_id == user.user_id:
             pred.pop("answer_key_version", None)
             return Response.json(pred)
-        pred["m5"] = prediction_mod.score_attempt(conn, att.attempt_id, _resolver(req))
+        # 成績と同じ、承認済みの RubricAmendment を重ねた鍵で採点する（interfaces §9.14）
+        pred["m5"] = keys_mod.score_m5_json(conn, att.attempt_id, _resolver(req))
         return Response.json(pred)
 
 

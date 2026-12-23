@@ -25,11 +25,10 @@
 | POST /exam_versions/{exam_version_id}/amendments | 教授 | 本文に plan_sha を足して承認。RubricAmendment を追記。If-Match は追記の数 |
 | GET  /exam_versions/{exam_version_id}/amendments | 教授 | 追記の一覧（承認順）。ETag は追記の数 |
 | GET  /amendments/{amendment_id} | 教授 | 追記の内容・sha256 の照合・再計算の進み具合 |
-| POST /amendments/{amendment_id}/recalc | 教授 | 影響対象の再計算（答案ごとに冪等、失敗は未完に残して再試行）。X-Request-Id だけ要る |
+| POST /amendments/{amendment_id}/recalc | 教授 | 影響対象の再計算（承認時に固定した対象。答案ごとに冪等、失敗は未完に残して再試行）。先の改訂の再計算が終わるまで 409。If-Match は再計算の要求の数 |
 | GET  /attempts/{attempt_id}/amendments | 教授・本人 | 改訂の通知。本人は FINAL の前は理由と異議の窓口だけ |
 
-状態を変える要求は X-Request-Id と If-Match（Attempt の revision。M9 のバッチはバッチの数、鍵の追記は追記の数）が必須
-（再計算は X-Request-Id だけ）。学生への応答に鍵・YES/NO・口頭バンク・
+状態を変える要求は X-Request-Id と If-Match（Attempt の revision。M9 のバッチはバッチの数、鍵の追記は追記の数、配点は保存の数、再計算は再計算の要求の数）が必須。学生への応答に鍵・YES/NO・口頭バンク・
 他人の成績を入れない。テストでは Config に `materials_resolver`・`grading_machine_inputs`・`quiz_machine_scorer`
 を属性として足して差し替える。
 """
@@ -285,9 +284,9 @@ def _points_put(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         ev = _professor_exam_version(conn, req, user.user_id)
-        _, count = mutation_headers(req)
+        request_id, count = mutation_headers(req)
         view = points_mod.save_points(conn, ev.exam_version_id, req.json(), actor_id=user.user_id,
-                                      expected_count=count, resolver=_resolver(req))
+                                      expected_count=count, resolver=_resolver(req), request_id=request_id)
         return Response.json(view, headers=_headers(False, view["versions"]))
 
 
@@ -356,14 +355,6 @@ def get_review(req: Request) -> Response:
 
 # ---------------------------------------------------------------- RubricAmendment
 
-def _request_id_only(req: Request) -> str:
-    """X-Request-Id だけを要る要求（再計算は答案ごとに冪等で、版の照合は要らない）。"""
-    request_id = (req.header("x-request-id") or "").strip()
-    if not request_id or len(request_id) > 200 or not request_id.isascii() or not request_id.isprintable():
-        raise InvalidRequest("X-Request-Id が必要")
-    return request_id
-
-
 def _professor_amendment(conn, req: Request, user_id: str) -> dict:
     view = amend_mod.get_amendment(conn, req.path_params["amendment_id"])
     ev = get_exam_version(conn, view["exam_version_id"])
@@ -417,10 +408,13 @@ def post_amendment_recalc(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         view = _professor_amendment(conn, req, user.user_id)
-        _request_id_only(req)
-        result = amend_mod.recalc(conn, view["amendment_id"], actor_id=user.user_id, resolver=_resolver(req),
-                                  machine_inputs=_machine_inputs(req))
-        return Response.json(result)
+        request_id, count = mutation_headers(req)
+        body = req.json() if req.body else None
+        result, replayed = amend_mod.recalc_request(
+            conn, view["amendment_id"], body, actor_id=user.user_id, request_id=request_id, expected_count=count,
+            resolver=_resolver(req), machine_inputs=_machine_inputs(req),
+        )
+        return Response.json(result, headers=_headers(replayed, amend_mod.recalc_request_count(conn, view["amendment_id"])))
 
 
 @router.get("/attempts/{attempt_id}/amendments")
