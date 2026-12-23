@@ -9,6 +9,9 @@
 結果の JSON・表・標準出力・エラーのどれにも書かず、`--private`（リポジトリの外、0700）の g1-private.json にだけ書く。
 G1 の PASS は「評価の手順がすべて再現できた」という意味で、適合率・再現率の高さは判定に使わない（設計 §8）。
 
+開発用の例と重なりのある仕様は、その仕様の判定をすべて除いてから指標を計算し、除いた件数を公開する（interfaces §9.15）。
+注釈は仕様と規則の組に1つなので、重なった文だけを除くことはできない。除いたあとで陽性か陰性がなくなった規則は「未達」にする。
+
 例（Day 5）:
   python3 acceptance/g1.py --mode gate --candidate <40桁> --open-sealed <同じ40桁> --sealed <置き場所> \
       --ruleset F-2026.12.22-1 --dictionary D-2026.12.22-1 --private /tmp/n1-l7-x/private \
@@ -42,6 +45,7 @@ ROWS = [*RULES, NONOVERLAP]
 POSITIVE, NEGATIVE = ("flag", "missing"), ("pass",)
 STATUSES = (*POSITIVE, *NEGATIVE, "na")
 PRIVATE_FILE = "g1-private.json"
+UNMET = "未達"  # 重なりを除いたら、設計 §8 の「陽性・陰性があること」を満たさなくなった規則
 
 
 # ---------------------------------------------------------------- 台帳
@@ -259,23 +263,26 @@ def listed_items(listing) -> tuple[set[str], set[str]]:
     return texts, inputs
 
 
-def nonoverlap(sealed: dict[str, dict], dev: dict[str, dict], listing) -> dict:
-    """文と構造化入力を数え直し、封印時の一覧との過不足と、開発用 fixture との一致を求める。戻り値は公開しない。"""
+def overlaps(sealed: dict[str, dict], dev: dict[str, dict]) -> list[dict]:
+    """開発用 fixture と一致する文と構造化入力。封印時の一覧は使わない。戻り値は公開しない。"""
     hits = []
-    all_s, all_i = set(), set()
     for name, spec in sorted(sealed.items()):
         s, i = sentences(spec), structured(spec)
-        all_s |= s
-        all_i |= i
         for dname, dspec in sorted(dev.items()):
             seen = {_fold(x).rstrip("。") for x in sentences(dspec)}
             hits += [{"sealed": name, "dev": dname, "kind": "文", "text": t} for t in sorted(s) if _fold(t).rstrip("。") in seen]
             hits += [{"sealed": name, "dev": dname, "kind": "構造化入力", "text": t} for t in sorted(i & structured(dspec))]
+    return hits
+
+
+def recount(sealed: dict[str, dict], listing) -> dict:
+    """文と構造化入力を数え直し、封印時の一覧との過不足を求める。戻り値は公開しない。"""
+    all_s = set().union(*map(sentences, sealed.values()))
+    all_i = set().union(*map(structured, sealed.values()))
     texts, inputs = listed_items(listing)
     mine, theirs = {_fold(x) for x in all_s}, {_fold(x) for x in texts}
     return {"recomputed": [len(all_s), len(all_i)], "listed": [len(texts), len(inputs)],
-            "missing": [sorted(mine - theirs), sorted(all_i - inputs)], "extra": [sorted(theirs - mine), sorted(inputs - all_i)],
-            "overlaps": hits}
+            "missing": [sorted(mine - theirs), sorted(all_i - inputs)], "extra": [sorted(theirs - mine), sorted(inputs - all_i)]}
 
 
 # ---------------------------------------------------------------- 本体
@@ -326,20 +333,39 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
     res.pre.eq("評価できなかった仕様の数", 0, len(errors))
     res.pre.eq("2度目の結果が違った仕様の数", 0, len(unstable))
     res.pre.eq("判定の数", len(specs) * len(RULES), len(judgements))
+    try:
+        hits = overlaps(sealed, dev)
+    except Exception as exc:  # noqa: BLE001  重なりが分からなければ、除くべき分も分からないので、どの規則も PASS にしない
+        hits = None
+        detail["overlaps_error"] = reason(exc)
+    dropped = {h["sealed"] for h in hits or ()}
+    detail |= {"overlaps": hits, "excluded_specs": sorted(dropped)}
+    kept = [j for j in judgements if j["spec"] not in dropped]
+
+    def sides(js):
+        return [sum(j["annotated"] in side for j in js) for side in (POSITIVE, NEGATIVE)]
+
     for rule in RULES:
-        mine = [j for j in judgements if j["rule"] == rule]
-        k, m = c.Checks(), confusion(mine)
-        pos = sum(j["annotated"] in POSITIVE for j in mine)
-        neg = sum(j["annotated"] in NEGATIVE for j in mine)
-        k.eq("判定がすべてそろった", len(specs), len(mine))
-        k.true("陽性と陰性がある", pos and neg, f"陽性 {pos}、陰性 {neg}")
-        k.eq("台帳の件数（陽性・陰性・na）", list(ledger["counts"].get(rule, ())), [pos, neg, m["na_annotated"]])
+        # 封印がそろっていることは除く前の数で、指標と分母は除いたあとの数で調べる
+        every, mine = ([j for j in js if j["rule"] == rule] for js in (judgements, kept))
+        k, m, before, after = c.Checks(), confusion(mine), sides(every), sides(mine)
+        k.eq("判定がすべてそろった", len(specs), len(every))
+        k.true("陽性と陰性がある", all(before), "陽性 {}、陰性 {}".format(*before))
+        k.eq("台帳の件数（陽性・陰性・na）", list(ledger["counts"].get(rule, ())),
+             [*before, sum(j["annotated"] == "na" for j in every)])
         k.eq("分母の合計", len(mine), sum(m[x] for x in ("TP", "FP", "FN", "TN", "na_annotated", "na_on_negative")))
-        res.row(rule, k.status(), metrics=m, failed=k.failed)
+        k.true("開発用の例との重なりを調べられた", hits is not None)
+        unmet = k.status() == c.PASS and not all(after)
+        res.row(rule, UNMET if unmet else k.status(), metrics=m, failed=k.failed, excluded=len(every) - len(mine),
+                **({"note": "重なりを除くと 陽性 {}、陰性 {}".format(*after)} if unmet else {}))
     # 番号は規則と種類の順に振る。仕様の順が番号に残らず、番号から仕様をたどれるのは detail だけになる
-    wrong = sorted((j for j in judgements if j["annotated"] != j["observed"]), key=lambda j: (j["rule"], kind_of(j)))
+    wrong = sorted((j for j in kept if j["annotated"] != j["observed"]), key=lambda j: (j["rule"], kind_of(j)))
     detail["misjudgements"] = [{"no": n, **j} for n, j in enumerate(wrong, 1)]
-    res.extra |= {"total": confusion(judgements),
+    res.extra |= {"total": confusion(kept),
+                  "excluded": None if hits is None else {
+                      "overlaps": [sum(h["kind"] == x for h in hits) for x in ("文", "構造化入力")],
+                      "specs": len(dropped), "judged": len(judgements) - len(kept),
+                      "unmet_rules": [r for r in RULES if res.rows[r]["status"] == UNMET]},
                   "misjudgements": [{"no": n, "rule": j["rule"], "kind": kind_of(j)} for n, j in enumerate(wrong, 1)]}
     nonoverlap_row(res, folder, ledger, sealed, dev, len(specs), detail)
 
@@ -347,11 +373,12 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
 def nonoverlap_row(res: c.Result, folder: Path, ledger: dict, sealed: dict, dev: dict, n_specs: int, detail: dict) -> None:
     """非重複の行。封印時の一覧と、数え直した集合が過不足なく同じことが必須。照合できなければ FAIL。
 
-    一致があれば「未評価」にして、漏洩（設計 §8 で未達）かどうかを人が決める。
+    一致があっても、その分は evaluate が除いて件数を公開するので、照合が通れば PASS にする（interfaces §9.15）。
     """
     k = c.Checks()
+    k.true("開発用の例との重なりを調べられた", detail["overlaps"] is not None)
     try:
-        no = nonoverlap(sealed, dev, json.loads((folder / "nonoverlap.json").read_text("utf-8")))
+        no = recount(sealed, json.loads((folder / "nonoverlap.json").read_text("utf-8")))
     except Exception as exc:  # noqa: BLE001
         detail["nonoverlap_error"] = reason(exc)
         k.true("非重複を照合できた", False, type(exc).__name__)
@@ -363,16 +390,10 @@ def nonoverlap_row(res: c.Result, folder: Path, ledger: dict, sealed: dict, dev:
     k.eq("台帳の件数（文・構造化入力）", list(ledger["nonoverlap"] or ()), no["recomputed"])
     k.eq("封印時の一覧に足りない数（文・構造化入力）", [0, 0], [len(x) for x in no["missing"]])
     k.eq("封印時の一覧で余分な数（文・構造化入力）", [0, 0], [len(x) for x in no["extra"]])
-    hits = [sum(h["kind"] == x for h in no["overlaps"]) for x in ("文", "構造化入力")]
     res.extra["nonoverlap"] = {"declared": ledger["nonoverlap"], "recomputed": no["recomputed"], "listed": no["listed"],
                                "missing": [len(x) for x in no["missing"]], "extra": [len(x) for x in no["extra"]],
-                               "dev_fixtures": sorted(dev), "overlaps": hits}
-    status = k.status()
-    if status == c.PASS and any(hits):
-        status = c.UNEVALUATED
-    res.row(NONOVERLAP, status, failed=k.failed,
-            note="、".join(i["check"] for i in k.failed) or
-            (f"一致が {sum(hits)} 件ある。漏洩かどうかを人が決める" if any(hits) else ""))
+                               "dev_fixtures": sorted(dev)}
+    res.row(NONOVERLAP, k.status(), failed=k.failed, note="、".join(i["check"] for i in k.failed))
 
 
 def main() -> int:
@@ -448,8 +469,9 @@ def main() -> int:
     body = [doc.get("stopped", "")]
     if "total" in doc:
         no = doc.get("nonoverlap") or dict.fromkeys(
-            ("declared", "recomputed", "listed", "missing", "extra", "dev_fixtures", "overlaps"))
-        body = ["## 性能（PASS の条件ではない）", "", *c.table(
+            ("declared", "recomputed", "listed", "missing", "extra", "dev_fixtures"))
+        ex = doc["excluded"] or dict.fromkeys(("overlaps", "specs", "judged", "unmet_rules"),"調べられなかった")
+        body = ["## 性能（PASS の条件ではない。開発用の例と重なった仕様を除いた値）", "", *c.table(
             ["規則", "判定", "TP", "FP", "FN", "TN", "注釈が N/A", "陽性で製品が N/A", "陰性で製品が N/A", "状態まで一致",
              "適合率", "再現率"],
             [line(r["id"], r["metrics"]) for r in doc["rows"] if "metrics" in r] + [line("総計", doc["total"])]), "",
@@ -459,7 +481,9 @@ def main() -> int:
             "## 開発用 fixture との非重複", "", *c.table(["項目", "値"], [
                 ["台帳の件数（文・構造化入力）", no["declared"]], ["数え直した件数", no["recomputed"]],
                 ["封印時の一覧の件数", no["listed"]], ["一覧に足りない数", no["missing"]], ["一覧で余分な数", no["extra"]],
-                ["照合した fixture", no["dev_fixtures"]], ["fixture と一致した数（文・構造化入力）", no["overlaps"]],
+                ["照合した fixture", no["dev_fixtures"]], ["fixture と一致した数（文・構造化入力。仕様と fixture の組ごとの延べ数）", ex["overlaps"]],
+                ["一致があって除いた仕様の数", ex["specs"]], ["除いた判定の数", ex["judged"]],
+                ["除いた結果、未達になった規則", ex["unmet_rules"]],
                 ["行の結果", next(r["status"] for r in doc["rows"] if r["id"] == NONOVERLAP)]])]
     return c.write(doc, args, body)
 

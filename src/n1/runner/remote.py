@@ -118,7 +118,8 @@ def socket_path() -> str | None:
 
 
 def run_cases(path: str, *, code_files: dict[str, bytes], case_scripts: list[dict], limits_id: str,
-              run_meta: supervisor.RunMeta, contract: bytes, image: str) -> RunResult:
+              run_meta: supervisor.RunMeta, contract: bytes, image: str,
+              retry_timeouts: bool = True) -> RunResult:
     """supervisor.run_cases と同じ結果を、実行器のソケット越しに得る。
 
     引数の誤り（実行器の側の ValueError）は ValueError で返す。実行器に届かない・応答が壊れているときは
@@ -134,12 +135,15 @@ def run_cases(path: str, *, code_files: dict[str, bytes], case_scripts: list[dic
         "contract": base64.b64encode(contract).decode("ascii"),
         "image": image,
     }
+    if not retry_timeouts:
+        req["retry_timeouts"] = False
     lim = limits_mod.get(limits_id)
     started, _ = supervisor._now()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            # 実行器の待ち（同時実行の枠）と後始末の分を足す
-            s.settimeout(lim.run_wall_s * 2 + 180)
+            # 実行器の待ち（同時実行の枠）と後始末の分を足す。時間切れのケースの再実行（2 回目の Run）も
+            # 同じ要求の中で行うので、Run 2 回分の実時間を見込む
+            s.settimeout(lim.run_wall_s * 4 + 180)
             s.connect(path)
             _send(s, req)
             resp = _recv(s, MAX_RESPONSE_BYTES)
@@ -195,10 +199,16 @@ def handle_request(req: Any, run=None) -> dict:
         contract = req.get("contract")
         if not isinstance(contract, str):
             raise ValueError("contract がない")
+        extra = {}
+        if "retry_timeouts" in req:
+            if not isinstance(req["retry_timeouts"], bool):
+                raise ValueError("retry_timeouts は真偽値")
+            if not req["retry_timeouts"]:
+                extra["retry_timeouts"] = False
         res = run(code_files=_unb64map(req.get("code_files")), case_scripts=scripts, limits_id=limits_id,
                   run_meta=supervisor.RunMeta(meta.get("run_id"), meta.get("exam_version_id"),
                                               meta.get("attempt_id"), meta.get("snapshot_id")),
-                  contract=base64.b64decode(contract, validate=True), image=image)
+                  contract=base64.b64decode(contract, validate=True), image=image, **extra)
         return {"protocol": PROTOCOL, "result": result_to_json(res)}
     except (ValueError, KeyError) as exc:  # binascii.Error は ValueError の子
         return {"protocol": PROTOCOL, "error": "ValueError", "message": str(exc)[:500]}
