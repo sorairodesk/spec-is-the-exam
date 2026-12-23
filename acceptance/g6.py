@@ -125,6 +125,7 @@ class Client:
 
     def __init__(self, port: int, log: list):
         self.port, self.log, self._cookie = port, log, None
+        self.etag: str | None = None  # 直前の応答の ETag（引用符を外した値）
 
     def twin(self) -> "Client":
         other = Client(self.port, self.log)
@@ -152,6 +153,8 @@ class Client:
         except urllib.error.HTTPError as e:
             resp = e
         text = resp.read()
+        tag = resp.headers.get("ETag")
+        self.etag = tag.strip('"') if tag else None
         for k, v in resp.headers.items():
             if k.lower() == "set-cookie" and v.startswith("n1_session="):
                 self._cookie = v.split(";", 1)[0].split("=", 1)[1] or None
@@ -842,9 +845,27 @@ def ticket_views(b: Book, base: Drive, other: Drive) -> None:
         c.true(label, st == 200 and GOOD_TICKET[want] in text, f"HTTP {st}")
 
 
+def finalize_view(c: Checks, d: Drive, want: list) -> None:
+    """review の can_finalize と理由（§9.14）。want は理由のコードの一覧で、空なら確定できる。"""
+    st, r = d.prof.get(d.a("review"))
+    r = r if isinstance(r, dict) else {}
+    c.eq(f"{d.name}: 確定の可否と理由（{'・'.join(want) or '確定できる'}）", [200, not want, want],
+         [st, r.get("can_finalize"), r.get("finalize_blockers")])
+
+
+def before_m9(c: Checks, d: Drive) -> None:
+    """採点がそろった READY でも、M9 の分類（要確認か抽選の母集団）の前は FINAL へ進めないこと。"""
+    finalize_view(c, d, ["m9_unclassified"])
+    st, _ = d.prof.post(d.a("finalize"), rev=d.rev)
+    c.true(f"{d.name}: M9 の前の確定は拒否（HTTP 409 を期待）", st == 409, f"HTTP {st}")
+    c.eq(f"{d.name}: M9 の前に拒否した確定で、状態と final の行が変わらない", ["READY", 0],
+         [d.state, d.s.n("grades", "attempt_id=? AND state='final'", d.att)])
+
+
 def finish_drive(b: Book, d: Drive) -> dict:
     d.do(d.prof, d.a("ready"))
     b.c["G6-FLOW"].eq(f"{d.name}: READY", "READY", d.state)
+    before_m9(b.c["G6-FLOW"], d)
     st, batch = d.batch()
     if st not in (200, 201):
         raise Stop(f"{d.name}: M9 バッチ HTTP {st} {common.cell(batch, 300)}")
@@ -852,6 +873,7 @@ def finish_drive(b: Book, d: Drive) -> dict:
     st2, again = d.prof.get(f"/m9/batches/{batch['batch_id']}")
     b.c["G6-FLOW"].true(f"{d.name}: M9 の抽選を再現できる", st2 == 200 and again.get("reproduced") is True,
                         again.get("reproduced") if isinstance(again, dict) else again)
+    finalize_view(b.c["G6-FLOW"], d, [])
     d.do(d.prof, d.a("finalize"))
     b.c["G6-FLOW"].eq(f"{d.name}: FINAL", "FINAL", d.state)
     g = d.grade()
@@ -948,6 +970,13 @@ def expected_category(plan: dict) -> str:
     return "flag" if m["format_gap"] > 30 or m["delta"] <= -30 else "sample_pool"
 
 
+def m8_shape(c: Checks, name: str, got: dict) -> None:
+    """source ごとに、2指標の n と median だけを返すこと（§9.12・§9.14）。答案の総数などを足さない。"""
+    fields = {"format_gap": ["median", "n"], "delta": ["median", "n"]}
+    c.eq(f"{name}: 参考集計は source ごとに指標の n と median だけ", {"student_revision": fields, "reference": fields},
+         {s: {m: sorted(v) if isinstance(v, dict) else v for m, v in e.items()} for s, e in got["sources"].items()})
+
+
 def m8_summary(c: Checks, d: Drive, plans: list | None = None) -> None:
     """source 別の有効母数と中央値（§9.12）。plans は、その試験で READY になった答案の計画。"""
     plans = [PLAN[d.name]] if plans is None else plans
@@ -956,6 +985,7 @@ def m8_summary(c: Checks, d: Drive, plans: list | None = None) -> None:
     c.eq(f"{d.name}: 参考集計の HTTP", 200, st)
     if st != 200:
         return
+    m8_shape(c, d.name, got)
     st, page = d.prof.get(f"/ui/roster?exam={d.ev}")
     shown = m8_summary_rows(page)
     c.eq(f"{d.name}: 教授の一覧の参考集計は source×指標の4行だけ", 4, len(shown))
@@ -1029,6 +1059,44 @@ def grade_rows(d: Drive) -> list[dict]:
     return d.s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)
 
 
+def recalc_version(prof: Client, aid: str):
+    """改訂の取得で返る版（ETag）。再計算の要求の数。"""
+    st, _ = prof.get(f"/amendments/{aid}")
+    return prof.etag if st == 200 else f"HTTP {st}"
+
+
+def recalc_first(c: Checks, prof: Client, aid: str, shot) -> tuple[int, dict, str]:
+    """初回の再計算（§8 の If-Match・X-Request-Id）。拒否する要求を先に送り、何も計算しないことを確かめる。
+
+    shot は成績の行と通知の数を返す関数。返り値は初回の (HTTP, 応答, 要求 ID)。
+    """
+    path, before = f"/amendments/{aid}/recalc", shot()
+    c.eq("再計算の前の版は 0（GET の ETag）", "0", recalc_version(prof, aid))
+    for label, kw, want in (("If-Match がない", {}, 422), ("X-Request-Id が空", {"rev": 0, "rid": " "}, 422),
+                            ("版が先へ進みすぎている", {"rev": 1}, 409)):
+        st, _ = prof.post(path, **kw)
+        c.eq(f"{label}再計算は拒否し、成績の行と通知を増やさない", [want, before], [st, shot()])
+    rid = f"g6-recalc-{uuid.uuid4().hex}"
+    st, rec = prof.post(path, rev=0, rid=rid)
+    return st, rec if isinstance(rec, dict) else {}, rid
+
+
+def recalc_again(c: Checks, prof: Client, aid: str, shot, first: dict, rid: str) -> None:
+    """初回のあとの、同じ要求の再送・古い版・新しい要求での再試行を区別する。どれも成績の行と通知を増やさない。"""
+    path, before = f"/amendments/{aid}/recalc", shot()
+    c.eq("初回の再計算のあとの版は 1", "1", recalc_version(prof, aid))
+    st, again = prof.post(path, rev=0, rid=rid)
+    c.eq("同じ要求 ID の再送は、版が古くても初回と同じ応答", [200, first], [st, again])
+    c.eq("同じ要求 ID の再送で、成績の行・通知・版が変わらない", [before, "1"], [shot(), recalc_version(prof, aid)])
+    st, _ = prof.post(path, rev=0)
+    c.eq("新しい要求 ID でも、古い版なら 409", 409, st)
+    c.eq("古い版の拒否で、成績の行・通知・版が変わらない", [before, "1"], [shot(), recalc_version(prof, aid)])
+    st, retry = prof.post(path, rev=1)
+    retry = retry if isinstance(retry, dict) else {}
+    c.eq("新しい要求 ID と今の版の再試行は通り、完了のまま", [200, True, True], [st, retry.get("complete"), not retry.get("failed")])
+    c.eq("再試行で成績の行と通知は増えず、版だけが 2 になる", [before, "2"], [shot(), recalc_version(prof, aid)])
+
+
 def amend(b: Book, members: list, others: list) -> None:
     """FINAL のあとの別解追記。鍵の置き換えなので、A1 を選んでいた人は上がり、選ばなかった人は下がることもある。
 
@@ -1052,9 +1120,13 @@ def amend(b: Book, members: list, others: list) -> None:
     if st not in (200, 201):
         return
     aid = am.get("amendment_id") or (am.get("amendment") or {}).get("amendment_id")
-    st, rec = d.prof.post(f"/amendments/{aid}/recalc")
+
+    def shot():
+        return [d.s.n("grades"), *(len(m.stu.get(m.a("amendments"))[1].get("notices", [])) for m, _ in members)]
+
+    st, rec, rid = recalc_first(c, d.prof, aid, shot)
     c.true(f"再計算が全該当者（{len(members)} 件）で終わる", st == 200 and rec.get("complete") is True and not rec.get("failed")
-           and sorted(r["attempt_id"] for r in rec["results"]) == sorted(old), common.cell(rec, 300))
+           and sorted(r["attempt_id"] for r in rec.get("results", [])) == sorted(old), f"HTTP {st} {common.cell(rec, 300)}")
     for m, plan in members:
         rows, was = grade_rows(m), old[m.att]
         c.eq(f"{m.name}: 旧版の成績の行は変わらない", was, rows[: len(was)])
@@ -1065,10 +1137,7 @@ def amend(b: Book, members: list, others: list) -> None:
         c.eq(f"{m.name}: M9 の区分は追記で変わらない", m9[m.att], m9_category(m))
         st, n = m.stu.get(m.a("amendments"))
         c.true(f"{m.name}: 本人に通知が1件届く（点が同じ人にも）", st == 200 and len(n.get("notices", [])) == 1, common.cell(n, 300))
-    counts = [d.s.n("grades"), *(len(m.stu.get(m.a("amendments"))[1].get("notices", [])) for m, _ in members)]
-    st, _ = d.prof.post(f"/amendments/{aid}/recalc")
-    c.eq("再計算を送り直しても成績の行と通知が増えない", [200, *counts],
-         [st, d.s.n("grades"), *(len(m.stu.get(m.a("amendments"))[1].get("notices", [])) for m, _ in members)])
+    recalc_again(c, d.prof, aid, shot, rec, rid)
     c.eq("別の試験の答案の成績は変わらない", foreign, [grade_rows(o) for o in others])
 
 
@@ -1307,6 +1376,7 @@ def complete(b: Book, srv: Server, student: Student, name: str) -> tuple[Drive, 
     grade_drive(b, d, plan, probe=probe)
     if name == "base2":
         d.do(d.prof, d.a("ready"))
+        before_m9(b.c["G6-FLOW"], d)  # 締切のときに未 READY で「対象外」になった答案。次のバッチまで確定できない
         return d, None
     d.pre_final = d.grade()["current"]
     return d, finish_drive(b, d)

@@ -339,6 +339,7 @@ def run_class(b: Book, srv: Server, args, student: Student, drives: dict, facts:
 
     # 後続のバッチ：締切のあとに READY になった late は、次のバッチに1度だけ入る
     to_ready(b, ds["late"], CLASS["late"])
+    g6.before_m9(c, ds["late"])
     g6.m8_summary(c, lead, list(CLASS.values()))
     day = dt.datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0)
     st, _ = prof.post(f"/exam_versions/{lead.ev}/m9/batches", {"cutoff_jst": (day + dt.timedelta(days=1)).isoformat()}, rev=1)

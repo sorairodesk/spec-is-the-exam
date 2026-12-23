@@ -571,6 +571,79 @@ class G6Rules(unittest.TestCase):
         with self.assertRaises(g6.Stop):
             g6.m8_summary_rows(row * 2)
 
+    def test_recalc_rules(self):
+        """再計算の再送・再試行・古い版を区別すること。壊した製品はどれも FAIL になること。"""
+        class Fake:
+            """§8 の決まりどおりの再計算 API。bug で1か所だけ壊す。"""
+
+            def __init__(self, bug):
+                self.bug, self.seen, self.rows, self.count, self.etag = bug, {}, 5, 0, None
+
+            def get(self, path):
+                self.etag = None if self.bug == "no_etag" else str(self.count)
+                return 200, {}
+
+            def post(self, path, body=None, *, rev=None, rid=None):
+                if rev is None and self.bug != "no_if_match" or rid == " " and self.bug != "no_request_id":
+                    return 422, {}
+                rid = rid or f"new-{len(self.seen)}-{self.count}"
+                if rid in self.seen and self.bug != "no_replay":
+                    self.rows += self.bug == "replay_adds"
+                    return 200, {"complete": True} if self.bug == "replay_differs" else self.seen[rid]
+                if rev != self.count and self.bug != "no_version":
+                    self.rows += self.bug == "conflict_adds"
+                    return 409, {}
+                self.rows += not self.count or self.bug == "retry_adds"
+                self.count += not (self.bug == "stuck" and self.count)
+                self.seen[rid] = {"complete": self.bug != "retry_incomplete" or self.count == 1, "failed": [], "results": [self.count]}
+                return 200, self.seen[rid]
+
+        def run(bug):
+            k, api = c.Checks(), Fake(bug)
+            st, rec, rid = g6.recalc_first(k, api, "amd", lambda: api.rows)
+            g6.recalc_again(k, api, "amd", lambda: api.rows, rec, rid)
+            return k
+
+        good = run(None)
+        self.assertEqual(good.status(), c.PASS, good.failed)
+        for bug in ("no_etag", "no_if_match", "no_request_id", "no_replay", "replay_adds", "replay_differs", "no_version",
+                    "conflict_adds", "retry_adds", "retry_incomplete", "stuck"):
+            self.assertEqual(run(bug).status(), c.FAIL, bug)
+
+    def test_finalize_view(self):
+        """M9 の前に確定できる製品と、can_finalize を返さない製品を PASS にしない。"""
+        def run(review, post=409, state="READY", finals=0):
+            k = c.Checks()
+            prof = argparse.Namespace(get=lambda p: (200, review), post=lambda p, **kw: (post, {}))
+            g6.before_m9(k, argparse.Namespace(name="合成", prof=prof, a=lambda t: t, rev=1, state=state, att="a",
+                                               s=argparse.Namespace(n=lambda *a: finals)))
+            return k.status()
+
+        good = {"can_finalize": False, "finalize_blockers": ["m9_unclassified"]}
+        self.assertEqual(run(good), c.PASS)
+        for review in ({}, {**good, "can_finalize": True}, {**good, "finalize_blockers": []}, {**good, "finalize_blockers": ["not_ready"]}):
+            self.assertEqual(run(review), c.FAIL, review)
+        for kw in ({"post": 200}, {"state": "FINAL"}, {"finals": 1}):
+            self.assertEqual(run(good, **kw), c.FAIL, kw)
+        for review, want in (({"can_finalize": True, "finalize_blockers": []}, c.PASS), (good, c.FAIL), ({}, c.FAIL)):
+            k = c.Checks()
+            prof = argparse.Namespace(get=lambda p, r=review: (200, r))
+            g6.finalize_view(k, argparse.Namespace(name="合成", prof=prof, a=lambda t: t), [])
+            self.assertEqual(k.status(), want, review)
+
+    def test_m8_shape(self):
+        """source 別の集計に、答案の総数（attempts）などが残っていれば FAIL。"""
+        def entry():
+            return {m: {"n": 0, "median": None} for m in ("format_gap", "delta")}
+
+        extra, inner, lack = entry(), entry(), entry()
+        extra["attempts"], inner["delta"]["attempts"] = 3, 3
+        del lack["delta"]
+        for reference, want in ((entry(), c.PASS), (extra, c.FAIL), (inner, c.FAIL), (lack, c.FAIL)):
+            k = c.Checks()
+            g6.m8_shape(k, "合成", {"sources": {"student_revision": entry(), "reference": reference}})
+            self.assertEqual(k.status(), want, reference)
+
     def test_run_troubles(self):
         """わざと起こした分を、ふつうの Run の件数に混ぜないこと。"""
         def row(att, purpose, status, n):
