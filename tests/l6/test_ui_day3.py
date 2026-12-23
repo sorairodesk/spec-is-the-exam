@@ -578,7 +578,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         )
         page = self.page("p1")
         self.assertIn("P1 contract on hold", page)
-        self.assertIn("The P1 contract run ended with infra_error", page)
+        self.assertIn("The Part 1 contract tests could not run because of a system failure", page)
         self.assertIn("worker_timeout", page)  # 障害の理由は教授にだけ
         student_page = self.page("s1")
         self.assertIn("P1 contract on hold", student_page)

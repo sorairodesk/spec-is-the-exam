@@ -43,13 +43,16 @@ COMPARE_SUITES = {"f2p": "readings_cmp_f2p", "p2p": "readings_cmp_p2p"}
 
 
 def compare_rows(maintenance: Any) -> list[tuple[str, str]]:
-    """F2P・P2P の結果名ごとの件数（0 件の区分は省く）。比較できなければ N/A の1行。"""
+    """F2P・P2P の結果名ごとの件数（0 件の結果名は省く）。
+
+    片方だけ比較できないときは、その区分を N/A と書く。両方できなければ N/A の1行。"""
     if not isinstance(maintenance, dict) or not any(isinstance(maintenance.get(k), dict) for k in ("f2p", "p2p")):
         return [(t("readings_cmp_label"), e(t("readings_none")))]
     rows = []
     for key, suite_key in COMPARE_SUITES.items():
         counts = maintenance.get(key)
         if not isinstance(counts, dict):
+            rows.append((t(suite_key), e(t("readings_none"))))
             continue
         for name, name_key in COMPARE_NAMES.items():
             n = counts.get(name)
@@ -78,9 +81,11 @@ def reading_section(att: Any, state: dict | None, timing: dict | None, d3: Any, 
         (t("readings_d2_release"), e(duration_text(timing.get("release_to_first_view_seconds")))),
         (t("readings_d2_revision"), e(duration_text(timing.get("first_view_to_revision_seconds")))),
     ]
-    extended = status_badge("warn", t("readings_d2_extended")) if timing.get("extended") else ""
+    marks = " ".join(str(status_badge("warn", t(key)))
+                     for flag, key in (("extended", "readings_d2_extended"), ("disrupted", "readings_d2_disrupted"))
+                     if timing.get(flag))
     body = [hint(t("readings_not_graded")),
-            f'<h3>{e(t("readings_d2_head"))} {extended}</h3>', hint(t("readings_d2_note")), str(kv_table(d2_rows)),
+            f'<h3>{e(t("readings_d2_head"))} {marks}</h3>', hint(t("readings_d2_note")), str(kv_table(d2_rows)),
             f'<h3>{e(t("readings_d3_head"))}</h3>',
             str(kv_table([(t("readings_d3_label"), e(d3_text(d3)))] + compare_rows(maintenance)))]
     if state is not None:

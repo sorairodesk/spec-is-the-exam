@@ -102,7 +102,7 @@ EN: dict[str, str] = {
     "spec_draft_hint": ("Writing in any one of the 5 fields is enough to save. Saving fixes the first draft "
                         "and moves on to writing your spec."),
     "spec_draft_save": "Save first draft",
-    "spec_editor_hint": "Write tables as a JSON array (format in interfaces section 2). An empty field means an empty table.",
+    "spec_editor_hint": "Write each table as a JSON list of rows. An empty field means an empty table.",
     "spec_revision_note": "Revision note",
     "spec_run_gate": "Run format gate (does not save)",
     "spec_save": "Save spec",
@@ -260,8 +260,8 @@ EN: dict[str, str] = {
     "trace_col_reason": "Reason",
     "pending_student": ("Preparation on hold: Part 1 is frozen. Running the P1 contract tests did not finish because of an "
                         "infrastructure failure, so those points are on hold. You do not need to do anything."),
-    "pending_professor": ("Preparation on hold: Part 1 is frozen. The P1 contract run ended with infra_error, so the P1 contract "
-                          "points are on hold (other slots can still be graded)."),
+    "pending_professor": ("Preparation on hold: Part 1 is submitted. The Part 1 contract tests could not run because of "
+                          "a system failure, so their points are on hold (other items can still be graded)."),
     "pending_reason": "Reason for the failure:",
     "pending_no_record": "no record",
     "qs_points": "Points:",
@@ -294,7 +294,7 @@ EN: dict[str, str] = {
     "pf_spec_revision": "P2 revision: spec revision",
     "pf_turn_decision": "P2 turn decision",
     "pf_unchanged": "Leave unchanged",
-    "pf_intro": "Only the slots you choose are recorded. L5 checks the values and computes the total.",
+    "pf_intro": "Only the slots you choose are recorded. The values are checked and the total is computed when you save.",
     "pf_submit": "Record the professor slots",
     # ---------------------------------------------------------------- M9 / exam versions
     "m9_cat_flag": "1. Needs check (read all)",
@@ -379,12 +379,12 @@ EN: dict[str, str] = {
     "detail_quiz_scoring": "Quiz answers and Q4 scoring",
     "detail_oral": "Oral exam",
     "detail_prof_slots": "Professor slots",
-    "detail_ready": "READY",
+    "detail_ready": "Ready to finalize",
     "detail_ready_button": "Finish grading and mark it ready",
-    "detail_ready_hint": "L5 refuses if any slot is still undecided.",
+    "detail_ready_hint": "This is refused while any item is still undecided.",
     "detail_refresh": "Refresh the grade",
     "detail_refresh_button": "Refresh the grade",
-    "detail_refresh_hint": ("Stays READY. Records the grade again from the machine results "
+    "detail_refresh_hint": ("The attempt stays ready to finalize. Records the grade again from the machine results "
                             "(code run, trace matrix). The state does not change."),
     "detail_finalize": "Finalize the grade",
     "detail_finalize_button": "Finalize the grade",

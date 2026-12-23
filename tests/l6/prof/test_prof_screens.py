@@ -258,7 +258,7 @@ class InputsThroughScreensTest(V2Base):
             self.post(f"/ui/roster/a1/quizzes/quiz-a1-{slot}/q4", {"q4_a": "1", "q4_b": "1/2"})
         self.post("/ui/roster/a1/ready", {})
         page = self.get("p1", "/ui/roster/a1").text
-        for needle in ("Reading sample", "Run a reading sample above before you finalize.", "Run reading sample",
+        for needle in ("Reading sample", "Run a reading sample before you finalize.", "Run reading sample",
                        'name="back" value="/ui/roster/a1"', "/ui/exam_versions/ev1/m9/batches"):
             self.assertIn(needle, page)
 
