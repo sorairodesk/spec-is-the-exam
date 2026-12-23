@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 from n1.web import strings
 from n1.web.pages.student_change import change_card, change_numbers, rule_headline
@@ -43,6 +45,16 @@ class StackScreenTest(UiTest):
         self.assertIn("Small and I know it.", shown)
         self.assertIn("Saved", shown)
 
+    def test_page_links_back_to_step_one_and_save_is_labelled_as_save(self):
+        """#41：保存しても同じ画面に戻るので、ボタンは Save にし、次の操作として第1段階への戻りリンクを置く。"""
+        page = self.client.get(self.url + "?saved=1").text
+        self.assertIn(f'href="/ui/attempts/{self.aid}/submit"', page)
+        self.assertIn(">Save<", page)
+        self.assertNotIn("Save and continue", page)
+
+    def test_step_one_links_to_the_stack_screen(self):
+        self.assertIn(f'href="/ui/attempts/{self.aid}/stack"', self.client.get(f"/ui/attempts/{self.aid}/submit").text)
+
     def test_empty_answer_is_rejected(self):
         page = self.client.get(self.url).text
         r = form_post(self.client, self.url, {
@@ -59,6 +71,22 @@ class RuleScreenTest(UiTest):
         self.assertIsNone(change_numbers("No numbers here."))
         self.assertIsNone(change_numbers("1, 2 and 3"))
         self.assertIsNone(change_numbers(None))
+
+    def test_real_cards_c1_c6_show_text_only_and_c2_shows_the_pair(self):
+        """#41：C1（1日につき100円）と C6（0日・1日の条件）は前後の対にしない。C2 だけ 14→21。"""
+        root = Path(__file__).resolve().parents[3] / "materials" / "cards"
+        variants = {cid: json.loads((root / f"{cid}.json").read_text(encoding="utf-8"))["variant"]
+                    for cid in ("C1", "C2", "C6")}
+        self.assertIsNone(change_numbers(variants["C1"]))
+        self.assertIsNone(change_numbers(variants["C6"]))
+        self.assertEqual(change_numbers(variants["C2"]), ("14", "21"))
+        for cid in ("C1", "C6"):
+            self.assertNotIn("rule-numbers", str(rule_headline({"variant": variants[cid]})), cid)
+        self.assertIn("rule-numbers", str(rule_headline({"variant": variants["C2"]})))
+
+    def test_arrow_and_loose_numbers(self):
+        self.assertEqual(change_numbers("Limit 14→21"), ("14", "21"))
+        self.assertIsNone(change_numbers("Reject 0 days. 1 day is allowed."))
 
     def test_headline_shows_big_numbers_of_the_given_card_only(self):
         html = str(rule_headline({"variant": "Raise the limit from 3 to 5."}))
