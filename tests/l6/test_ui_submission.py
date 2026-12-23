@@ -16,6 +16,8 @@ from l6_helpers import (
     StubProvider,
     UiTest,
     form_post,
+    forms_to,
+    hidden_fields,
     hidden_value,
     stub_freeze,
 )
@@ -86,10 +88,59 @@ class SubmissionFormTest(UiTest):
         }])
         self.assertEqual(self.state(), "FROZEN")
 
-    def test_blank_code_and_tests_fall_back_to_saved_generation(self):
+    def test_blank_code_and_tests_are_422_and_do_not_freeze(self):
         r = self.post(code="", test_body_1="  \n")
-        self.assertEqual(r.status, 303, r.text)
-        self.assertEqual(self.freeze.calls, [{}])  # L3 が保存済みの生成物で補う
+        self.assertEqual(r.status, 422, r.text[:300])
+        self.assertIn("Nothing to submit. Paste your code, upload a folder or ZIP, or enter a GitHub repository.", r.text)
+        self.assertEqual(self.freeze.calls, [])
+        self.assertEqual(self.state(), "AUTHORING")
+
+    def demo_forms(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        forms = forms_to(page, f"/ui/attempts/{self.aid}/freeze")
+        self.assertEqual(len(forms), 2)
+        return forms
+
+    def test_stored_artifact_button_is_a_separate_form_after_the_submission_form(self):
+        main, demo = self.demo_forms()
+        self.assertIn('name="code"', main)
+        self.assertNotIn("use_stored_artifact", main)
+        fields = hidden_fields(demo)
+        self.assertEqual(set(fields), {"request_id", "revision", "use_stored_artifact"})
+        self.assertEqual(fields["use_stored_artifact"], "1")
+        self.assertNotEqual(fields["request_id"], hidden_fields(main)["request_id"])
+        self.assertIn(">Demo: use the stored artifact</button>", demo)
+        self.assertIn('class="btn"', demo)
+        self.assertNotIn("advance", demo)
+
+    def test_stored_artifact_button_passes_the_flag_to_l3(self):
+        _, demo = self.demo_forms()
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze", hidden_fields(demo))
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(self.freeze.calls, [{"use_stored_artifact": True}])
+        self.assertEqual(self.state(), "FROZEN")
+
+    def test_bad_stored_artifact_flag_is_422(self):
+        blank = dict(code="", test_body_1="")
+        cases = {
+            "zero": dict(blank, use_stored_artifact="0"),
+            "word": dict(blank, use_stored_artifact="true"),
+            "space": dict(blank, use_stored_artifact=" 1"),
+            "duplicated": dict(blank, use_stored_artifact=["1", "1"]),
+            "duplicated with empty": dict(blank, use_stored_artifact=["", "1"]),
+            "with pasted code": dict(use_stored_artifact="1"),
+        }
+        for label, over in cases.items():
+            with self.subTest(label):
+                r = self.post(**over)
+                self.assertEqual(r.status, 422, r.text[:300])
+        self.assertEqual(self.freeze.calls, [])
+        self.assertEqual(self.state(), "AUTHORING")
+
+    def test_empty_stored_artifact_flag_counts_as_absent(self):
+        r = self.post(use_stored_artifact="")
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(list(self.freeze.calls[0]), ["code_files", "test_files"])
 
     def test_invalid_submissions_are_422_pages_and_do_not_freeze(self):
         big = "x" * (views.MAX_SUBMISSION_FILE_BYTES + 1)
@@ -153,6 +204,23 @@ class RealL3FreezeArgumentsTest(UiTest):
         params = inspect.signature(freeze).parameters
         for kw in ("actor_id", "request_id", "expected_revision", "code_files", "test_files"):
             self.assertIn(kw, params)
+
+    def test_real_freeze_accepts_use_stored_artifact(self):
+        from n1.specgate import freeze, freeze_p2
+
+        for func in (freeze, freeze_p2):
+            self.assertIn("use_stored_artifact", inspect.signature(func).parameters, func.__name__)
+
+    def test_real_freeze_receives_the_stored_artifact_button(self):
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/spec", self.editor_fields())
+        self.assertEqual(r.status, 303, r.text)
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        demo = forms_to(page, f"/ui/attempts/{self.aid}/freeze")[1]
+        with mock.patch("n1.specgate.service.freeze_p1") as freeze_p1:
+            freeze_p1.return_value = ({}, False)
+            r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze", hidden_fields(demo))
+        self.assertEqual(r.status, 303, r.text[:300])
+        freeze_p1.assert_called_once()
 
     def test_real_freeze_forwards_files_with_tests_required(self):
         r = form_post(self.student, f"/ui/attempts/{self.aid}/spec", self.editor_fields())

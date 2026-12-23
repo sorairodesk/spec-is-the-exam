@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import advance_button, hidden, not_connected
+from n1.web.components import advance_button, button as plain_button, hidden, not_connected
 from n1.web.services import get
 from n1.web.strings import t
 
@@ -27,27 +27,41 @@ MAX_SUBMISSION_TOTAL_BYTES = 768 * 1024
 SOURCE_KINDS = {"folder": "submit_source_folder", "zip": "submit_source_zip", "github": "submit_source_github"}
 
 
-def freeze_form(att: Any, request_id: str, *, connected: bool, upload_connected: bool = False,
-                github_connected: bool = False) -> Raw:
+def stored_artifact_form(att: Any, request_id: str, *, action: str, next_page: str = "") -> str:
+    """保存済みの生成物で凍結する操作（デモ用）。提出フォームとは別の <form> にし、その後ろに置く（§9.19）。
+
+    request_id は提出フォームと別の値を渡す。進むボタンの見た目は使わない。
+    """
+    return (f'<form method="post" action="{e(action)}">'
+            f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
+            f'{hidden("use_stored_artifact", "1")}'
+            + (str(hidden("next", next_page)) if next_page else "")
+            + f'<p>{plain_button(t("submit_demo_button"))}</p></form>')
+
+
+def freeze_form(att: Any, request_id: str, *, demo_request_id: str, connected: bool,
+                upload_connected: bool = False, github_connected: bool = False) -> Raw:
     """Part 1 の提出。仕様と判断ログは保存済みのものを使い、コードとテストはここで渡す。"""
     if not connected:
         return not_connected(t("submit_p1_what"))
-    return submission_form(
-        att, request_id, action=f"/ui/attempts/{att.attempt_id}/freeze",
-        intro=t("submit_p1_intro"), button=t("submit_p1_button"),
+    action = f"/ui/attempts/{att.attempt_id}/freeze"
+    main = submission_form(
+        att, request_id, action=action, intro=t("submit_p1_intro"), button=t("submit_p1_button"),
         upload_connected=upload_connected, github_connected=github_connected,
     )
+    return Raw(str(main) + stored_artifact_form(att, demo_request_id, action=action))
 
 
-def freeze_p2_form(att: Any, request_id: str, *, connected: bool, upload_connected: bool = False,
-                   github_connected: bool = False) -> Raw:
+def freeze_p2_form(att: Any, request_id: str, *, demo_request_id: str, connected: bool,
+                   upload_connected: bool = False, github_connected: bool = False) -> Raw:
     if not connected:
         return not_connected(t("submit_p2_what"))
-    return submission_form(
-        att, request_id, action=f"/ui/attempts/{att.attempt_id}/freeze_p2",
-        intro=t("submit_p2_intro"), button=t("submit_p2_button"),
+    action = f"/ui/attempts/{att.attempt_id}/freeze_p2"
+    main = submission_form(
+        att, request_id, action=action, intro=t("submit_p2_intro"), button=t("submit_p2_button"),
         upload_connected=upload_connected, github_connected=github_connected,
     )
+    return Raw(str(main) + stored_artifact_form(att, demo_request_id, action=action))
 
 
 def submission_form(att: Any, request_id: str, *, action: str, intro: str, button: str,

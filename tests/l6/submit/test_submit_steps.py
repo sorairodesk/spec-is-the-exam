@@ -14,7 +14,7 @@ from n1.contracts import AttemptState
 from n1.core import attempts
 from n1.web import services as svc
 from n1.web.pages import submit_steps as pages
-from l6_helpers import StubChange, UiTest, form_post, hidden_value, stub_freeze
+from l6_helpers import StubChange, UiTest, form_post, forms_to, hidden_fields, hidden_value, stub_freeze
 from test_ui_day3 import StubQuizFlow
 import test_ui_intake as intake_tests
 
@@ -94,6 +94,17 @@ class RepoStepTest(Fixture):
         self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/runs")
         self.assertEqual(self.intake.calls, [("github", "https://github.com/owner/repo", "main")])
         self.assertEqual(attempts.get_attempt(self.conn(), self.aid).state, AttemptState.FROZEN)
+
+    def test_stored_artifact_button_follows_the_form_and_goes_to_the_runs_page(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}/submit").text
+        main, demo = forms_to(page, f"/ui/attempts/{self.aid}/freeze")
+        fields = hidden_fields(demo)
+        self.assertEqual((fields["use_stored_artifact"], fields["next"]), ("1", "runs"))
+        self.assertNotEqual(fields["request_id"], hidden_fields(main)["request_id"])
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze", fields)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), f"/ui/attempts/{self.aid}/runs")
+        self.assertEqual(self.freeze.calls, [{"use_stored_artifact": True}])
 
     def test_unknown_next_is_ignored(self):
         path = f"/ui/attempts/{self.aid}/submit"
@@ -297,6 +308,17 @@ class AgainStepTest(Fixture):
         self.assertEqual(dict(r.headers).get("Location"), self.path())
         self.assertEqual(self.intake.calls, [("github", "https://github.com/owner/repo", "main")])
         self.assertEqual(self.freeze_p2.calls[0]["code_files"], {"library_submission.py": intake_tests.CODE})
+
+    def test_p2_stored_artifact_button_returns_here(self):
+        self.to_revising()
+        main, demo = forms_to(self.student.get(self.path()).text, f"/ui/attempts/{self.aid}/freeze_p2")
+        fields = hidden_fields(demo)
+        self.assertEqual((fields["use_stored_artifact"], fields["next"]), ("1", "again"))
+        self.assertNotEqual(fields["request_id"], hidden_fields(main)["request_id"])
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2", fields)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(dict(r.headers).get("Location"), self.path())
+        self.assertEqual(self.freeze_p2.calls, [{"use_stored_artifact": True}])
 
     def test_code_shows_submitted_once_p2_snapshot_exists(self):
         self.to_revising()

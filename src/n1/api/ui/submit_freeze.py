@@ -64,7 +64,7 @@ def submission_body(req: Request, intake: svc.IntakeSlot) -> tuple[dict[str, lis
 def submission_from_form(form: dict[str, list[str]]) -> tuple[dict | None, dict | None]:
     """提出フォームのコードとテストを (code_files, test_files)（パス→本文）にする。
 
-    どちらも空なら (None, None)（L3 が保存済みの生成物で補う）。片方だけ、名前の形が違う、重複、
+    どちらも空なら (None, None)（呼び出し側の collect_submission が 422 にする）。片方だけ、名前の形が違う、重複、
     NUL を含む、上限を超える、のどれかなら 422。学生コードは文字列として渡すだけで、読み込みも実行もしない。
     """
     one = common.one
@@ -104,12 +104,18 @@ def submission_from_form(form: dict[str, list[str]]) -> tuple[dict | None, dict 
 
 def collect_submission(form: dict[str, list[str]], uploads: list[Any],
                        intake: svc.IntakeSlot) -> tuple[dict[str, Any], Any]:
-    """凍結に渡す引数（code_files・test_files・source）と、取り込みの結果（intake を使ったときだけ）を返す。
+    """凍結に渡す引数（code_files・test_files・source、または use_stored_artifact）と、取り込みの結果
+    （intake を使ったときだけ）を返す。
 
-    使った方法が 2 つ以上なら 422。どれも使わなければ引数なし（L3 が保存済みの生成物で補う）。
+    使った方法が 2 つ以上でも 1 つもなくても 422（interfaces §9.19）。保存済みの生成物を使うのは、
+    別のフォームの use_stored_artifact=1 だけで、ほかの方法とは併用できない。
     取り込みの拒否（IntakeError）は 422 にし、理由をそのまま見せる。学生コードは読み込みも実行もしない。
     """
     one = common.one
+    stored_values = form.get("use_stored_artifact", [])
+    if len(stored_values) > 1 or (stored_values and stored_values[0] not in ("", "1")):
+        raise InvalidRequest(t("msg_stored_artifact_bad"))
+    stored = stored_values == ["1"]
     chosen: dict[str, list[Any]] = {name: [] for name in SUBMISSION_FILE_FIELDS}
     for part in uploads:
         name = svc.get(part, "name")
@@ -121,18 +127,23 @@ def collect_submission(form: dict[str, list[str]], uploads: list[Any],
     github_ref = one(form, "github_ref").strip()
     pasted = bool(one(form, "code").strip()) or any(
         one(form, f"test_body_{i}").strip() for i in range(1, views.SUBMISSION_TEST_SLOTS + 1))
-    other_chosen = pasted or bool(chosen["folder"]) or bool(chosen["zip"])
-    # 欄の既定値（main）だけでは GitHub を選んだことにしない。ZIP・フォルダと一緒に届くため
-    github_chosen = bool(github_url or (github_ref and (github_ref != MAIN_BRANCH or not other_chosen)))
+    # 欄の既定値（main）だけでは GitHub を選んだことにしない。何も出さないフォームや ZIP・フォルダと一緒に届くため
+    github_chosen = bool(github_url or (github_ref and github_ref != MAIN_BRANCH))
     used = [name for name, flag in (("paste", pasted), ("folder", bool(chosen["folder"])),
                                     ("zip", bool(chosen["zip"])), ("github", github_chosen))
             if flag]
     if len(used) > 1:
         labels = " / ".join(t(f"msg_method_{name}") for name in used)
         raise InvalidRequest(t("msg_one_method_only", methods=labels))
-    if not used or used == ["paste"]:
+    if stored:
+        if used:
+            raise InvalidRequest(t("msg_stored_artifact_alone"))
+        return {"use_stored_artifact": True}, None
+    if not used:
+        raise InvalidRequest(t("msg_no_method"))
+    if used == ["paste"]:
         code_files, test_files = submission_from_form(form)
-        return ({} if code_files is None else {"code_files": code_files, "test_files": test_files}), None
+        return {"code_files": code_files, "test_files": test_files}, None
 
     method = used[0]
     try:

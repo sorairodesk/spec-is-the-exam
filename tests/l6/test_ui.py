@@ -351,7 +351,8 @@ class FlowWithStubsTest(UiTest):
         # AUTHORING -> FROZEN（L3 スタブ）
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze",
-                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                       "use_stored_artifact": "1"})
         self.assertEqual(r.status, 303, r.text)
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         self.assertIn("frozen (Part 1 submitted) (current)", page)
@@ -462,8 +463,9 @@ class FlowWithStubsTest(UiTest):
         """凍結（L3 スタブ）と公開（L4 スタブ）を済ませ、学生のカード画面の (request_id, revision) を返す。"""
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         form_post(self.student, f"/ui/attempts/{self.aid}/freeze",
-                  {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
-        ev = self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
+                  {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                   "use_stored_artifact": "1"})
+        ev =self.student.get(f"/attempts/{self.aid}").json()["attempt"]["exam_version_id"]
         form_post(self.student, "/ui/switch", {"role": "professor"})
         home = self.student.get("/ui/").text
         fields = {"request_id": hidden_value(home, "request_id"), "revision": hidden_value(home, "revision")}

@@ -11,11 +11,11 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | spec.parse | parse(spec_json: dict) -> SpecDoc | §7 L3 |
 | spec.run_gate | run_gate(spec: SpecDoc, *, phase, ruleset_version, dictionary_version) -> GateResult | §7 L3 |
 | spec.save_spec | save_spec(conn, attempt_id, spec_json, *, actor_id, request_id, expected_revision) | 提案（作業中の仕様の一時保存） |
-| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None) -> Attempt | L3（AUTHORING -> FROZEN）。UI はコードとテストを出したときだけ code_files・test_files（パス→本文）を渡し、取り込み（intake）を使ったときだけ source を渡す（§9.8）。省けば L3 が保存済みの生成物で補う |
+| spec.freeze | freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None, use_stored_artifact=False) -> Attempt | L3（AUTHORING -> FROZEN）。UI はコードとテストを出したときは code_files・test_files（パス→本文）を渡し、取り込み（intake）を使ったときだけ source を渡す（§9.8）。どの方法も使わない提出は UI が 422 にする。保存済みの生成物を使うのは、別のフォームの use_stored_artifact=1 のときだけで、UI は use_stored_artifact=True を渡す（§9.19） |
 | spec.latest_spec | latest_spec(conn, attempt_id) -> dict or None | 提案（編集欄の初期値） |
 | spec.generate | generate(conn, attempt_id, *, actor_id, request_id, spec_json=None, expected_revision=None, provider=None) -> GenerationArtifact（meta に artifact_id・phase・spec_sha・request_id・replayed） | L3（M2 の生成ガードと generation_artifacts への記録を含む）。interfaces 未記載 |
 | generation.provider | provider.generate(spec_json, *, attempt_id, phase, request_id) -> GenerationArtifact | §7 L3。UI は直接呼ばず、spec.generate に provider= として渡すだけ |
-| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None) -> Attempt | L3（REVISING -> PREDICTING。出題の準備が保留なら REVISING のまま返す。HTTP 向けの service.freeze_p2 は使わない）。code_files・test_files・source の渡し方は spec.freeze と同じ |
+| spec.freeze_p2 | freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, code_files=None, test_files=None, source=None, use_stored_artifact=False) -> Attempt | L3（REVISING -> PREDICTING。出題の準備が保留なら REVISING のまま返す。HTTP 向けの service.freeze_p2 は使わない）。code_files・test_files・source・use_stored_artifact の渡し方は spec.freeze と同じ |
 | intake.multipart | multipart(req) -> list[Part]（Part は name・filename・content_type・data: bytes） | §9.8 L1（Request.multipart()） |
 | intake.from_entries | from_entries(entries: list[tuple[str, bytes]], *, source=None) -> Submission | §9.8 L3 n1.specgate.intake（フォルダのアップロード） |
 | intake.from_zip | from_zip(data: bytes) -> Submission | §9.8 L3 n1.specgate.intake |

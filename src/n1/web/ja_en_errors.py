@@ -1,7 +1,8 @@
 """採点・変更・仕様の層が日本語で出す例外の文と、その英語。ja_en.error_text だけが使う（表示専用）。
 
 - 左が原文のひな形、右が英語。{} は差し込まれる値で、左から順に右の {} に入る。
-- 差し込まれた値が別の日本語の文（"／" や "、" でつないだ指摘の並び）や状態名のときは、それも英語にする。
+- 状態名と決まった名詞のほかは、差し込まれた値をそのまま出す（パスや利用者の入力を訳さない）。
+  内側の例外の文や指摘の並びが入るひな形（_MESSAGE_SLOTS・_LISTS）だけ、深さの上限つきで訳す。
 - API の項目名（new_acceptance など）は、本文を組み立てる人が直すのに要るので残す。
 """
 
@@ -288,6 +289,9 @@ _TABLE: dict[str, str] = {
     "仕様を保存できるのは AUTHORING・REVISING だけ（今は {}）":
         "The spec can be saved only while you are writing or revising it (now: {})",
     "保存した仕様がない（先に仕様を保存する）": "Save your spec first",
+    "{} はパス→本文の空でないオブジェクト": "{} must be a non-empty object from path to text",
+    "{} はパス→本文のオブジェクト": "{} must be an object from path to text",
+    # 上の 2 つに当てはまらない差し込みの形（同じ長さなので、表の順で上が先に当たる）
     "{} はパス→本文の{}オブジェクト": "{} must be an object from path to text {}",
     "{} のファイルが多すぎる（{} まで）": "{} has too many files (up to {})",
     "{} はパス→本文（文字列）": "{} must map each path to text",
@@ -314,6 +318,24 @@ _TABLE: dict[str, str] = {
 _PHASES = {"P1": "Part 1", "P2": "Part 2"}
 _STATES = ("DRAFT", "AUTHORING", "FROZEN", "CHANGE_OPEN", "REVISING", "PREDICTING", "ORAL_PENDING", "READY", "FINAL")
 _SLOT = re.compile(r"(\{\})")  # {num, den} のような波かっこは差し込みではない
+_MAX_DEPTH = 3  # 入れ子の文を訳す深さの上限
+_NOUNS = {"コミット": "the commit"}  # 値として差し込まれる日本語の名詞
+# 値が内側の例外の文になるひな形と、その値の位置（0 始まり）。ここにない値は入力値として扱い、訳さない
+_MESSAGE_SLOTS = {
+    **{source: 0 for source in (
+        "記録できない行: {}", "本文を正規 JSON にできない: {}", "cutoff_jst を読めない: {}", "rubric v2 を読めない: {}",
+        "凍結した版を証拠の Git から読めない: {}", "正規 JSON にできない値がある: {}", "source を正規 JSON にできない: {}",
+        "ファイルのパスが不正: {}", "口頭の対象が決まらない: {}")},
+    "資産を検証できない: {}: {}": 1,
+}
+# 値が指摘の並びになるひな形と、原文の区切り・英語の区切り
+_LISTS = {
+    "判断ログを確定できない: {}": ("／", "; "),
+    **{source: ("、", ", ") for source in (
+        "reason が仕様にない要件を参照している: {}", "reason が台帳にない要件を参照している: {}",
+        "口頭の対象が P2 snapshot と一致しない: {}", "未判定の枠があるので確定点を書き換えない: {}")},
+}
+assert set(_MESSAGE_SLOTS) | set(_LISTS) <= set(_TABLE)  # ひな形の書き間違いを読み込み時に検出する
 
 
 def _compile(template: str):
@@ -322,31 +344,40 @@ def _compile(template: str):
 
 
 # 固定の部分が長いひな形から順に当てる（"{} が空" が "スライドの PDF が空" を取らないように）
-_PATTERNS = tuple((_compile(source), target) for source, target in
+_PATTERNS = tuple((_compile(source), source, target) for source, target in
                   sorted(_TABLE.items(), key=lambda item: -len(item[0].replace("{}", ""))))
 
 
-def _value(text: str) -> str:
-    """差し込まれた値。指摘の並び・状態名・別の日本語の文なら英語にする。"""
+def _inner(text: str, depth: int) -> str:
+    """差し込まれた日本語の文を英語にする。深さの上限に達したか、表になければ原文のまま。"""
+    if depth >= _MAX_DEPTH:
+        return text
+    shown = translate(text, depth + 1)
+    return text if shown is None else shown
+
+
+def _value(source: str, index: int, text: str, depth: int) -> str:
+    """ひな形 source の index 番目に差し込まれた値。パスや利用者の入力は訳さずにそのまま返す。"""
     if text in _STATES:
         return state_label(text)
     if text in _PHASES:
         return _PHASES[text]
-    shown = translate(text)
-    if shown is not None:
-        return shown
-    for separator, joiner in (("／", "; "), ("、", ", ")):
-        if separator in text:
-            return joiner.join(_value(part) for part in text.split(separator))
+    if text in _NOUNS:
+        return _NOUNS[text]
+    if source in _LISTS:
+        separator, joiner = _LISTS[source]
+        return joiner.join(_inner(part, depth) for part in text.split(separator))
+    if _MESSAGE_SLOTS.get(source) == index:
+        return _inner(text, depth)
     return text
 
 
-def translate(text: str):
+def translate(text: str, depth: int = 0):
     """表にある文なら英語、なければ None。"""
-    for pattern, target in _PATTERNS:
+    for pattern, source, target in _PATTERNS:
         match = pattern.fullmatch(text)
         if match:
             pieces = _SLOT.split(target)
-            values = iter(match.groups())
-            return "".join(_value(next(values)) if piece == "{}" else piece for piece in pieces)
+            values = enumerate(match.groups())
+            return "".join(_value(source, *next(values), depth) if piece == "{}" else piece for piece in pieces)
     return None

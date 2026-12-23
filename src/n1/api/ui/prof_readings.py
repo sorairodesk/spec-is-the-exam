@@ -89,6 +89,8 @@ def record(req: Request) -> Response:
         user = require_user(req, conn)
         att = common.professor_attempt(req, conn, user)
         form = common.read_form(req)
+        if any(len(form.get(name, [])) > 1 for name in ("kind", "minutes", "request_id")):
+            raise InvalidRequest(t("readings_dup_field"))
         request_id, _ = common.mutation({**form, "revision": ["0"]})
         kind = common.one(form, "kind")
         text = common.one(form, "minutes").strip()
@@ -97,11 +99,10 @@ def record(req: Request) -> Response:
             if text:
                 raise InvalidRequest(t("readings_read_has_minutes"))
         else:
-            # int() は長すぎる数字列で ValueError になるので、桁数を先に確かめる
-            digits = text.lstrip("0") or "0"
-            if not text.isascii() or not text.isdigit() or len(digits) > 3 or int(digits) > 600:
+            # int() は長すぎる数字列で ValueError になるので、先頭の 0 を含めた桁数を先に確かめる
+            if len(text) > 3 or not text.isascii() or not text.isdigit() or int(text) > 600:
                 raise InvalidRequest(t("readings_bad_minutes"))
-            minutes = int(digits)
+            minutes = int(text)
         write = svc.require(svc.for_ctx(req.ctx).grading.record_reading, t("readings_nc"))
         write(conn, att.attempt_id, kind=kind, minutes=minutes, actor_id=user.user_id, request_id=request_id)
     return _back(att)

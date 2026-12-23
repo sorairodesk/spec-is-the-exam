@@ -280,13 +280,15 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
                         "github_connected": services.intake.github_connected}
         if state == AttemptState.AUTHORING and is_owner:
             parts.append(views.panel(t("detail_freeze_p1"), views.freeze_form(
-                att, request_id, connected=services.spec.freeze is not None, **intake_flags)))
+                att, request_id, demo_request_id=common.new_request_id(),
+                connected=services.spec.freeze is not None, **intake_flags)))
         if state == AttemptState.REVISING and any(s["phase"] == "P2" for s in snaps):
             # P2 は凍結済みだが REVISING のまま＝L3 が出題の準備を保留にした（audit に quiz.pending）
             parts.append(views.panel(t("detail_quiz_pending_title"), Raw(f"<p>{e(quiz_pending_notice())}</p>")))
         if state == AttemptState.REVISING and is_owner:
             parts.append(views.panel(t("detail_freeze_p2"), views.freeze_p2_form(
-                att, request_id, connected=services.spec.freeze_p2 is not None, **intake_flags)))
+                att, request_id, demo_request_id=common.new_request_id(),
+                connected=services.spec.freeze_p2 is not None, **intake_flags)))
 
     # FROZEN：公開待ち
     if state == AttemptState.FROZEN:

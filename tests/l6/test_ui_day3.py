@@ -71,7 +71,7 @@ class StubQuizFlow:
         self.freezes = []
         self.submissions = []
 
-    def freeze_p2(self, conn, attempt_id, *, actor_id, request_id, expected_revision):
+    def freeze_p2(self, conn, attempt_id, *, actor_id, request_id, expected_revision, use_stored_artifact=False):
         self.freezes.append({"attempt_id": attempt_id, "request_id": request_id, "expected_revision": expected_revision})
         p1 = conn.execute("SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
         p2 = new_id("s_")
@@ -180,7 +180,8 @@ class StubDay3FlowTest(UiTest):
         page = self.page()
         self.assertIn("Submit the revision and freeze Part 2", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
-                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                       "use_stored_artifact": "1"})
         self.assertEqual(r.status, 303, r.text)
         self.assertEqual(self.flow.freezes[0]["expected_revision"], 4)
 
@@ -275,7 +276,7 @@ class StubDay3FlowTest(UiTest):
         """L3 の freeze_p2 が REVISING のまま返したら（出題の準備が保留）、「Quiz preparation on hold」を出す。"""
         calls = []
 
-        def pending_freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision):
+        def pending_freeze_p2(conn, attempt_id, *, actor_id, request_id, expected_revision, use_stored_artifact=False):
             # L3 と同じく、P2 は凍結して残し、状態は変えない
             calls.append(expected_revision)
             p1 = conn.execute("SELECT snapshot_id, git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
@@ -290,7 +291,8 @@ class StubDay3FlowTest(UiTest):
         page = self.page()
         self.assertNotIn("Quiz preparation on hold", page)
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
-                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision")})
+                      {"request_id": hidden_value(page, "request_id"), "revision": hidden_value(page, "revision"),
+                       "use_stored_artifact": "1"})
         self.assertEqual(r.status, 200, r.text)
         self.assertEqual(calls, [4])
         self.assertIn("Quiz preparation on hold", r.text)

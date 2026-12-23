@@ -84,5 +84,39 @@ class ErrorEnglishTest(unittest.TestCase):
         self.assertNotIn("p2_revision.spec_revision", error_text("未知: p2_revision.spec_revision"))
 
 
+class ErrorValueTest(unittest.TestCase):
+    def test_input_values_are_shown_as_they_are(self):
+        for path in ("../a、点がない", "../コミット／点がない", "../ファイルが1つもない"):
+            with self.subTest(path):
+                self.assertEqual(error_text(f"パスに .. は使えない: {path}"), f'".." is not allowed in a path: {path}')
+
+    def test_nested_exception_message_is_translated_but_its_path_is_not(self):
+        self.assertEqual(error_text("ファイルのパスが不正: パスに .. は使えない: ../点がない"),
+                         'Invalid file path: ".." is not allowed in a path: ../点がない')
+
+    def test_deeply_nested_input_does_not_recurse_without_limit(self):
+        shown = error_text("パスに .. は使えない: " + "ファイルのパスが不正: " * 5000 + "x")
+        self.assertTrue(shown.startswith('".." is not allowed in a path: '))
+        shown = error_text("ファイルのパスが不正: " * 5000 + "x")
+        self.assertTrue(shown.startswith("Invalid file path: "))
+
+    def test_empty_code_files_message_from_l3_is_english(self):
+        from n1.contracts import InvalidRequest
+        from n1.specgate.service import _text_files
+
+        for value, allow_empty, expected in (
+            ({}, False, "code_files must be a non-empty object from path to text"),
+            ([], True, "code_files must be an object from path to text"),
+        ):
+            with self.subTest(expected):
+                with self.assertRaises(InvalidRequest) as caught:
+                    _text_files(value, "code_files", allow_empty=allow_empty)
+                self.assertEqual(error_text(str(caught.exception)), expected)
+
+    def test_fixed_nouns_stay_translated(self):
+        self.assertEqual(error_text("GitHub からコミットを取得できない（HTTP 500）"),
+                         "Could not get the commit from GitHub (HTTP 500)")
+
+
 if __name__ == "__main__":
     unittest.main()

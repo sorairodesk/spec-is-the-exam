@@ -30,6 +30,16 @@ def form_post(client: Client, path: str, fields: dict | list) -> "object":
     return client.post(path, body=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
 
 
+def forms_to(html: str, action: str) -> list[str]:
+    """送り先が action の <form> を、HTML に出る順に返す。"""
+    return re.findall(r'<form[^>]*action="' + re.escape(action) + r'"[^>]*>.*?</form>', html, re.S)
+
+
+def hidden_fields(form: str) -> dict:
+    """フォームの隠し欄。ボタンを押したときに送られる内容と同じ。"""
+    return dict(re.findall(r'<input type="hidden" name="([^"]*)" value="([^"]*)">', form))
+
+
 def hidden_value(html: str, name: str) -> str:
     m = re.search(r'<input type="hidden" name="' + re.escape(name) + r'" value="([^"]*)">', html)
     if not m:
@@ -121,7 +131,7 @@ class StubGenerate:
         return dataclasses.replace(artifact, meta=meta)
 
 
-def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision):
+def stub_freeze(conn, attempt_id, *, actor_id, request_id, expected_revision, use_stored_artifact=False):
     """P1 の snapshot・判断ログ・ゲート記録・契約 Run を書いて FROZEN へ（L3 の代わり）。
 
     契約 Run は L1 90d0dfe から FROZEN の証拠に要る（purpose='p1_contract'、interfaces §9.6）。

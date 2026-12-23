@@ -64,7 +64,8 @@ def repo_step(req: Request) -> Response:
                                  (att.attempt_id,)).fetchone()[0]
             prereq = {"stack_done": bool(answer), "decisions": count}
         body = pages.repo_page(
-            att, common.new_request_id(), can_submit=att.state == AttemptState.AUTHORING,
+            att, common.new_request_id(), demo_request_id=common.new_request_id(),
+            can_submit=att.state == AttemptState.AUTHORING,
             connected=services.spec.freeze is not None, upload_connected=services.intake.upload_connected,
             github_connected=services.intake.github_connected, submitted=att.state in SUBMITTED_STATES,
             prereq=prereq)
@@ -102,7 +103,8 @@ def again_step(req: Request) -> Response:
             found = services.spec.latest_spec(conn, att.attempt_id)
             spec = found if isinstance(found, dict) else None
         body = pages.again_page(
-            att, common.new_request_id(), code_open=att.state == AttemptState.REVISING and not p2_frozen,
+            att, common.new_request_id(), demo_request_id=common.new_request_id(),
+            code_open=att.state == AttemptState.REVISING and not p2_frozen,
             ticket_missing=att.state == AttemptState.REVISING and conn.execute(
                 "SELECT 1 FROM change_tickets WHERE attempt_id=?", (att.attempt_id,)).fetchone() is None,
             code_done=p2_frozen,

@@ -22,7 +22,7 @@ from n1.contracts import AttemptState
 from n1.core import attempts
 from n1.web import services as svc
 from n1.web import views
-from l6_helpers import StubChange, UiTest, form_post, hidden_value, stub_freeze
+from l6_helpers import StubChange, UiTest, form_post, forms_to, hidden_fields, hidden_value, stub_freeze
 from test_ui_day3 import StubQuizFlow
 import test_ui  # FlowWithStubsTest をこのモジュールの名前に入れない（テストが二重に集まるため）
 
@@ -240,11 +240,29 @@ class P1IntakeTest(UiTest):
                                               "test_files": {"test_library_submission.py": TEST}}])
         self.assertEqual(self.intake.calls, [])
 
-    def test_empty_multipart_submission_falls_back_to_saved_generation(self):
-        r = self.post([("folder", "", b""), ("zip", "", b"")])
-        self.assertEqual(r.status, 303, r.text)
-        self.assertEqual(self.freeze.calls, [{}])
+    def test_empty_multipart_submission_is_422(self):
+        for over in ({}, dict(github_ref="main")):  # main は欄の既定値なので、何も選んでいないのと同じ
+            with self.subTest(over):
+                r = self.post([("folder", "", b""), ("zip", "", b"")], **over)
+                self.assertEqual(r.status, 422, r.text[:300])
+                self.assertIn("Nothing to submit", r.text)
+        self.assertEqual(self.freeze.calls, [])
         self.assertEqual(self.intake.calls, [])
+        self.assertEqual(self.state(), "AUTHORING")
+
+    def test_stored_artifact_cannot_be_combined_with_a_method(self):
+        cases = {
+            "folder": dict(files=[("folder", "proj/library_submission.py", CODE.encode())]),
+            "zip": dict(files=[("zip", "a.zip", b"PK")]),
+            "github": dict(files=[], github_url="https://github.com/owner/repo", github_ref="main"),
+        }
+        for label, case in cases.items():
+            with self.subTest(label):
+                r = self.post(use_stored_artifact="1", **case)
+                self.assertEqual(r.status, 422, r.text[:300])
+                self.assertIn("cannot be combined", r.text)
+        self.assertEqual(self.intake.calls, [])
+        self.assertEqual(self.freeze.calls, [])
 
     def test_two_methods_at_once_are_422(self):
         folder = ("folder", "proj/library_submission.py", CODE.encode())
@@ -283,7 +301,7 @@ class P1IntakeTest(UiTest):
 
     def test_github_needs_url_and_ref(self):
         for over, message in ((dict(github_url="https://github.com/owner/repo"), "branch, tag or commit is missing"),
-                              (dict(github_ref="main"), "repository URL is missing")):
+                              (dict(github_ref="v1"), "repository URL is missing")):
             with self.subTest(message):
                 r = self.post(**over)
                 self.assertEqual(r.status, 422, r.text[:300])
@@ -386,6 +404,24 @@ class P2IntakeTest(UiTest):
         self.assertIn("Import result (Part 2)", r.text)
         self.assertIn("pkg/helpers.py", r.text)
         self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["state"], "PREDICTING")
+
+    def test_p2_empty_submission_is_422(self):
+        r = multipart_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2", self.fields(),
+                           [("folder", "", b""), ("zip", "", b"")])
+        self.assertEqual(r.status, 422, r.text[:300])
+        self.assertIn("Nothing to submit", r.text)
+        self.assertEqual(self.freeze_p2.calls, [])
+
+    def test_p2_stored_artifact_button_passes_the_flag(self):
+        page = self.student.get(f"/ui/attempts/{self.aid}").text
+        main, demo = forms_to(page, f"/ui/attempts/{self.aid}/freeze_p2")
+        self.assertNotIn("use_stored_artifact", main)
+        fields = hidden_fields(demo)
+        self.assertEqual(fields["use_stored_artifact"], "1")
+        self.assertNotEqual(fields["request_id"], hidden_fields(main)["request_id"])
+        r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2", fields)
+        self.assertEqual(r.status, 303, r.text[:300])
+        self.assertEqual(self.freeze_p2.calls, [{"use_stored_artifact": True}])
 
     def test_p2_two_methods_are_422(self):
         r = multipart_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",

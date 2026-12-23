@@ -12,6 +12,7 @@ from n1.api.render import escape as e
 from n1.web.components import (advance_button, button, card, card_rows, field_label, hidden, kv_table, link_button,
                                not_connected, status_badge, text_input, textarea)
 from n1.web.pages.student_spec import SPEC_FIELDS, _spec_text, _table_text
+from n1.web.pages.submit_form import stored_artifact_form
 from n1.web.format import jst, short
 from n1.web.strings import t
 
@@ -78,8 +79,8 @@ def prereq_card(att: Any, request_id: str, prereq: dict) -> str:
     return card(stack) + card(decisions)
 
 
-def repo_page(att: Any, request_id: str, *, can_submit: bool, connected: bool, upload_connected: bool,
-              github_connected: bool, submitted: bool, prereq: dict | None = None) -> str:
+def repo_page(att: Any, request_id: str, *, demo_request_id: str, can_submit: bool, connected: bool,
+              upload_connected: bool, github_connected: bool, submitted: bool, prereq: dict | None = None) -> str:
     """1 段階目。提出できるときはフォーム、済んでいるときは結果への道。"""
     head = f'<h1>{e(t("submit_repo_title"))}</h1>{deadline_line(att)}'
     attempt = e(att.attempt_id)
@@ -98,8 +99,10 @@ def repo_page(att: Any, request_id: str, *, can_submit: bool, connected: bool, u
             f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("next", "runs")}'
             + source_fields(upload_connected=upload_connected, github_connected=github_connected)
             + f'<p>{advance_button(t("submit_repo_button"))}</p></form>')
+    demo = stored_artifact_form(att, demo_request_id, action=f"/ui/attempts/{att.attempt_id}/freeze",
+                                next_page="runs")
     out = head + (prereq_card(att, request_id, prereq) if prereq is not None else "")
-    return out + card(form)
+    return out + card(form) + card(demo)
 
 
 def run_row(label: str, status: str, detail: str = "") -> str:
@@ -212,7 +215,7 @@ def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: b
     return card("".join(parts))
 
 
-def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bool, slides_open: bool,
+def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bool, code_connected: bool, slides_open: bool,
                slides_connected: bool, slides: dict | None, upload_connected: bool, github_connected: bool,
                spec: dict | None = None, spec_open: bool = False, spec_connected: bool = True,
                ticket_missing: bool = False, code_done: bool = False) -> str:
@@ -238,7 +241,9 @@ def again_page(att: Any, request_id: str, *, code_open: bool, code_connected: bo
                 f'<form method="post" action="/ui/attempts/{attempt}/freeze_p2"{enctype}>'
                 f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("next", "again")}'
                 + source_fields(upload_connected=upload_connected, github_connected=github_connected)
-                + f'<p>{advance_button(t("submit_again_code_button"))}</p></form>')
+                + f'<p>{advance_button(t("submit_again_code_button"))}</p></form>'
+                + stored_artifact_form(att, demo_request_id, action=f"/ui/attempts/{att.attempt_id}/freeze_p2",
+                                       next_page="again"))
 
     # スライド
     slides_body = f'<h2>{e(t("submit_again_slides"))}</h2>'
