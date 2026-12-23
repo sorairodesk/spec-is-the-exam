@@ -651,7 +651,12 @@ def run_cases(*, code_files: dict[str, bytes], case_scripts: list[dict], limits_
     if not retry_timeouts:
         # 検収（G4 の隔離検収）用。再実行しない。初回の時間切れは結果のまま残り、監督記録にも出す
         rec.retry = {"enabled": False, "reason": "case_timeout", "cases": timed_out, "first_outcomes": first_outcomes}
-        _try_write(rdir, rec)
+        try:
+            _write_record(rdir, rec)
+        except OSError as e:
+            return RunResult(run_id, "n1.run/v1", "infra_error", "supervisor record could not be saved: %s" % e,
+                             res.image_digest, limits_id, res.cases, res.started_at_utc, res.ended_at_utc,
+                             res.supervisor_log_ref)
         return res
     # 再実行は独立した run_id を持つ（1 Run につき 1 破棄 worker）。イメージは初回の Image ID に固定する
     retry_run_id = _retry_run_id(run_id)
@@ -700,17 +705,13 @@ def _retry_run_id(run_id: str) -> str:
     return "%s-%s-%s" % (run_id[:90], h, RETRY_DIR)
 
 
-def _try_write(rdir: str, rec: ContainerRecord) -> None:
-    try:
-        _write_record(rdir, rec)
-    except OSError:
-        pass
-
-
 def _run_once(*, code_files: dict[str, bytes], case_scripts: list[dict], lim: limits_mod.Limits, limits_id: str,
               run_id: str, rdir: str, contract: bytes, image: str | None, replaced: bool,
               extra_note: str = "") -> tuple[RunResult, ContainerRecord]:
-    """container を 1 つ起動して 1 回の Run にする。rdir は監督記録とケースの出力を置く場所。"""
+    """container を 1 つ起動して 1 回の Run にする。rdir は監督記録とケースの出力を置く場所。
+
+    出力か記録を保存できなければ、例外を出さず、受け取った結果を残した infra_error を返す。
+    """
     nonces = {}
     cases_payload = []
     for s in case_scripts:
@@ -755,9 +756,8 @@ def _run_once(*, code_files: dict[str, bytes], case_scripts: list[dict], lim: li
         reasons.append("harness summary missing or invalid")
     if rec.error:
         reasons.append("supervisor: %s" % rec.error)
-    infra = "worker terminated: " + "; ".join(reasons) if reasons else None
-
     cases = []
+    save_errors = []
     for s in case_scripts:
         cid = s["case_id"]
         if cid in parsed["malformed"]:
@@ -768,18 +768,26 @@ def _run_once(*, code_files: dict[str, bytes], case_scripts: list[dict], lim: li
             cases.append(CaseResult(cid, nonces[cid], "missing", (), None, None, 0))
             continue
         refs = []
-        for suffix, data in (("stdout", v["stdout"]), ("stderr", v["stderr"])):
-            p = safe_join(rdir, "%s.%s" % (cid, suffix))
-            with open(p, "wb") as f:
-                f.write(data)
-            refs.append(p)
+        try:
+            for suffix, data in (("stdout", v["stdout"]), ("stderr", v["stderr"])):
+                p = safe_join(rdir, "%s.%s" % (cid, suffix))
+                with open(p, "wb") as f:
+                    f.write(data)
+                refs.append(p)
+        except OSError as e:
+            save_errors.append("case output could not be saved (%s): %s" % (cid, e))
+            refs = [None, None]
         rec.cases[cid] = {"outcome": v["outcome"], **v["extra"]}
         cases.append(CaseResult(cid, nonces[cid], v["outcome"], v["steps"], refs[0], refs[1], v["wall_ms"]))
     if parsed["problems"]:
         rec.note = (rec.note + "; " if rec.note else "") + "channel: " + ", ".join(parsed["problems"][:20])
+    if save_errors:
+        rec.error = "; ".join(([rec.error] if rec.error else []) + save_errors)
     try:
         _write_record(rdir, rec)
-    except OSError:
-        pass
+    except OSError as e:
+        save_errors.append("supervisor record could not be saved: %s" % e)
+    failures = (["worker terminated: " + "; ".join(reasons)] if reasons else []) + save_errors
+    infra = "; ".join(failures) or None
     return RunResult(run_id, "n1.run/v1", "infra_error" if infra else "ok", infra, rec.image_digest,
                      limits_id, tuple(cases), rec.started_utc, rec.ended_utc, log_ref), rec

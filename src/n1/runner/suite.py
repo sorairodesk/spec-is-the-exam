@@ -68,8 +68,10 @@ def score(result: RunResult, cases: list[SuiteCase]) -> dict[str, CaseVerdict]:
 
 
 def run_suite(*, code_files: dict[str, bytes], cases: list[SuiteCase], limits_id: str,
-              run_meta: RunMeta) -> tuple[RunResult, dict[str, CaseVerdict]]:
-    res = run_cases(code_files=code_files, case_scripts=scripts_of(cases), limits_id=limits_id, run_meta=run_meta)
+              run_meta: RunMeta, retry_timeouts: bool = True) -> tuple[RunResult, dict[str, CaseVerdict]]:
+    """retry_timeouts は run_cases に渡す（False は検収用）。"""
+    res = run_cases(code_files=code_files, case_scripts=scripts_of(cases), limits_id=limits_id, run_meta=run_meta,
+                    retry_timeouts=retry_timeouts)
     return res, score(res, cases)
 
 
@@ -85,14 +87,15 @@ class PairResult:
 
 
 def run_pair(*, before_files: dict[str, bytes], after_files: dict[str, bytes], cases: list[SuiteCase],
-             limits_id: str, run_id_prefix: str) -> PairResult:
+             limits_id: str, run_id_prefix: str, retry_timeouts: bool = True) -> PairResult:
     """元版（before）と変更版（after）を別の Run で並行に動かし、F2P/P2P を分類する。"""
     box: dict = {}
 
     def one(tag, files):
         try:
             box[tag] = run_suite(code_files=files, cases=cases, limits_id=limits_id,
-                                 run_meta=RunMeta("%s-%s" % (run_id_prefix, tag)))
+                                 run_meta=RunMeta("%s-%s" % (run_id_prefix, tag)),
+                                 retry_timeouts=retry_timeouts)
         except BaseException as e:  # noqa: BLE001 片方の例外でもう片方の後始末を妨げない
             box[tag] = e
 
