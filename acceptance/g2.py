@@ -131,6 +131,7 @@ def main() -> int:
     c.add_common_args(p)
     p.add_argument("--data", type=Path, default=Path("/tmp/n1-l7-acceptance/g2-data"))
     args = p.parse_args()
+    c.check_outputs(args)
     meta = c.pin_candidate(args.src, args.candidate)
     index = json.loads((args.src / "materials" / INDEX).read_text("utf-8"))
     meta |= {"fixed_commit": FIXED, "answer_key_version": KEY_VERSION, "index": INDEX,
@@ -149,7 +150,7 @@ def main() -> int:
         except Exception:  # 1件の例外で残りを止めない。その件は FAIL
             k.true("例外なし", False, traceback.format_exc()[-1500:])
         res.row(case_id, k.status(), kind=g.entries[case_id]["kind"], checks=len(k.items), failed=k.failed)
-    doc = res.finish()
+    doc = res.finish({"runs": 0, "case_timeout": 0, "infra_error": 0})  # podman を起動しない
     kinds = []
     for kind, n in BREAKDOWN.items():
         got = Counter(r["status"] for r in doc["rows"] if r.get("kind") == kind)

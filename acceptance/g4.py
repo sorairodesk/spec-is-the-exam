@@ -2,7 +2,7 @@
 
 例:
   python3 acceptance/g4.py --candidate <40桁> --image-digest sha256:<64桁> --mode trial \
-      --out /tmp/x/g4.json --report /tmp/x/g4.md
+      --out /tmp/n1-l7-x/g4.json --report /tmp/n1-l7-x/g4.md
 
 タイムアウト・skip・未出力は FAIL。固定した期待値は読むだけで、実測から書き換える経路はない。
 """
@@ -52,7 +52,20 @@ def project(steps: list[dict], p: dict) -> list:
     raise ValueError(f"知らない射影: {p['kind']}")
 
 
-def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks) -> dict:
+def same_script(sent: list[dict], case_id: str, fixed: dict) -> bool:
+    """worker に渡した台本のうち、行の ID を持つものが1件だけあり、固定 commit の台本と同じか。"""
+    mine = [s for s in sent if s.get("case_id") == case_id]
+    return len(mine) == 1 and c.canonical_bytes(mine[0]) == c.canonical_bytes(fixed)
+
+
+def troubles(rows: list[dict]) -> dict:
+    runs = [x for r in rows for x in r.get("runs", [])]
+    return {"runs": len(runs), "case_timeout": sum(x["case_timeout"] for x in runs),
+            "infra_error": sum(x["status"] == "infra_error" for x in runs)}
+
+
+def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks, out: dict) -> None:
+    """実測は out に書く。途中で例外が出ても、それまでの Run の記録を失わない。"""
     from n1.mutation import QuizPair, build_quiz_pair, directory_reader, load_template, score_q123
     from n1.runner import run_cases
 
@@ -74,19 +87,26 @@ def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks) -> dict:
     t = load_template(rj(template_path), directory_reader(mat))
     k.eq("テンプレートの AC", row["ac_id"], t.ac_id)
 
+    fixed_script = json.loads(c.git(mat.parent, "show", f"{FIXED}:materials/{row['input_script']}"))
+    k.eq("固定した台本の ID", row["input_script_id"], fixed_script["case_id"])
     seen: dict = {}
+    sent: dict = {}
 
     def runner(**kw):
-        res = run_cases(**kw)
-        seen[kw["run_meta"].run_id] = res
+        run_id = kw["run_meta"].run_id
+        sent[run_id] = json.loads(json.dumps(kw["case_scripts"]))  # 渡した時点の内容を残す
+        record = {"run_id": run_id, "status": "例外", "infra_reason": None, "case_timeout": 0}
+        out["runs"].append(record)
+        res = seen[run_id] = run_cases(**kw)
+        record |= {"status": res.status, "infra_reason": getattr(res, "infra_reason", None),
+                   "case_timeout": sum(x.outcome == "case_timeout" for x in res.cases)}
         return res
 
     begun = time.monotonic()
     pair = build_quiz_pair({"library_submission.py": code}, t, runner=runner, run_prefix=prefix)
-    out = {"template": template_path, "seconds": round(time.monotonic() - begun, 1), "runs": [
-        {"run_id": i, "status": r.status, "case_timeout": sum(x.outcome == "case_timeout" for x in r.cases)} for i, r in seen.items()]}
+    out |= {"template": template_path, "seconds": round(time.monotonic() - begun, 1)}
     if not k.true("変異の対が成立", isinstance(pair, QuizPair), repr(pair)[:300] if not isinstance(pair, QuizPair) else True):
-        return out
+        return
     k.eq("対の出どころ", "student_revision", pair.source)
     k.eq("実行した元版のハッシュ", ref["sha256"], pair.original_sha256)
     k.eq("変異版のハッシュ", row["mutant_sha256"], pair.mutant_sha256)
@@ -94,6 +114,7 @@ def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks) -> dict:
             ("元版", pair.original_run_id, row["original_expected_steps"], row["q2_original"]),
             ("変異版", pair.mutant_run_id, row["mutant_expected_steps"], row["q2_mutant"])):
         res = seen[run_id]
+        k.true(f"{name} 渡した台本が固定した input_script と同じ", same_script(sent[run_id], row["input_script_id"], fixed_script))
         k.eq(f"{name} Run の状態", "ok", res.status)
         k.eq(f"{name} イメージ", image, "sha256:" + res.image_digest.removeprefix("sha256:"))
         cases = [x for x in res.cases if x.case_id == row["input_script_id"]]
@@ -111,7 +132,6 @@ def run_row(mat: Path, row: dict, prefix: str, image: str, k: c.Checks) -> dict:
         k.eq("Q2 の点", str(c.frac(row["q2_score"])), str(c.frac(points)))
         k.eq("Q2 の点（実測から独自に計算）", row["q2_score"], int(row["student_answer"] == out["変異版"]["observed_q2"]))
         out["q2_points"] = {"planned": row["q2_score"], "observed": str(points)}
-    return out
 
 
 def main() -> int:
@@ -122,6 +142,7 @@ def main() -> int:
     args = p.parse_args()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image_digest):
         raise c.Refuse("--image-digest は sha256: と64桁で渡す")
+    c.check_outputs(args)
     meta = c.pin_candidate(args.src, args.candidate)
     os.environ["N1_WORKER_IMAGE"] = args.image_digest.removeprefix("sha256:")
     c.use_product(args.src, args.data)
@@ -136,18 +157,18 @@ def main() -> int:
     res.pre.eq("行の ID", list(DESIGN), [r["g4_id"] for r in g4["rows"]])
     res.pre.eq("イメージが手元にある", args.image_digest, c.image_id(args.image_digest.removeprefix("sha256:")))
     for row in g4["rows"]:
-        k, out = c.Checks(), {}
+        k, out = c.Checks(), {"runs": []}
         try:
             k.eq("設計の表の値", list(DESIGN[row["g4_id"]]),
                  [row["template_id"], row["ac_id"], row["q2_original"], row["q2_mutant"], row["q2_score"]])
-            out = run_row(mat, row, f"{prefix}-{row['row_no']}", args.image_digest, k)
+            run_row(mat, row, f"{prefix}-{row['row_no']}", args.image_digest, k, out)
         except Exception:  # タイムアウトなどもその行の FAIL にする
             k.true("例外なし", False, traceback.format_exc()[-1500:])
         res.row(row["g4_id"], k.status(), ac=row["ac_id"], template_id=row["template_id"],
                 answer=row["student_answer"], original_sha256=row["original_version_ref"]["sha256"],
                 mutant_sha256=row["mutant_sha256"], checks=k.items, failed=k.failed, **out)
     res.pre.eq("残ったコンテナ", [], c.containers(prefix))
-    doc = res.finish()
+    doc = res.finish(troubles(list(res.rows.values())))
 
     def pick(r, name, f):
         return (r.get(name) or {}).get(f, "未出力")
@@ -157,8 +178,8 @@ def main() -> int:
             [r["id"], r.get("ac"), pick(r, "元版", "planned_q2"), pick(r, "元版", "observed_q2"),
              pick(r, "変異版", "planned_q2"), pick(r, "変異版", "observed_q2"), r.get("answer"),
              pick(r, "q2_points", "planned"), pick(r, "q2_points", "observed"), r["status"]] for r in doc["rows"]]), "",
-        "## Run ごとの時間切れと基盤の失敗", "", *c.table(["行", "Run", "状態", "case_timeout"], [
-            [r["id"], x["run_id"], x["status"], x["case_timeout"]] for r in doc["rows"] for x in r.get("runs", [])]), "",
+        "## Run ごとの時間切れと基盤の失敗", "", *c.table(["行", "Run", "状態", "infra の理由", "case_timeout"], [
+            [r["id"], x["run_id"], x["status"], x["infra_reason"], x["case_timeout"]] for r in doc["rows"] for x in r.get("runs", [])]), "",
         "## 版", "", *c.table(["行", "元版", "変異版", "Run（元版）", "Run（変異版）", "秒"], [
             [r["id"], r.get("original_sha256"), r.get("mutant_sha256"), pick(r, "元版", "run_id"),
              pick(r, "変異版", "run_id"), r.get("seconds")] for r in doc["rows"]])]

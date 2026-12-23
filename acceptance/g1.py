@@ -10,7 +10,7 @@ G1 の PASS は「評価の手順がすべて再現できた」という意味�
 
 例（Day 5）:
   python3 acceptance/g1.py --mode gate --candidate <40桁> --open-sealed <同じ40桁> --sealed <置き場所> \
-      --ruleset F-2026.12.22-1 --dictionary D-2026.12.22-1 --out /tmp/x/g1.json --report /tmp/x/g1.md
+      --ruleset F-2026.12.22-1 --dictionary D-2026.12.22-1 --out /tmp/n1-l7-x/g1.json --report /tmp/n1-l7-x/g1.md
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import datetime as dt
 import hashlib
 import json
 import re
+import stat
 import sys
 import unicodedata
 from pathlib import Path
@@ -51,8 +52,36 @@ def parse_ledger(text: str) -> dict:
     return {"files": files, "counts": counts, "seal": seal[1], "nonoverlap": (int(n[1]), int(n[2])) if n else None}
 
 
+def reason(exc: Exception) -> str:
+    """例外の説明。OSError の文には置き場所のパスが入るので、種類と errno だけにする。"""
+    return f"{type(exc).__name__} errno={exc.errno}" if isinstance(exc, OSError) else f"{type(exc).__name__}: {exc}"
+
+
+def check_trial(folder: Path, ledger: dict, public: dict) -> None:
+    """trial の入力が、封印した集合でもその写しでもないことを、中身を解釈する前に確かめる。"""
+    real = folder.resolve()
+    if folder.absolute() != real or not c.in_work_area(real) or not real.is_dir():
+        raise c.Refuse("trial は /tmp/n1-l7-*/ の下の合成データだけを使う（途中にリンクがあってもいけない）")
+    closed = {SEAL_SHA, public["seal"], *public["files"].values()}
+    if {ledger["seal"], *ledger["files"].values()} & closed:
+        raise c.Refuse("合成データの台帳に、封印した集合のハッシュが入っている")
+    files = list(real.iterdir())
+    for st in (f.lstat() for f in files):
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise c.Refuse("合成データの中に、リンクか通常のファイルでないものがある")
+    if any(c.file_sha(f) in closed for f in files):  # 台帳を偽っても、写しそのものはここで止まる
+        raise c.Refuse("合成データの中に、封印した集合と同じファイルがある")
+
+
 def check_hashes(k: c.Checks, folder: Path, ledger: dict) -> bool:
-    """中身を解釈する前に、ファイルの過不足とハッシュを調べる。"""
+    """中身を解釈する前に、ファイルの過不足とハッシュを調べる。読めないファイルも照合の失敗として残す。"""
+    try:
+        return _check_hashes(k, folder, ledger)
+    except OSError as exc:
+        return k.true("置き場所のファイルを読めた", False, reason(exc))
+
+
+def _check_hashes(k: c.Checks, folder: Path, ledger: dict) -> bool:
     names = sorted(p.name for p in folder.iterdir())
     ok = k.eq("ファイルの一覧", sorted([*ledger["files"], "SHA256SUMS"]), names)
     if not ok:
@@ -183,12 +212,17 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
             spec = json.loads((folder / name).read_text("utf-8"))
             sealed[name] = spec
             ann, phase = read_annotation(json.loads((folder / name.replace("spec", "annotation")).read_text("utf-8")), keys)
-            phase = phases.get(name) or phase
+            if phase is None:
+                phase = phases.get(name)
+            elif phases.get(name, phase) != phase:
+                raise ValueError(f"--phase-for {name}={phases[name]} が、注釈の段階 {phase} と違う")
             if phase not in ("p1", "p2"):
                 raise ValueError(f"段階が決まらない。--phase-for {name}=p1 か p2 を渡す")
             got = gate(spec, phase, ruleset, dictionary)
             if c.canonical_bytes(got) != c.canonical_bytes(gate(spec, phase, ruleset, dictionary)):
                 unstable.append(name)
+            if sorted(r["rule_id"] for r in got["rules"]) != RULES:
+                raise ValueError(f"製品の判定に F01〜F14 が1件ずつそろっていない: {[r['rule_id'] for r in got['rules']]}")
             by_rule = {r["rule_id"]: r for r in got["rules"]}
             for rule in RULES:
                 r = by_rule[rule]
@@ -197,7 +231,7 @@ def evaluate(res: c.Result, folder: Path, ledger: dict, dev: dict[str, dict], ru
                 judgements.append({"spec": name, "phase": phase, "rule": rule, "annotated": ann[rule],
                                    "observed": r["status"], "locations": r.get("locations")})
         except Exception as exc:  # 1件が読めなくても、残りは評価する
-            res.pre.true(f"{name} を評価できた", False, f"{type(exc).__name__}: {exc}".replace(str(folder), "<置き場所>"))
+            res.pre.true(f"{name} を評価できた", False, reason(exc))
     res.pre.eq("2度目も同じ結果", [], unstable)
     res.pre.eq("判定の数", len(specs) * len(RULES), len(judgements))
     per_rule = {}
@@ -224,7 +258,7 @@ def nonoverlap_row(res: c.Result, folder: Path, ledger: dict, sealed: dict, dev:
         listing = json.loads((folder / "nonoverlap.json").read_text("utf-8")) if "nonoverlap.json" in ledger["files"] else []
         no = nonoverlap(sealed, dev, listing, ledger["nonoverlap"])
     except Exception as exc:  # noqa: BLE001
-        k.true("非重複を照合できた", False, f"{type(exc).__name__}: {exc}".replace(str(folder), "<置き場所>"))
+        k.true("非重複を照合できた", False, reason(exc))
         res.row(NONOVERLAP, k.status(), failed=k.failed)
         return
     res.extra["nonoverlap"] = no
@@ -262,16 +296,20 @@ def main() -> int:
             raise c.Refuse(f"{OPEN_FROM} より前には開封しない")
         if args.ledger_file:
             raise c.Refuse("gate では、台帳は Git の commit から読む")
-    elif not args.ledger_file or not str(args.sealed.absolute()).startswith("/tmp/") or args.sealed.is_symlink() \
-            or not str(args.sealed.resolve()).startswith("/tmp/"):
-        raise c.Refuse("trial は /tmp の下の合成データと --ledger-file だけを使う")
+    elif not args.ledger_file:
+        raise c.Refuse("trial は合成データと --ledger-file だけを使う")
+    c.check_outputs(args)
     meta = c.pin_candidate(args.src, args.candidate)
     text = args.ledger_file.read_text("utf-8") if args.ledger_file \
         else c.git(args.src, "show", f"{args.ledger_commit}:{LEDGER_PATH}")
     ledger = parse_ledger(text)
     if args.mode == "gate" and ledger["seal"] != SEAL_SHA:
         raise c.Refuse("台帳のまとめのハッシュが、STATUS のゲート表に書かれた値と違う")
-    phases = dict(x.split("=", 1) for x in args.phase_for)
+    if args.mode == "trial":
+        check_trial(args.sealed, ledger, parse_ledger(c.git(args.src, "show", f"{LEDGER_COMMIT}:{LEDGER_PATH}")))
+    phases = dict(x.partition("=")[::2] for x in args.phase_for)
+    if len(phases) != len(args.phase_for) or set(phases) - set(ledger["files"]) or set(phases.values()) - {"p1", "p2"}:
+        raise c.Refuse("--phase-for は、台帳にある仕様に1度ずつ、p1 か p2 で渡す")
     keys = {"rules": args.rules_key, "rule": args.rule_key, "status": args.status_key}
     meta |= {"ruleset_version": args.ruleset, "dictionary_version": args.dictionary, "seal_sha256": ledger["seal"],
              "ledger": "合成データの台帳" if args.ledger_file else f"{args.ledger_commit}:{LEDGER_PATH}",
@@ -290,7 +328,7 @@ def main() -> int:
             dev[str(f.relative_to(args.src / "materials"))] = d
     res = c.Result("G1", args.mode, meta, ROWS)
     evaluate(res, args.sealed, ledger, dev, args.ruleset, args.dictionary, keys, phases, gate)
-    doc = res.finish()
+    doc = res.finish({"runs": 0, "case_timeout": 0, "infra_error": 0})  # podman を起動しない
 
     def line(name, m):
         return [name, *[m[x] for x in ("judged", "TP", "FP", "FN", "TN", "na_annotated", "na_on_positive", "na_on_negative",

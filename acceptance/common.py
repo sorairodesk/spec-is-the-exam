@@ -23,6 +23,7 @@ PRODUCT_PATHS = ("src", "materials", "runner", "deploy", "pyproject.toml")
 
 PASS, FAIL, NOT_RUN, SKIP = "PASS", "FAIL", "NOT_RUN", "SKIP"
 UNEVALUATED = "未評価"
+OWN_HEAD = {".json": '{\n "schema": "n1.acceptance/v1"', ".md": "# G"}  # 上書きしてよい、この実行器の結果の書き出し
 
 
 class Refuse(SystemExit):
@@ -118,10 +119,41 @@ def pin_candidate(src: Path, candidate: str) -> dict:
             "acceptance_sha256": {p.name: file_sha(p) for p in sorted(Path(__file__).parent.glob("*.py"))}}
 
 
+def in_work_area(path: Path) -> bool:
+    """リンクを解決した先が、検収専用の一時領域（/tmp/n1-l7-*/）の中にあるか。"""
+    parts = path.resolve().parts
+    return len(parts) > 3 and parts[1] == "tmp" and parts[2].startswith("n1-l7-")
+
+
+def check_outputs(args) -> None:
+    """結果の書き込み先を、実行の前と書き込みの直前に確かめる。
+
+    書けるのは /tmp/n1-l7-*/ の下と docs/reports/acceptance-* だけ。候補の作業ツリーと --sealed の中、リンク、
+    この実行器の結果ではない既存のファイルには書かない。拒否の文に置き場所のパスは出さない。
+    """
+    reports = Path(__file__).resolve().parents[1] / "docs" / "reports"
+    closed = [args.src.resolve()] + ([args.sealed.resolve()] if getattr(args, "sealed", None) else [])
+    if args.report and args.out.resolve() == args.report.resolve():
+        raise Refuse("--out と --report が同じファイルを指している")
+    for name, path, suffix in (("--out", args.out, ".json"), ("--report", args.report, ".md")):
+        if path is None:
+            continue
+        real = path.resolve()
+        is_report = real.parent == reports and real.name.startswith("acceptance-")
+        if real.suffix != suffix:
+            raise Refuse(f"{name} の拡張子は {suffix} にする")
+        if not is_report and (not in_work_area(path) or any(real.is_relative_to(d) for d in closed)):
+            raise Refuse(f"{name} は /tmp/n1-l7-*/ の下か docs/reports/acceptance-*{suffix} にする")
+        if path.is_symlink() or (real.exists() and (not real.is_file() or real.stat().st_nlink != 1)):
+            raise Refuse(f"{name} の先がリンクか、通常のファイルではない")
+        if real.exists() and not real.read_text("utf-8", errors="replace").startswith(OWN_HEAD[suffix]):
+            raise Refuse(f"{name} の先に、この実行器の結果ではないファイルがある")
+
+
 def use_product(src: Path, data_dir: Path) -> None:
-    """製品の公開関数を読み込めるようにする。Run の保存先は /tmp の下に限る。"""
-    if not str(data_dir.resolve()).startswith("/tmp/"):
-        raise Refuse("データの置き場所は /tmp の下にする")
+    """製品の公開関数を読み込めるようにする。Run の保存先は /tmp/n1-l7-*/ の下に限る。"""
+    if not in_work_area(data_dir) or data_dir.resolve().is_relative_to(src.resolve()):
+        raise Refuse("データの置き場所は /tmp/n1-l7-*/ の下で、候補の作業ツリーの外にする")
     data_dir.mkdir(parents=True, exist_ok=True)
     os.environ["N1_DATA_DIR"] = str(data_dir)
     os.environ.pop("ANTHROPIC_API_KEY", None)
@@ -150,6 +182,19 @@ def containers(prefix: str) -> list[str]:
 
 # ---------------------------------------------------------------- 結果
 
+def same(a, b) -> bool:
+    """値と型が、入れ子の中まで同じか。Python の == は 1 と True、1 と 1.0 を同じとみなすので使わない。"""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return {(type(k), k) for k in a} == {(type(k), k) for k in b} and all(same(v, b[k]) for k, v in a.items())
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, (set, frozenset)):
+        return {(type(x), x) for x in a} == {(type(x), x) for x in b}
+    return a == b
+
+
 class Checks:
     """1行の中の照合。予定と実測を分けて残す。"""
 
@@ -157,7 +202,7 @@ class Checks:
         self.items: list[dict] = []
 
     def eq(self, label: str, planned, observed) -> bool:
-        ok = type(planned) is type(observed) and planned == observed
+        ok = same(planned, observed)
         self.items.append({"check": label, "ok": ok, "planned": planned, "observed": observed})
         return ok
 
@@ -192,7 +237,10 @@ class Result:
             raise RuntimeError(f"行が2度書かれた: {row_id}")
         self.rows[row_id] = {"id": row_id, "status": status, **fields}
 
-    def finish(self) -> dict:
+    def finish(self, troubles: dict) -> dict:
+        """troubles は {"runs", "case_timeout", "infra_error"} の件数。合否にかかわらず結果に必ず出す。"""
+        if set(troubles) != {"runs", "case_timeout", "infra_error"} or any(type(v) is not int for v in troubles.values()):
+            raise RuntimeError(f"時間切れと基盤の失敗の件数がそろっていない: {troubles}")
         for i in self.expected_ids:
             if i not in self.rows:
                 self.row(i, NOT_RUN, note="結果が出ていない")
@@ -206,7 +254,7 @@ class Result:
         return {"schema": "n1.acceptance/v1", "gate": self.gate, "mode": self.mode,
                 "mode_note": "試運転。ゲートの判定ではない" if self.mode == "trial" else "Day 5 の検収",
                 "verdict": PASS if good else FAIL, "meta": self.meta, "expected_rows": len(self.expected_ids),
-                "counts": counts, "unexpected_rows": unexpected, "preconditions": self.pre.items,
+                "counts": counts, "run_troubles": troubles, "unexpected_rows": unexpected, "preconditions": self.pre.items,
                 "rows": list(self.rows.values()), **self.extra}
 
 
@@ -222,6 +270,11 @@ def table(head: list[str], rows: list[list]) -> list[str]:
             *("| " + " | ".join(cell(c) for c in r) + " |" for r in rows)]
 
 
+def troubles_text(doc: dict) -> str:
+    t = doc["run_troubles"]
+    return f"case_timeout {t['case_timeout']} 件、infra_error {t['infra_error']} 件（worker の Run {t['runs']} 件）"
+
+
 def markdown(doc: dict, body: list[str]) -> str:
     kind = "試運転" if doc["mode"] == "trial" else "検収"
     verdict = f"{doc['verdict']}（試運転の結果。ゲートの判定ではない）" if doc["mode"] == "trial" else doc["verdict"]
@@ -229,6 +282,7 @@ def markdown(doc: dict, body: list[str]) -> str:
     lines = [f"# {doc['gate']} の{kind}", "", *table(["項目", "値"], [
         ["結果", verdict],
         ["件数", "、".join(f"{k} {v}" for k, v in doc["counts"].items()) + f"（予定 {doc['expected_rows']}）"],
+        ["時間切れと基盤の失敗", troubles_text(doc)],
         *[[k, v] for k, v in m.items() if k not in ("acceptance_sha256",)]]), "",
         "## 前提の照合", "", *table(["照合", "結果", "予定", "実測"], [
             [c["check"], PASS if c["ok"] else FAIL, c["planned"], c["observed"]] for c in doc["preconditions"]]), ""]
@@ -236,13 +290,14 @@ def markdown(doc: dict, body: list[str]) -> str:
 
 
 def write(doc: dict, args, body: list[str]) -> int:
+    check_outputs(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(doc, ensure_ascii=False, indent=1, default=str) + "\n", "utf-8")
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(markdown(doc, body), "utf-8")
     print(f"{doc['gate']} [{doc['mode_note']}] {doc['verdict']}: "
-          + " ".join(f"{k}={v}" for k, v in doc["counts"].items()) + f" / 予定 {doc['expected_rows']}")
+          + " ".join(f"{k}={v}" for k, v in doc["counts"].items()) + f" / 予定 {doc['expected_rows']} / {troubles_text(doc)}")
     for r in doc["rows"]:
         if r["status"] != PASS:
             print(" ", r["status"], r["id"], cell(r.get("note") or r.get("failed") or "", 300))

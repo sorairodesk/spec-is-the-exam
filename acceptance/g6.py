@@ -7,7 +7,8 @@
 - 期待する点は、設計書の附表と、このファイルに書いた配点と操作から計算する。製品の採点関数は呼ばない。
 - 附表の数値例（P1 40・P2 60）は、公開前の配点変更で v2 の試験の上に再現する。点の内訳は PLAN に書いた。
 - 学生コードは文字列として HTTP で渡すだけで、ホストでは import も実行もしない。
-- DB は読み取り専用で開く。後続の M9 バッチだけは、/tmp に写した DB に対して関数で確かめる。
+- DB は読み取り専用で開く。例外は g6_class.py の授業の用意だけで、授業・名簿・試験版・空の答案を書く（結果は書かない）。
+- 改変した教材、複数人の授業、適格0件は g6_class.py が受け持つ。
 """
 
 from __future__ import annotations
@@ -75,11 +76,19 @@ PLAN = {
 PLAN["base2"] = dict(PLAN["base"])
 
 
-def expected_points(plan: dict) -> dict:
-    """配点と割合から期待点を出す（設計 §6.2 と amendment の表。製品のコードは使わない）。"""
+def picked(plan: dict) -> list:
+    """影響予測で「変わる」に選ぶ ID。picked があればその集合、なければ正解に over を足したもの。"""
+    return plan.get("picked") or C2_KEYS["change"] + plan["over"]
+
+
+def expected_points(plan: dict, change_keys: list | None = None) -> dict:
+    """配点と割合から期待点を出す（設計 §6.2 と amendment の表。製品のコードは使わない）。
+
+    change_keys は、別解を追記したあとの「変わる」の鍵。
+    """
     p = plan["points"] or DEFAULT_POINTS
-    n = len(plan["over"])
-    change = F(len(C2_KEYS["change"]), len(C2_KEYS["change"]) + n)  # 5·|S∩K|/|S∪K|
+    s, k = set(picked(plan)), set(change_keys or C2_KEYS["change"])
+    change = F(len(s & k), len(s | k))  # 5·|S∩K|/|S∪K|
     p1 = {"P1-CONTRACT": F(p["behavior"], 2), "P1-TRACE": F(p["spec"] * 2, 3),
           "P1-JUDGMENT": F(p["written"], 2) * sum(plan["written"])}
     p2 = {"P2-PREDICT": F(p["change"], 3) * (change + 1),
@@ -167,22 +176,42 @@ class Stop(Exception):
     pass
 
 
+class ServerDown(Stop):
+    """起動しなかったサーバー。exited は、時間切れではなく自分で終わったこと。"""
+
+    def __init__(self, path: Path, exited: bool):
+        self.exited, self.text = exited, path.read_text("utf-8", errors="replace")
+        super().__init__(f"サーバーが起動しない（ログ {path}）: {common.cell(self.text[-300:], 300)}")
+
+
 class Server:
-    def __init__(self, src: Path, data: Path, image: str, *, path_env: str | None = None):
-        self.src, self.data, self.log = src, data, []
+    """本物の `python3 -m n1.api.serve`。shift_hours を渡したときだけ、時計を進める起動ラッパーを通す。"""
+
+    def __init__(self, src: Path, data: Path, image: str, *, path_env: str | None = None,
+                 materials_commit: str | None = None, extra_env: dict | None = None):
+        self.src, self.data, self.log, self.image = src, data, [], image
+        self.path_env, self.materials_commit, self.extra_env = path_env, materials_commit, extra_env or {}
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         data.mkdir(parents=True)
-        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "N1_RUNNER_SOCKET")}
-        env.update(PYTHONPATH=str(src / "src"), PYTHONDONTWRITEBYTECODE="1", N1_DATA_DIR=str(data / "runner"),
-                   N1_WORKER_IMAGE=image)
-        if path_env is not None:
-            env["PATH"] = path_env
-        self.out = open(data.parent / (data.name + "-server.log"), "wb")
+        self.start()
+
+    def start(self, *, shift_hours: int = 0) -> None:
+        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "N1_RUNNER_SOCKET", "N1_REPLAY_DIR")}
+        env.update(PYTHONPATH=str(self.src / "src"), PYTHONDONTWRITEBYTECODE="1", N1_DATA_DIR=str(self.data / "runner"),
+                   N1_WORKER_IMAGE=self.image, **self.extra_env)
+        if self.path_env is not None:
+            env["PATH"] = self.path_env
+        entry = ["-m", "n1.api.serve"]
+        if shift_hours:
+            env["N1_L7_SHIFT_HOURS"] = str(shift_hours)
+            entry = [str(Path(__file__).resolve().parent / "serve_shifted.py")]
+        entry_args = ["--materials-commit", self.materials_commit] if self.materials_commit else []
+        self.out = open(self.data.parent / (self.data.name + "-server.log"), "ab")
         self.proc = subprocess.Popen(
-            [sys.executable, "-B", "-m", "n1.api.serve", "--data", str(data), "--host", "127.0.0.1",
-             "--port", str(self.port), "--runner", "podman"], cwd=str(data.parent), env=env, stdout=self.out,
+            [sys.executable, "-B", *entry, "--data", str(self.data), "--host", "127.0.0.1", "--port", str(self.port),
+             "--runner", "podman", *entry_args], cwd=str(self.data.parent), env=env, stdout=self.out,
             stderr=subprocess.STDOUT)
         for _ in range(180):
             if self.proc.poll() is not None:
@@ -192,8 +221,14 @@ class Server:
                     return
             except OSError:
                 time.sleep(0.5)
+        exited = self.proc.poll() is not None
         self.stop()
-        raise Stop(f"サーバーが起動しない（ログ {self.out.name}）")
+        raise ServerDown(Path(self.out.name), exited)
+
+    def restart(self, *, shift_hours: int = 0) -> None:
+        """同じデータと同じポートで起動し直す。cookie はそのまま使える。"""
+        self.stop()
+        self.start(shift_hours=shift_hours)
 
     def client(self) -> Client:
         return Client(self.port, self.log)
@@ -329,8 +364,15 @@ TINY_PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Ty
 # ---------------------------------------------------------------- 1本の答案
 
 class Drive:
-    def __init__(self, server: Server, student: Student, name: str, points: dict | None):
+    def __init__(self, server: Server, student: Student, name: str, points: dict | None, *, member: tuple | None = None):
+        """member は、用意済みの授業の答案（学生の Client、教授の Client、attempt_id）。なければ合成デモの答案を作る。"""
         self.s, self.data, self.name, self.points = server, student, name, points
+        self.states = []
+        if member:
+            self.stu, self.prof, self.att = member
+            self.ev = self.view()["exam_version_id"]
+            self.facts = {"attempt_id": self.att, "exam_version_id": self.ev}
+            return
         self.stu = server.client()
         st, p = self.stu.get("/demo/login?role=student")
         if st != 200:
@@ -340,7 +382,6 @@ class Drive:
         st, p = self.prof.get("/demo/switch?role=professor")
         if st != 200 or p.get("role") != "professor":
             raise Stop(f"{name}: 教授へ切り替えられない")
-        self.states = []
         self.ev = self.view()["exam_version_id"]
         self.facts: dict = {"attempt_id": self.att, "exam_version_id": self.ev}
 
@@ -602,6 +643,12 @@ def reject_orals(b: Book, d: Drive) -> None:
 
 def run_until_oral(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
     """DRAFT から ORAL_PENDING まで。"""
+    until_frozen(b, d, probe=probe)
+    d.release()
+    after_release(b, d, plan, probe=probe)
+
+
+def until_frozen(b: Book, d: Drive, *, probe: bool) -> None:
     t6 = b.c["G6-T6"]
     if d.points:
         d.set_points()
@@ -634,7 +681,10 @@ def run_until_oral(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
         st, src = d.stu.get(d.a("matrix/source?phase=P1&path=code/library_submission.py"))
         text = src if isinstance(src, str) else json.dumps(src, ensure_ascii=False)
         t6.true("要件の根拠から P1 の凍結版のコードを開ける", st == 200 and "STANDARD_DAYS = 14" in text, f"HTTP {st}")
-    d.release()
+
+
+def after_release(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
+    t6 = b.c["G6-T6"]
     if probe:
         d.prof.post(f"/exam_versions/{d.ev}/change_release", {}, rev=0)
         t6.eq("公開を送り直しても1件", 1, d.s.n("change_releases", "exam_version_id=?", d.ev))
@@ -654,7 +704,7 @@ def run_until_oral(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
         st, _ = d.stu.post(d.a("freeze"), d.data.body("P2", "c2"), rev=d.rev)
         b.denied("G6-FLOW", "予測を飛ばして P2 を凍結する", st, (409,))
         d.early_ticket, _ = d.stu.post(d.a("change-ticket"), GOOD_TICKET, rev=d.rev)
-    d.predict(C2_KEYS["change"] + plan["over"], C2_KEYS["keep"])
+    d.predict(picked(plan), C2_KEYS["keep"])
     if probe:
         resend(t6, d, "影響予測", d.a("prediction"), *d.last_prediction)
         t6.eq("予測の記録は1件", 1, d.s.n("predictions", "attempt_id=?", d.att))
@@ -879,22 +929,40 @@ def m8_summary_rows(page) -> dict:
     return out
 
 
-def m8_summary(c: Checks, d: Drive) -> None:
-    """source 別の有効母数と中央値（§9.12）。どの試験も答案は1件なので、期待値はその答案の M8 の値になる。"""
-    e = expected_points(PLAN[d.name])
-    gap = 100 * (1 - e["slots"]["P2-MUTATION"] / (PLAN[d.name]["points"] or DEFAULT_POINTS)["quick_check"])
-    values = {"format_gap": gap, "delta": 100 * (e["p2"] / 60 - e["p1"] / 40)}
+def median(values: list):
+    """中央値。偶数件は中央2件の平均。0件は None。"""
+    v = sorted(values)
+    return (v[(len(v) - 1) // 2] + v[len(v) // 2]) / F(2) if v else None
+
+
+def expected_m8(plan: dict) -> dict:
+    """計画した点から出す M8 の①②（ポイント）。どの計画も形式は満点。"""
+    e = expected_points(plan)
+    gap = 100 * (1 - e["slots"]["P2-MUTATION"] / (plan["points"] or DEFAULT_POINTS)["quick_check"])
+    return {"format_gap": gap, "delta": 100 * (e["p2"] / 60 - e["p1"] / 40)}
+
+
+def expected_category(plan: dict) -> str:
+    """①が 30 を超えるか、②が −30 以下なら要確認（設計 §6.2）。"""
+    m = expected_m8(plan)
+    return "flag" if m["format_gap"] > 30 or m["delta"] <= -30 else "sample_pool"
+
+
+def m8_summary(c: Checks, d: Drive, plans: list | None = None) -> None:
+    """source 別の有効母数と中央値（§9.12）。plans は、その試験で READY になった答案の計画。"""
+    plans = [PLAN[d.name]] if plans is None else plans
     path = f"/exam-versions/{d.ev}/m8-summary"
     st, got = d.prof.get(path)
     c.eq(f"{d.name}: 参考集計の HTTP", 200, st)
     if st != 200:
         return
-    st, page = d.prof.get("/ui/roster")
+    st, page = d.prof.get(f"/ui/roster?exam={d.ev}")
     shown = m8_summary_rows(page)
     c.eq(f"{d.name}: 教授の一覧の参考集計は source×指標の4行だけ", 4, len(shown))
     for source in ("student_revision", "reference"):
-        for metric, v in values.items():
-            want = [1, ratio(v)] if source == PLAN[d.name]["source"] else [0, None]
+        for metric in ("format_gap", "delta"):
+            values = [expected_m8(p)[metric] for p in plans if p["source"] == source]
+            want = [len(values), ratio(median(values))]
             s = got["sources"][source][metric]
             c.eq(f"{d.name}: {source} の {metric}（n・中央値）", want, [s["n"], ratio(val(s["median"]))])
             c.eq(f"{d.name}: 画面の {source} の {metric}（n・中央値の表示）",
@@ -903,12 +971,13 @@ def m8_summary(c: Checks, d: Drive) -> None:
     c.eq(f"{d.name}: 学生は参考集計を読めない", 403, st)
 
 
-def table_t1(b: Book, base: Drive, base2: Drive, src: Path, image: str, comp_base: dict) -> None:
+def table_t1(b: Book, base: Drive, base2: Drive, src: Path) -> None:
     c = b.c["G6-T1"]
     a, z = base.pre_final, base2.grade()["current"]
     for k in ("p1", "p2", "total"):
         c.eq(f"同じ入力の2本で {k} が同じ（API キーなし）", ratio(val(a[k])), ratio(val(z[k])))
-    # 1つだけ違う版の拒否
+    c.eq("2本のマニフェストの SHA が同じ", *(frozen_facts(d)["key"]["manifest_sha"] for d in (base, base2)))
+    # 1つだけ違う版の拒否。本物のサーバーに読ませる照合は g6_class.altered_materials が行う
     from n1.api.demo import DemoMaterials
     from n1.core import manifest as mf
     row = base.s.q("SELECT manifest_json FROM exam_versions WHERE exam_version_id=?", base.ev)[0]
@@ -931,8 +1000,7 @@ def table_t1(b: Book, base: Drive, base2: Drive, src: Path, image: str, comp_bas
 
         bad = [(p.code, p.item_id) for p in mf.verify(man, altered)]
         c.true(f"{e['item_id']} だけが違えば拒否", bad and all(i == e["item_id"] for _, i in bad), bad)
-    b.open["G6-T1"].append("版の不一致の拒否は、公開関数 manifest.verify に改変した資産を渡して確かめた。HTTP で改変した教材を読ませる経路は通していない")
-    amend(b, base, comp_base)
+    amend(b, [(base, PLAN["base"])], [base2])
 
 
 def table_image(b: Book, src: Path, tmp: Path, student: Student) -> None:
@@ -957,11 +1025,22 @@ def table_image(b: Book, src: Path, tmp: Path, student: Student) -> None:
         b.servers.append(srv)
 
 
-def amend(b: Book, d: Drive, before: dict) -> None:
-    """FINAL のあとの別解追記。A1 を変化の鍵に足すと、base の予測（A1 を余分に選んだ）が満点になる。"""
+def grade_rows(d: Drive) -> list[dict]:
+    return d.s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)
+
+
+def amend(b: Book, members: list, others: list) -> None:
+    """FINAL のあとの別解追記。鍵の置き換えなので、A1 を選んでいた人は上がり、選ばなかった人は下がることもある。
+
+    members は同じ試験の全員（Drive, 計画）。others は別の試験の答案で、何も変わらないことを確かめる。
+    """
     c = b.c["G6-T1"]
-    old = d.s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)
-    body = {"item_id": "M5:C2", "new_acceptance": {"change_keys": sorted(C2_KEYS["change"] + ["A1"]), "keep_keys": C2_KEYS["keep"]},
+    d = members[0][0]
+    keys = sorted(C2_KEYS["change"] + ["A1"])
+    old = {m.att: grade_rows(m) for m, _ in members}
+    m9 = {m.att: m9_category(m) for m, _ in members}
+    foreign = [grade_rows(o) for o in others]
+    body = {"item_id": "M5:C2", "new_acceptance": {"change_keys": keys, "keep_keys": C2_KEYS["keep"]},
             "reason": "A1 も変わると読める別解を認める（検収の合成例）"}
     st, plan = d.prof.post(f"/exam_versions/{d.ev}/amendments/plan", body)
     d.facts["amend_plan"] = {"http": st, "body": common.cell(plan, 600)}
@@ -974,24 +1053,26 @@ def amend(b: Book, d: Drive, before: dict) -> None:
         return
     aid = am.get("amendment_id") or (am.get("amendment") or {}).get("amendment_id")
     st, rec = d.prof.post(f"/amendments/{aid}/recalc")
-    c.true("再計算が全該当者で終わる", st == 200 and rec.get("complete") is True and not rec.get("failed")
-           and [r["attempt_id"] for r in rec["results"]] == [d.att], common.cell(rec, 300))
-    rows = d.s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)
-    c.eq("旧版の成績の行は変わらない", old, rows[: len(old)])
-    c.eq("新しい成績の行は1つ", len(old) + 1, len(rows))
-    new = json.loads(rows[-1]["components_json"])
-    want = expected_points({**PLAN["base"], "over": []})["total"]
-    c.eq("追記のあとの総点", ratio(want), ratio(val(new["total"])))
-    c.true("追記の前より上がる", val(before["total"]) < val(new["total"]))
-    st, n1 = d.stu.get(d.a("amendments"))
-    c.true("本人に通知が1件届く", st == 200 and len(n1.get("notices", [])) == 1, common.cell(n1, 300))
+    c.true(f"再計算が全該当者（{len(members)} 件）で終わる", st == 200 and rec.get("complete") is True and not rec.get("failed")
+           and sorted(r["attempt_id"] for r in rec["results"]) == sorted(old), common.cell(rec, 300))
+    for m, plan in members:
+        rows, was = grade_rows(m), old[m.att]
+        c.eq(f"{m.name}: 旧版の成績の行は変わらない", was, rows[: len(was)])
+        if not c.eq(f"{m.name}: 新しい成績の行は1つ", len(was) + 1, len(rows)):
+            continue
+        before, after = (ratio(val(json.loads(r["components_json"])["total"])) for r in rows[-2:])
+        c.eq(f"{m.name}: 追記の前とあとの総点", [ratio(expected_points(plan, k)["total"]) for k in (None, keys)], [before, after])
+        c.eq(f"{m.name}: M9 の区分は追記で変わらない", m9[m.att], m9_category(m))
+        st, n = m.stu.get(m.a("amendments"))
+        c.true(f"{m.name}: 本人に通知が1件届く（点が同じ人にも）", st == 200 and len(n.get("notices", [])) == 1, common.cell(n, 300))
+    counts = [d.s.n("grades"), *(len(m.stu.get(m.a("amendments"))[1].get("notices", [])) for m, _ in members)]
     st, _ = d.prof.post(f"/amendments/{aid}/recalc")
-    st2, n2 = d.stu.get(d.a("amendments"))
-    c.eq("再計算を送り直しても成績の行と通知が増えない", [200, len(rows), 1],
-         [st, d.s.n("grades", "attempt_id=?", d.att), len(n2.get("notices", []))])
+    c.eq("再計算を送り直しても成績の行と通知が増えない", [200, *counts],
+         [st, d.s.n("grades"), *(len(m.stu.get(m.a("amendments"))[1].get("notices", [])) for m, _ in members)])
+    c.eq("別の試験の答案の成績は変わらない", foreign, [grade_rows(o) for o in others])
 
 
-def table_t2(b: Book, src: Path, drives: dict, tmp: Path) -> None:
+def table_t2(b: Book, src: Path, drives: dict) -> None:
     c = b.c["G6-T2"]
     base, nega, negb, base2 = (drives[k] for k in ("base", "nega", "negb", "base2"))
     cards = {n: canonical_sha(d.card) for n, d in drives.items() if hasattr(d, "card")}
@@ -1011,43 +1092,15 @@ def table_t2(b: Book, src: Path, drives: dict, tmp: Path) -> None:
     # 参考中央値・有効母数
     for d in (base, nega, negb):
         m8_summary(c, d)
-    b.open["G6-T2"].append("2件以上の値の中央値と、1つの試験に両方の source があるときの分離：合成デモは1授業1人なので HTTP では作れない")
-    # 適格0
+    # 2件以上の中央値・source の混在・後続のバッチは g6_class.classroom、適格0の流れは g6_class.no_card が HTTP で確かめる
+    c.eq("締切のときに未 READY の答案は対象外", ["excluded"], base2.early["category"])
+    c.true("対象外の理由が残る", bool(base2.early["reason"]), base2.early["reason"])
     from n1.change import eligibility
     mat = src / "materials"
     cards_all = {n: json.loads((mat / f"cards/{n}.json").read_text("utf-8")) for n in ("C1", "C2", "C6")}
     ledger = json.loads((mat / "ledger/teacher-ledger.json").read_text("utf-8"))
     none = {k: {**v, "eligibility": {**v["eligibility"], "eligible": False}} for k, v in cards_all.items()}
     c.eq("適格なカードが0件なら選ばない", None, eligibility.select_card(none, ledger, {}))
-    b.open["G6-T2"].append("適格0の試験で P2 が保留になり総点が未確定になる流れは、合成デモの HTTP では作れない（選定の関数だけ確かめた）")
-    later_batch(c, b, base2, tmp)
-
-
-def later_batch(c: Checks, b: Book, d: Drive, tmp: Path) -> None:
-    c.eq("締切のときに未 READY の答案は対象外", ["excluded"], d.early["category"])
-    c.true("対象外の理由が残る", bool(d.early["reason"]), d.early["reason"])
-    copy = tmp / "later.sqlite3"
-    srcdb = sqlite3.connect(f"file:{d.s.data / 'n1.sqlite3'}?mode=ro", uri=True)
-    dst = sqlite3.connect(copy)
-    srcdb.backup(dst)
-    srcdb.close()
-    dst.close()
-    from n1.core import db
-    from n1.grading import m9
-    conn = db.connect(copy)
-    try:
-        prof = conn.execute("SELECT e.user_id FROM enrollments e JOIN attempts a USING(course_id)"
-                            " WHERE a.attempt_id=? AND e.role='professor'", (d.att,)).fetchone()[0]
-        day = dt.datetime.now(JST).replace(hour=0, minute=0, second=0, microsecond=0)
-        for i in (1, 2):
-            cut = day + dt.timedelta(days=i)
-            m9.run_batch(conn, d.ev, cut.isoformat(), actor_id=prof,
-                         now_utc=(cut + dt.timedelta(hours=1)).astimezone(dt.timezone.utc).isoformat())
-        rows = [r[0] for r in conn.execute("SELECT category FROM m9_classifications WHERE attempt_id=? ORDER BY rowid", (d.att,))]
-        c.eq("READY のあとの後続バッチに1度だけ入る（写した DB と関数で確認）", ["excluded", "sample_pool"], rows)
-    finally:
-        conn.close()
-    b.open["G6-T2"].append("後続の M9 バッチは締切が 00:00 JST なので、HTTP では日をまたがないと作れない（写した DB と関数で確かめた）")
 
 
 def table_t5(b: Book, base: Drive, other: Drive) -> None:
@@ -1064,7 +1117,6 @@ def table_t5(b: Book, base: Drive, other: Drive) -> None:
     b.denied("G6-T5", "別の授業の教授が口頭を記録する", st, (403, 404))
     st, _ = other.prof.post(base.a("finalize"), rev=0)
     b.denied("G6-T5", "別の授業の教授が確定する", st, (403, 404))
-    b.open["G6-T5"].append("抽選で外れた答案の FINAL：合成デモは1授業1人なので、母集団に入った人は必ず抽選に当たる")
 
 
 def table_t6(b: Book, base: Drive, other: Drive, probe: Drive) -> None:
@@ -1093,14 +1145,10 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
         d = Drive(srv, student, "no-podman", None)
         d.author()
         rev, state = d.rev, d.state
-        st, p = d.stu.post(d.a("freeze"), student.body("P1", "p1"), rev=rev)
+        api, p = d.stu.post(d.a("freeze"), student.body("P1", "p1"), rev=rev)
         now = d.state
-        if st < 400:
-            # §9.6 は、infra_error でも凍結を進めて契約の点を保留にすると決めている。設計の附表は「任意実行の API・UI を
-            # 止める」とだけ書く。コードが動かず点も出ないことを機械で確かめ、画面と API を止めたと読むかは人が決める
+        if api < 400:
             c.eq("隔離できないとき契約の点は未判定（0 にも満点にもしない）", None, d.slots("p1").get("P1-CONTRACT", "枠がない"))
-            b.open["G6-T7"].append(f"隔離できないとき API の凍結は HTTP {st} で {now} へ進む（interfaces §9.6 の決定どおり）。"
-                                   "設計の附表「任意実行の API・UI を止める」を満たすと読むかは人が決める")
             d = Drive(srv, student, "no-podman-ui", None)
             d.author()
         else:
@@ -1116,32 +1164,83 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
         else:
             c.eq("隔離できないとき契約の点は未判定（画面）", None, d.slots("p1").get("P1-CONTRACT", "枠がない"))
         c.eq("隔離できないとき ok の Run と成績は0件", [0, 0], [srv.n("runs", "status='ok'"), srv.n("grades")])
+        ran = srv.q("SELECT outcome, COUNT(*) AS n FROM run_cases GROUP BY outcome")
         c.eq("隔離できないとき、実行したケースは0件", 0, srv.n("run_cases", "outcome='completed'"))
-        b.facts["no_podman"] = {"runs": srv.q("SELECT purpose, status FROM runs"), "ui": d.facts["no_podman_ui"]}
+        # 附表「隔離不可時に任意実行の API・UI を止める」の読み方が未決なので、両方の観測を残す。§9.6 は、infra_error でも
+        # 凍結を進めて契約の点を保留にすると決めている。要求そのものを断る実装なら、どちらの読み方でも満たす
+        b.facts["no_podman"] = {
+            "読み方1：要求そのものを断る": {"API の凍結": f"HTTP {api}・{state}→{now}", "画面の凍結": f"HTTP {st}・→{d.state}",
+                                 "満たすか": api >= 400 and st >= 400},
+            "読み方2：学生のコードを動かさず、点も出さない": {
+                "Run": srv.q("SELECT purpose, status FROM runs"), "ケース": ran, "成績の行": srv.n("grades"),
+                "満たすか": srv.n("runs", "status='ok'") == srv.n("grades") == srv.n("run_cases", "outcome='completed'") == 0}}
+        if api < 400 or st < 400:
+            b.open["G6-T7"].append(f"隔離できないとき、凍結の要求は断られずに進む（API HTTP {api}、画面 HTTP {st}。interfaces §9.6 の"
+                                   "決定どおり）。附表の「止める」を、要求を断ることと読むか、コードを動かさないことと読むかが未決")
     finally:
         srv.stop()
         b.logs.extend(srv.log)
         b.servers.append(srv)
     # 資源超過
     probe = drives["probe"]
-    runs = probe.s.q("SELECT run_id, purpose, status FROM runs WHERE attempt_id=? AND purpose IN ('p2_contract','f2p','p2p')", probe.att)
+    runs = [{**r, "result_json": None, "infra_reason": json.loads(r["result_json"]).get("infra_reason")} for r in probe.s.q(
+        "SELECT run_id, purpose, status, result_json FROM runs WHERE attempt_id=? AND purpose IN ('p2_contract','f2p','p2p')", probe.att)]
     cases = probe.s.q("SELECT rc.outcome, COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=?"
                       " AND r.purpose IN ('p2_contract','f2p','p2p') GROUP BY rc.outcome", probe.att)
     passed = probe.s.q("SELECT COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=? AND rc.verdict='pass'"
                        " AND r.purpose IN ('p2_contract','f2p','p2p')", probe.att)[0]["n"]
     probe.facts["overrun"] = {"runs": runs, "cases": cases, "state": probe.state}
-    c.true("無限ループのコードは実行されたが、合格の件は0", runs and passed == 0, probe.facts["overrun"])
+    c.true("無限ループのコードが、資源の上限で打ち切られた（起動の失敗ではない）", over_limit(runs, cases), probe.facts["overrun"])
+    c.eq("無限ループのコードで合格の件は0", 0, passed)
     c.eq("無限ループの答案に成績の行がない", 0, probe.s.n("grades", "attempt_id=?", probe.att))
     save_failure(b, src, tmp, student, image)
-    # 名前
+    generation_failure(b, src, tmp, student, image)
+    # 名前。デモの利用者は、役割を表す決まった2つの名前だけを持つ
     base = drives["base"]
-    names = {r["display_name"] for r in base.s.q("SELECT display_name FROM users")} if "display_name" in {
-        r["name"] for r in base.s.q("SELECT name FROM pragma_table_info('users')")} else set()
-    base.facts["names"] = sorted(names)
-    b.open["G6-T7"].append(f"表示名が架空であることの確認は人が行う（今回の DB の表示名：{'、'.join(sorted(names)) or 'なし'}）")
+    people = base.s.q("SELECT DISTINCT display_name, role, auth_kind FROM users ORDER BY role")
+    c.eq("デモの利用者の名前は、役割を表す架空の2つだけ", [
+        {"display_name": "Demo Professor", "role": "professor", "auth_kind": "demo"},
+        {"display_name": "Demo Student", "role": "student", "auth_kind": "demo"}], people)
     st, roster = base.prof.get("/ui/roster")
     others = [d.att for n, d in drives.items() if n != "base"]
     c.true("教授の一覧に他の訪問者の答案が出ない", st == 200 and base.att in roster and not any(o in roster for o in others), f"HTTP {st}")
+
+
+LIMIT_OUTCOMES = {"case_timeout", "case_memory", "case_output_limit"}
+LIMIT_CAUSE = re.compile(r"\bcause=(cpu|wall|memory|output|pids)\b")
+
+
+def over_limit(runs: list[dict], cases: list[dict]) -> bool:
+    """Run が1つ以上あり、その全部が資源の上限で終わったか。イメージや harness の起動の失敗（cause=infra など）は数えない。"""
+    if any(x["outcome"] in LIMIT_OUTCOMES and x["n"] for x in cases):
+        return True
+    return bool(runs) and all(LIMIT_CAUSE.search(r["infra_reason"] or "") for r in runs)
+
+
+def generation_failure(b: Book, src: Path, tmp: Path, student: Student, image: str) -> None:
+    """保存済みの生成物を読めない構成で、生成の失敗が権限も成績も生まないこと。"""
+    c = b.c["G6-T7"]
+    empty = tmp / "empty-replay"
+    empty.mkdir()
+    srv = Server(src, tmp / "no-generation", image, extra_env={"N1_REPLAY_DIR": str(empty)})
+    try:
+        d = Drive(srv, student, "no-generation", None)
+        d.author()
+
+        def shot():
+            return [d.state, d.rev, *(srv.n(t) for t in ("generation_artifacts", "snapshots", "runs", "grades"))]
+
+        before = shot()
+        spec = json.loads((src / "materials/fixtures/dev/spec-1.json").read_text("utf-8"))
+        st, p = d.stu.post(d.a("generate"), {"spec": spec}, rev=d.rev)
+        c.true("生成できないときは失敗を返す（HTTP 5xx）", 500 <= st < 600, f"HTTP {st} {common.cell(p, 200)}")
+        c.eq("生成の失敗で、状態・版・生成物・Run・成績が増えない", before, shot())
+        st, _ = d.stu.get(d.a("change"))
+        c.true("生成の失敗のあとも、公開前の変更カードは読めない", st in (403, 404, 409), f"HTTP {st}")
+    finally:
+        srv.stop()
+        b.logs.extend(srv.log)
+        b.servers.append(srv)
 
 
 def save_failure(b: Book, src: Path, tmp: Path, student: Student, image: str) -> None:
@@ -1163,7 +1262,6 @@ def save_failure(b: Book, src: Path, tmp: Path, student: Student, image: str) ->
         st, p = d.stu.post(d.a("freeze"), student.body("P1", "p1"), rev=d.rev)
         c.true("証拠を保存できないとき凍結は成功しない", st >= 400, f"HTTP {st} {common.cell(p, 200)}")
         c.eq("証拠を保存できないとき状態・版・成績が増えない", before, [d.state, srv.n("snapshots"), srv.n("grades")])
-        b.open["G6-T7"].append("生成の失敗：API キーなしの構成は保存済みの生成物を返すので、生成 API の失敗は起こせない")
     finally:
         for p in dirs:
             p.chmod(0o755)
@@ -1287,17 +1385,36 @@ def trouble_table(runs: list[dict]) -> list[str]:
                           [[r[k] for k in keys] for r in bad])]
 
 
+def fixed_image(name: str, digest: str) -> str:
+    """名前が固定の Image ID を指すことを、実行の前に確かめる。違えば始めない。"""
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise common.Refuse("--image-digest は sha256: と64桁の16進数で渡す")
+    got = common.image_id(name)
+    if got != digest:
+        raise common.Refuse(f"{name} の Image ID が固定の値と違う（固定 {digest}、実際 {got}）")
+    return digest
+
+
+def trouble_counts(runs: list[dict]) -> dict:
+    return {"runs": len(runs), "case_timeout": sum(r["case_timeout"] for r in runs),
+            "infra_error": sum(r["status"] == "infra_error" for r in runs)}
+
+
 def main() -> int:
-    ap =argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     common.add_common_args(ap)
-    ap.add_argument("--image", default="localhost/n1-worker:d3")
+    ap.add_argument("--image", default="localhost/n1-worker:d3", help="固定の Image ID を指していることを確かめるための名前")
     ap.add_argument("--image-digest", required=True, help="固定した worker の Image ID（sha256:...）")
     ap.add_argument("--human", type=Path, help="人が確かめた行の記録（JSON）")
     args = ap.parse_args()
+    common.check_outputs(args)
     meta = common.pin_candidate(args.src, args.candidate)
-    tmp = Path(tempfile.mkdtemp(prefix="n1-g6-", dir="/tmp"))
+    image = fixed_image(args.image, args.image_digest)
+    # タグは途中で付け替えられるので、起動には使わない。どのサーバーにも固定の ID を渡す
+    worker = image.removeprefix("sha256:")
+    import g6_class  # noqa: PLC0415  g6 を読み込む側なので、ここで読む
+    tmp = Path(tempfile.mkdtemp(prefix="n1-l7-g6-", dir="/tmp"))
     common.use_product(args.src, tmp / "self")
-    image = common.image_id(args.image)
     meta.update(image=args.image, image_digest=image, points_default=DEFAULT_POINTS, points_example=EXAMPLE_POINTS,
                 data_dir=str(tmp))
     res = common.Result("G6", args.mode, meta, list(ROWS))
@@ -1307,7 +1424,7 @@ def main() -> int:
     drives: dict[str, Drive] = {}
     comps: dict[str, dict] = {}
     student = Student(args.src)
-    srv = section(b, "G6-FLOW", "サーバーの起動", Server, args.src, tmp / "main", args.image)
+    srv = section(b, "G6-FLOW", "サーバーの起動", Server, args.src, tmp / "main", worker)
     if srv:
         b.servers.append(srv)
         try:
@@ -1329,14 +1446,18 @@ def main() -> int:
             if "negb" in drives:
                 section(b, "G6-T4", "負例b の照合", table_negative, b, "G6-T4", drives["negb"], PLAN["negb"], comps["negb"],
                         {"p1": 32, "p2": 48, "gap": "20", "delta": "0", "m9": "sample_pool"})
-            section(b, "G6-T2", "附表2 の照合", lambda: table_t2(b, args.src, drives, tmp))
+            section(b, "G6-T2", "附表2 の照合", lambda: table_t2(b, args.src, drives))
             section(b, "G6-TICKET", "変更票の表示の照合", lambda: ticket_views(b, drives["base"], drives["nega"]))
             section(b, "G6-T5", "附表5 の照合", lambda: table_t5(b, drives["base"], drives["nega"]))
             section(b, "G6-T6", "附表6 の照合", lambda: table_t6(b, drives["base"], drives["nega"], drives["probe"]))
-            section(b, "G6-T1", "附表1 の照合", lambda: table_t1(b, drives["base"], drives["base2"], args.src, args.image_digest, comps["base"]))
+            section(b, "G6-T1", "附表1 の照合", lambda: table_t1(b, drives["base"], drives["base2"], args.src))
             print(common.now_jst(), "別サーバーの試験", flush=True)
-            section(b, "G6-T7", "附表7 の照合", lambda: table_t7(b, args.src, tmp, student, args.image, drives))
+            section(b, "G6-T7", "附表7 の照合", lambda: table_t7(b, args.src, tmp, student, worker, drives))
             section(b, "G6-T1", "イメージの不一致", lambda: table_image(b, args.src, tmp, student))
+            section(b, "G6-T1", "改変した教材", g6_class.altered_materials, b, args, tmp, worker)
+            section(b, "G6-T2", "適格0件の試験", g6_class.no_card, b, args, tmp, student, worker)
+            print(common.now_jst(), "複数人の授業", flush=True)
+            section(b, "G6-T2", "複数人の授業", g6_class.classroom, b, args, tmp, student, worker, drives)
         finally:
             srv.stop()
             b.logs.extend(srv.log)
@@ -1354,7 +1475,7 @@ def main() -> int:
     b.finish(res)
     troubles = run_troubles(b.servers, drives)
     res.extra = {"drives": {n: d.facts for n, d in drives.items()}, "facts": b.facts, "runs": troubles, "http_log": b.logs}
-    doc = res.finish()
+    doc = res.finish(trouble_counts(troubles))
     body = ["## 行ごとの結果", "", *common.table(["行", "内容", "結果", "照合", "外れ", "外れた照合・未評価の理由"], [
         [r["id"], r.get("title", ""), r["status"], r.get("checks_total", 0), r.get("checks_failed", 0),
          "／".join([i["check"] for i in r.get("failed", [])] + r.get("unevaluated", []))[:600]] for r in doc["rows"]]), "",
@@ -1368,4 +1489,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import g6  # g6_class が読む g6 と同じものを使う（__main__ との二重化で例外の型や計画がずれるのを防ぐ）
+    sys.exit(g6.main())
