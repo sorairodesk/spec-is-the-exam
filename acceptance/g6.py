@@ -614,8 +614,8 @@ def frozen_facts(d: Drive) -> dict:
            "attempt_id": d.att, "p1_snapshot_id": snaps["P1"]["snapshot_id"],
            "p2_snapshot_id": snaps["P2"]["snapshot_id"], "change_release_id": rel[0]["change_release_id"]}
     return {"snaps": snaps, "releases": rel, "key": key,
-            "runs": s.q("SELECT run_id, snapshot_id, exam_version_id, purpose, status, image_digest FROM runs"
-                        " WHERE attempt_id=? ORDER BY rowid", d.att),
+            "runs": s.q("SELECT run_id, snapshot_id, exam_version_id, purpose, phase, status, image_digest,"
+                        " json_extract(result_json,'$.code_sha') AS code_sha FROM runs WHERE attempt_id=? ORDER BY rowid", d.att),
             "orals": s.q("SELECT * FROM orals WHERE json_extract(evidence_key_json,'$.attempt_id')=?", d.att),
             "grades": s.q("SELECT * FROM grades WHERE attempt_id=? ORDER BY rowid", d.att)}
 
@@ -635,6 +635,33 @@ def grade_runs(runs: list[dict], ids: dict, snaps: dict, ev: str, image: str) ->
     return want, got
 
 
+def p1_side(runs: list[dict], snaps: dict) -> list[dict]:
+    """P1 の凍結版に付いた p2_contract の Run（interfaces §9.17）。P2 との比較だけに使う。"""
+    return [r for r in runs if r["purpose"] == "p2_contract" and r["snapshot_id"] == snaps["P1"]["snapshot_id"]]
+
+
+def p1_side_link(c: Checks, n: str, runs: list[dict], snaps: dict, ev: str, image: str) -> None:
+    """P1 側の Run が、P1 の凍結版のコード・試験版・固定イメージで1本だけ ok になったこと。"""
+    rows = [r for r in p1_side(runs, snaps) if r["status"] == "ok"]
+    want = {"exam_version_id": ev, "image_digest": image, "phase": "P1", "code_sha": snaps["P1"]["code_sha"]}
+    c.eq(f"{n}: P1 の凍結版に p2_contract の ok の Run が1本あり、試験版・イメージ・段階・コードが合う", [want],
+         [{k: r[k] for k in want} for r in rows])
+
+
+def contract_links(c: Checks, n: str, runs: list[dict], snaps: dict, ev: str, image: str) -> None:
+    """契約の Run と凍結版の結び付き。P2 の目的の Run は、P2 の凍結版に付いたものだけで判定する。"""
+    ok = [r for r in runs if r["status"] == "ok"]
+    want = {"p1_contract": "P1", "p2_contract": "P2", "f2p": "P2", "p2p": "P2"}
+    for purpose, phase in want.items():
+        rows = [r for r in ok if r["purpose"] == purpose and r["snapshot_id"] == snaps[phase]["snapshot_id"]]
+        c.true(f"{n}: {purpose} の Run が {phase} の凍結版・固定イメージで ok",
+               rows and all(r["exam_version_id"] == ev and r["image_digest"] == image for r in rows), rows or "なし")
+    p1_side_link(c, n, runs, snaps, ev, image)
+    allowed = {(p, snaps[phase]["snapshot_id"]) for p, phase in want.items()} | {("p2_contract", snaps["P1"]["snapshot_id"])}
+    c.eq(f"{n}: 契約の Run が、決まった凍結版のほかに付いていない", [],
+         [r for r in ok if r["purpose"] in want and (r["purpose"], r["snapshot_id"]) not in allowed])
+
+
 def linkage(c: Checks, d: Drive, image: str) -> None:
     """同じ EvidenceKey でゲート・実行・口頭・成績が結び付くこと。DB の行を直接読む。"""
     f = frozen_facts(d)
@@ -644,12 +671,7 @@ def linkage(c: Checks, d: Drive, image: str) -> None:
     c.eq(f"{n}: P2 の仕様の SHA は出した仕様の正規 JSON", canonical_sha(d.data.spec2), snaps["P2"]["spec_sha"])
     gates = d.s.q("SELECT snapshot_id FROM gate_runs WHERE attempt_id=?", d.att)
     c.true(f"{n}: ゲートの記録が P1 の凍結版に付く", snaps["P1"]["snapshot_id"] in {g["snapshot_id"] for g in gates})
-    want = {"p1_contract": "P1", "p2_contract": "P2", "f2p": "P2", "p2p": "P2"}
-    for purpose, phase in want.items():
-        rows = [r for r in f["runs"] if r["purpose"] == purpose and r["status"] == "ok"]
-        c.true(f"{n}: {purpose} の Run が {phase} の凍結版・固定イメージで ok",
-               rows and all(r["snapshot_id"] == snaps[phase]["snapshot_id"] and r["exam_version_id"] == d.ev
-                            and r["image_digest"] == image for r in rows), rows or "なし")
+    contract_links(c, n, f["runs"], snaps, d.ev, image)
     c.eq(f"{n}: 口頭は q1・q2 の2件", ["q1", "q2"], sorted(o["question_id"] for o in f["orals"]))
     for o in f["orals"]:
         c.eq(f"{n}: 口頭 {o['question_id']} の EvidenceKey", key, json.loads(o["evidence_key_json"]))
@@ -668,6 +690,117 @@ def linkage(c: Checks, d: Drive, image: str) -> None:
              *grade_runs(f["runs"], ids, snaps, d.ev, image))
         same = ids.get("f2p") if ids.get("f2p") == ids.get("p2p") else None
         c.eq(f"{n}: 成績（{g['state']}）の Run の列", [ids.get("p1"), same], [g["p1_run_id"], g["p2_run_id"]])
+
+
+# ---- P1 側の Run の表示と D3（interfaces §9.16・§9.17）
+
+D3_LABEL = "Fixed P2P passed in P1 and still passing in P2"  # 画面の行の見出し（strings_readings.py）
+P2_CONTRACT_LABEL = "P2 contract"  # 旧詳細画面の Run の一覧の目的（strings.py）
+STUDENT_PAGES = ("", "/submit", "/runs", "/stack", "/change", "/ticket", "/again", "/quick", "/booking", "/day")
+STUDENT_JSON = ("", "/spec", "/change", "/prediction", "/change-ticket", "/quizzes", "/quiz_scores", "/grade", "/amendments",
+                "/gate_runs", "/gate.html", "/decisions", "/generations", "/matrix?phase=P1", "/matrix?phase=P2", "/traceability.md")
+
+
+def p2p_ids(d: Drive) -> list[str]:
+    """試験版のマニフェストが指すケース索引から、選んだカードの固定 P2P の ID を読む。"""
+    row = d.s.q("SELECT manifest_json, selected_card FROM exam_versions WHERE exam_version_id=?", d.ev)[0]
+    ref = next(e["immutable_ref"] for e in json.loads(row["manifest_json"])["entries"] if e["item_id"] == "cases/index.json")
+    m = re.fullmatch(r"git:([0-9a-f]{40}):(.+)", ref)
+    rc, out, err = common.sh(["git", "-C", str(d.s.src), "show", f"{m[1]}:{m[2]}"]) if m else (1, "", ref)
+    if rc != 0:
+        raise Stop(f"ケース索引を読めない: {common.cell(err, 200)}")
+    return [e["case_id"] for e in json.loads(out)["suites"][row["selected_card"].lower()] if e["purpose"] == "P2P"]
+
+
+def d3_value(ids: list[str], p1: dict, p2: dict) -> str | None:
+    """P1 で合格した固定 P2P のうち、P2 でも合格した割合。判定できないケースがあるか分母が0なら None。"""
+    if any(v.get(i) not in ("pass", "fail") for i in ids for v in (p1, p2)):
+        return None
+    base = [i for i in ids if p1[i] == "pass"]
+    return f"{sum(p2[i] == 'pass' for i in base)}/{len(base)}" if base else None
+
+
+def d3_shown(page) -> str | None:
+    """教授の1人分の画面の D3 の値。行がないか、2つ以上あれば None。"""
+    cells = re.findall(rf"<th>{re.escape(D3_LABEL)}</th><td>(.*?)</td>", str(page), re.S)
+    return re.sub(r"<[^>]+>", "", cells[0]).strip() if len(cells) == 1 else None
+
+
+def maintained(c: Checks, d: Drive) -> None:
+    """P1・P2 とも正しい答案で、画面の D3 が、DB のケースの判定から計算した分数と同じになること。"""
+    f, ids = frozen_facts(d), p2p_ids(d)
+
+    def verdicts(rows):
+        rows = [r for r in rows if r["status"] == "ok"]
+        return {x["case_id"]: x["verdict"] for x in d.s.q(
+            "SELECT case_id, verdict FROM run_cases WHERE run_id=?", rows[0]["run_id"])} if rows else {}
+
+    p2 = [r for r in f["runs"] if r["purpose"] == "p2p" and r["snapshot_id"] == f["snaps"]["P2"]["snapshot_id"]]
+    want = d3_value(ids, verdicts(p1_side(f["runs"], f["snaps"])), verdicts(p2))
+    st, page = d.prof.get(f"/ui/roster/{d.att}")
+    shown = d3_shown(page)
+    d.facts["d3"] = {"http": st, "p2p": len(ids), "from_db": want, "shown": shown}
+    c.true(f"{d.name}: P1・P2 の Run の P2P のケースから D3 を計算でき、正しい答案なので全件が維持される",
+           ids and want == f"{len(ids)}/{len(ids)}", d.facts["d3"])
+    c.true(f"{d.name}: 教授の1人分の画面の D3 が分数で、DB から計算した値と同じ", st == 200 and want is not None and shown == want,
+           d.facts["d3"])
+
+
+def purposes_in(v) -> list:
+    """JSON の中の、どの深さのものも含めた purpose の値。"""
+    if isinstance(v, dict):
+        return [v.get("purpose")] * ("purpose" in v) + [p for x in v.values() for p in purposes_in(x)]
+    return [p for x in v for p in purposes_in(x)] if isinstance(v, list) else []
+
+
+def freeze_hides_p1_side(c: Checks, label: str, out, runs: list[dict], snaps: dict) -> None:
+    """P2 の凍結の応答が P2 の3本の Run だけを返し、P1 側の Run を出さないこと。"""
+    side, by_id = [r["run_id"] for r in p1_side(runs, snaps)], {r["run_id"]: r for r in runs}
+    contracts = out.get("contracts") if isinstance(out, dict) else None
+    contracts = contracts if isinstance(contracts, dict) else {}
+    got = {k: [r["purpose"], r["snapshot_id"]] if (r := by_id.get((v or {}).get("run_id"))) else None for k, v in contracts.items()}
+    c.eq(f"{label}の contracts は、P2 の凍結版の3本だけ",
+         {p: [p, snaps["P2"]["snapshot_id"]] for p in ("p2_contract", "f2p", "p2p")}, got)
+    text = json.dumps(out, ensure_ascii=False)
+    c.true(f"{label}に、P1 側の Run が出ない（Run があるうえで）",
+           side and not any(i in text for i in side) and purposes_in(out).count("p2_contract") <= 1,
+           {"p1_side": side, "found": [i for i in side if i in text], "purposes": purposes_in(out)})
+
+
+def run_rows(page) -> list[tuple]:
+    """旧詳細画面の Run の一覧を (目的, 段階) にする。"""
+    return re.findall(r"<tr><td>([^<]*)</td><td>(P1|P2|—)</td>", str(page))
+
+
+def leaks(body, side: list[str], p2_runs: int) -> bool:
+    """本文に P1 側の Run の ID か行があるか。段階を書き換えた行も、P2 の Run の数を超えれば見つかる。"""
+    text = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+    rows = [phase for purpose, phase in run_rows(text) if purpose == P2_CONTRACT_LABEL]
+    return any(i in text for i in side) or "P1" in rows or len(rows) > p2_runs
+
+
+def screens_hide_p1_side(c: Checks, d: Drive, when: str) -> None:
+    """学生の画面と JSON に P1 側の Run が出ないこと。"""
+    f = frozen_facts(d)
+    side = [r["run_id"] for r in p1_side(f["runs"], f["snaps"])]
+    p2_runs = sum(r["purpose"] == "p2_contract" for r in f["runs"]) - len(side)
+    got = {}
+    for prefix, tails in (("/ui/attempts/", STUDENT_PAGES), ("/attempts/", STUDENT_JSON)):
+        for tail in tails:
+            st, body = d.stu.get(f"{prefix}{d.att}{tail}")
+            got[f"{prefix}*{tail}"] = {"http": st, "leak": leaks(body, side, p2_runs)}
+    c.true(f"{d.name}: {when}、P1 側の Run があり、学生の答案の画面と JSON を開ける",
+           side and all(got[f"{p}*"]["http"] == 200 for p in ("/ui/attempts/", "/attempts/"))
+           and all(v["http"] < 500 for v in got.values()),
+           {"p1_side": side, "http": {k: v["http"] for k, v in got.items()}})
+    c.eq(f"{d.name}: {when}、学生の画面と JSON に P1 側の Run が出ない", [], [k for k, v in got.items() if v["leak"]])
+
+
+def staff_sees_p1_side(c: Checks, d: Drive) -> None:
+    """教授の Run の一覧には段階つきで出ること。学生の画面の読み取りが空振りしていないことの確認にもなる。"""
+    st, page = d.prof.get(f"/ui/attempts/{d.att}")
+    c.true(f"{d.name}: 教授の Run の一覧には、P1 側の Run が段階 P1 で出る",
+           st == 200 and (P2_CONTRACT_LABEL, "P1") in run_rows(page), {"http": st, "rows": run_rows(page)})
 
 
 def check_points(c: Checks, d: Drive, plan: dict, components: dict) -> None:
@@ -816,8 +949,13 @@ def after_release(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
             break
         out = d.freeze("P2", plan["code"])
     b.c["G6-FLOW"].eq(f"{d.name}: P2 凍結と出題のあとの状態", "PREDICTING", out.get("state"))
+    f = frozen_facts(d)
+    freeze_hides_p1_side(b.c["G6-FLOW"], f"{d.name}: P2 凍結の応答", out, f["runs"], f["snaps"])
+    if d.name == "base":
+        screens_hide_p1_side(b.c["G6-FLOW"], d, "P2 凍結の直後")
     if probe:
-        resend(t6, d, "P2 凍結", d.a("freeze"), *d.last_freeze)
+        again = resend(t6, d, "P2 凍結", d.a("freeze"), *d.last_freeze)
+        freeze_hides_p1_side(b.c["G6-FLOW"], f"{d.name}: P2 凍結の再送の応答", again, f["runs"], f["snaps"])
         st, q = d.stu.get(d.a("quizzes"))
         b.c["G6-FLOW"].true("学生の出題の表示に正解がない", st == 200 and "answer_key" not in json.dumps(q), f"HTTP {st}")
         st, _ = d.prof.post(d.a("orals"), {}, rev=d.rev)
@@ -826,8 +964,8 @@ def after_release(b: Book, d: Drive, plan: dict, *, probe: bool) -> None:
     b.c["G6-FLOW"].eq(f"{d.name}: 回答のあとの状態", "ORAL_PENDING", d.state)
 
 
-def resend(c: Checks, d: Drive, label: str, path: str, body, rev: int, rid: str) -> None:
-    """同じ X-Request-Id で送り直しても、版・記録・締切が変わらないこと。"""
+def resend(c: Checks, d: Drive, label: str, path: str, body, rev: int, rid: str):
+    """同じ X-Request-Id で送り直しても、版・記録・締切が変わらないこと。再送の応答を返す。"""
     tables = ("snapshots", "runs", "predictions", "quizzes", "change_views", "change_releases")
 
     def shot():
@@ -836,9 +974,10 @@ def resend(c: Checks, d: Drive, label: str, path: str, body, rev: int, rid: str)
         return {"state": a["state"], "revision": a["revision"], "deadline": dl, **{t: d.s.n(t) for t in tables}}
 
     before = shot()
-    st, _ = d.stu.post(path, body, rev=rev, rid=rid)
+    st, out = d.stu.post(path, body, rev=rev, rid=rid)
     c.true(f"{label}の再送は 200 台", 200 <= st < 300, f"HTTP {st}")
     c.eq(f"{label}の再送で状態・締切・記録の数が変わらない", before, shot())
+    return out
 
 
 GOOD_TICKET = {
@@ -1337,12 +1476,7 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
         b.servers.append(srv)
     # 資源超過
     probe = drives["probe"]
-    runs = [{**r, "result_json": None, "infra_reason": json.loads(r["result_json"]).get("infra_reason")} for r in probe.s.q(
-        "SELECT run_id, purpose, status, result_json FROM runs WHERE attempt_id=? AND purpose IN ('p2_contract','f2p','p2p')", probe.att)]
-    cases = probe.s.q("SELECT rc.run_id, rc.outcome, COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=?"
-                      " AND r.purpose IN ('p2_contract','f2p','p2p') GROUP BY rc.run_id, rc.outcome", probe.att)
-    passed = probe.s.q("SELECT COUNT(*) AS n FROM run_cases rc JOIN runs r USING(run_id) WHERE r.attempt_id=? AND rc.verdict='pass'"
-                       " AND r.purpose IN ('p2_contract','f2p','p2p')", probe.att)[0]["n"]
+    runs, cases, passed = p2_code_results(probe.s.q, probe.att)
     probe.facts["overrun"] = {"runs": runs, "cases": cases, "state": probe.state}
     c.true("無限ループのコードの P2 契約・F2P・P2P の Run が、それぞれ資源の上限で打ち切られた（起動の失敗ではない）", over_limit(runs, cases), probe.facts["overrun"])
     c.eq("無限ループのコードで合格の件は0", 0, passed)
@@ -1362,6 +1496,17 @@ def table_t7(b: Book, src: Path, tmp: Path, student: Student, image: str, drives
 
 LIMIT_OUTCOMES = {"case_timeout", "case_memory", "case_output_limit"}
 LIMIT_CAUSE = re.compile(r"\bcause=(cpu|wall|memory|output|pids)\b")
+
+
+def p2_code_results(q, att: str) -> tuple[list[dict], list[dict], int]:
+    """P2 の凍結版の契約の Run、その終わり方ごとの件数、合格の件数。P1 の凍結版に付いた p2_contract の Run は数えない。"""
+    where = (" FROM runs r JOIN snapshots s ON s.snapshot_id=r.snapshot_id{} WHERE r.attempt_id=? AND s.phase='P2'"
+             " AND r.purpose IN ('p2_contract','f2p','p2p')")
+    cases = where.format(" JOIN run_cases rc ON rc.run_id=r.run_id")
+    runs = [{**r, "result_json": None, "infra_reason": json.loads(r["result_json"]).get("infra_reason")}
+            for r in q("SELECT r.run_id, r.purpose, r.status, r.result_json" + where.format(""), att)]
+    return (runs, q("SELECT rc.run_id, rc.outcome, COUNT(*) AS n" + cases + " GROUP BY rc.run_id, rc.outcome", att),
+            q("SELECT COUNT(*) AS n" + cases + " AND rc.verdict='pass'", att)[0]["n"])
 
 
 def over_limit(runs: list[dict], cases: list[dict]) -> bool:
@@ -1514,6 +1659,12 @@ def vague_probe(b: Book, srv: Server, student: Student) -> Drive:
     return d
 
 
+def probe_p1_side(c: Checks, d: Drive, image: str) -> None:
+    """P2 のコードが無限ループでも、P1 側の Run は P1 の凍結版のコードを動かすので ok になること。"""
+    f = frozen_facts(d)
+    p1_side_link(c, d.name, f["runs"], f["snaps"], d.ev, image)
+
+
 def flow_checks(b: Book, res: common.Result, srv: Server, base: Drive, comp: dict, image: str) -> None:
     """最後まで通した1本の、状態の順・点・版。"""
     order = ["DRAFT", "AUTHORING", "FROZEN", "CHANGE_OPEN", "REVISING", "PREDICTING", "ORAL_PENDING", "READY", "FINAL"]
@@ -1534,18 +1685,22 @@ P2_CODE_RUNS = ("p2_contract", "f2p", "p2p", "mutation")
 
 
 def run_troubles(servers: list[Server], drives: dict) -> list[dict]:
-    """Run ごとの case_timeout と infra_error。わざと起こした分（無限ループの答案、隔離できないサーバー）は印を付けて分ける。"""
+    """Run ごとの case_timeout と infra_error。わざと起こした分（無限ループの答案、隔離できないサーバー）は印を付けて分ける。
+
+    無限ループの答案でも、P1 の凍結版に付いた p2_contract の Run は正しいコードを動かすので、ふつうの Run に数える。
+    """
     names = {d.att: n for n, d in drives.items()}
     out = []
     for s in servers:
-        for r in s.q("SELECT r.run_id, r.attempt_id, r.purpose, r.status, r.result_json, COUNT(rc.case_id) AS cases,"
+        for r in s.q("SELECT r.run_id, r.attempt_id, r.purpose, s.phase, r.status, r.result_json, COUNT(rc.case_id) AS cases,"
                      " COALESCE(SUM(rc.outcome='case_timeout'),0) AS case_timeout FROM runs r LEFT JOIN run_cases rc USING(run_id)"
-                     " GROUP BY r.run_id ORDER BY r.rowid"):
+                     " LEFT JOIN snapshots s ON s.snapshot_id=r.snapshot_id GROUP BY r.run_id ORDER BY r.rowid"):
             name = names.get(r["attempt_id"], "？")
-            out.append({"server": s.data.name, "drive": name, "run_id": r["run_id"], "purpose": r["purpose"], "status": r["status"],
-                        "cases": r["cases"], "case_timeout": r["case_timeout"],
+            out.append({"server": s.data.name, "drive": name, "run_id": r["run_id"], "purpose": r["purpose"],
+                        "phase": r["phase"], "status": r["status"], "cases": r["cases"], "case_timeout": r["case_timeout"],
                         "infra_reason": json.loads(r["result_json"]).get("infra_reason"),
-                        "deliberate": s.data.name in ("no-podman", "wrong-image") or name == "probe" and r["purpose"] in P2_CODE_RUNS})
+                        "deliberate": s.data.name in ("no-podman", "wrong-image")
+                        or name == "probe" and r["purpose"] in P2_CODE_RUNS and r["phase"] != "P1"})
     return out
 
 
@@ -1556,9 +1711,9 @@ def trouble_table(runs: list[dict]) -> list[str]:
         rows.append([label, len(part), sum(r["case_timeout"] > 0 for r in part), sum(r["case_timeout"] for r in part),
                      sum(r["status"] == "infra_error" for r in part)])
     bad = [r for r in runs if r["case_timeout"] or r["status"] == "infra_error"]
-    keys = ("server", "drive", "purpose", "status", "cases", "case_timeout", "infra_reason", "deliberate", "run_id")
+    keys = ("server", "drive", "purpose", "phase", "status", "cases", "case_timeout", "infra_reason", "deliberate", "run_id")
     return [*common.table(["区分", "Run", "時間切れのある Run", "case_timeout の件数", "infra_error の Run"], rows), "",
-            *common.table(["サーバー", "答案", "目的", "状態", "件数", "case_timeout", "infra の理由", "わざと", "Run"],
+            *common.table(["サーバー", "答案", "目的", "凍結版", "状態", "件数", "case_timeout", "infra の理由", "わざと", "Run"],
                           [[r[k] for k in keys] for r in bad])]
 
 
@@ -1615,8 +1770,12 @@ def main() -> int:
             got = section(b, "G6-T2", "probe の答案", vague_probe, b, srv, student)
             if got:
                 drives["probe"] = got
+                section(b, "G6-FLOW", "probe の P1 側の Run の照合", probe_p1_side, b.c["G6-FLOW"], got, args.image_digest)
             if "base" in drives:
                 section(b, "G6-FLOW", "base の通しの照合", flow_checks, b, res, srv, drives["base"], comps["base"], args.image_digest)
+                section(b, "G6-FLOW", "base の D3 の照合", maintained, b.c["G6-FLOW"], drives["base"])
+                section(b, "G6-FLOW", "base の P1 側の Run の表示の照合", screens_hide_p1_side, b.c["G6-FLOW"], drives["base"], "確定のあと")
+                section(b, "G6-FLOW", "base の教授の Run の一覧の照合", staff_sees_p1_side, b.c["G6-FLOW"], drives["base"])
             if "nega" in drives:
                 section(b, "G6-T3", "負例a の照合", table_negative, b, "G6-T3", drives["nega"], PLAN["nega"], comps["nega"],
                         {"p1": 36, "p2": 27, "gap": "20", "delta": "-45", "m9": "flag"})

@@ -13,6 +13,7 @@ import hashlib
 import http.server
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -689,12 +690,16 @@ class G6Rules(unittest.TestCase):
         """成績が指す Run の目的・状態・試験版・イメージの、どれが違っても外れる。"""
         spec = {"x": 1}
         sha = c.canonical_sha(spec)
-        snaps = {p: {"snapshot_id": p, "parent_snapshot_id": "P1", "spec_sha": sha, "code_sha": "c", "student_test_sha": "t"} for p in ("P1", "P2")}
+        snaps = {p: {"snapshot_id": p, "parent_snapshot_id": "P1", "spec_sha": sha, "code_sha": code, "student_test_sha": "t"}
+                 for p, code in (("P1", "c1"), ("P2", "c"))}
 
-        def judge(change=None, ids=None):
+        def judge(change=None, ids=None, side=({},), drop=None):
             runs = [{"run_id": p, "purpose": p, "snapshot_id": "P1" if p == "p1_contract" else "P2", "exam_version_id": "ev",
-                     "status": "ok", "image_digest": "img"} for p in ("p1_contract", "p2_contract", "f2p", "p2p", "mutation")]
+                     "status": "ok", "image_digest": "img", "phase": "P1" if p == "p1_contract" else "P2",
+                     "code_sha": "c1" if p == "p1_contract" else "c"} for p in ("p1_contract", "p2_contract", "f2p", "p2p", "mutation")]
             runs.append({**runs[2], "run_id": "extra", **(change or {})})
+            runs += [{**runs[0], "run_id": f"side{i}", "purpose": "p2_contract", **x} for i, x in enumerate(side)]
+            runs = [r for r in runs if r["run_id"] != drop]
             ids = {"p1": "p1_contract", "f2p": "f2p", "p2p": "p2p", **(ids or {})}
             same = ids["f2p"] if ids["f2p"] == ids["p2p"] else None
             facts = {"snaps": snaps, "key": {}, "runs": runs, "grades": [
@@ -718,6 +723,153 @@ class G6Rules(unittest.TestCase):
         self.assertTrue(judge({"status": "infra_error"}, {"f2p": "extra"}))
         for change in ({"exam_version_id": "other"}, {"image_digest": "other"}):
             self.assertTrue(any("成績" in x for x in judge(change, {"f2p": "extra"})), change)
+        # P1 側の Run：無い、失敗、別の試験版・イメージ・段階・コード、2本
+        for side in ((), ({"status": "infra_error"},), ({"exam_version_id": "other"},), ({"image_digest": "other"},), ({"phase": "P2"},),
+                     ({"phase": None},), ({"code_sha": "c"},), ({}, {})):
+            self.assertEqual([x for x in judge(side=side) if "P1 の凍結版に p2_contract" not in x], [], side)
+            self.assertEqual(len(judge(side=side)), 1, side)
+        self.assertEqual(judge(side=({"status": "infra_error"}, {})), [])  # 失敗のあとの再送で ok になった
+        self.assertTrue(judge(side=({"snapshot_id": "P2"},)))
+        # P1 側の Run が、P2 の凍結版に要る Run の代わりにならない
+        self.assertTrue(any("p2_contract の Run が P2" in x for x in judge(drop="p2_contract")))
+        for change in ({"snapshot_id": "P1"}, {"snapshot_id": "P1", "purpose": "p2p"}, {"snapshot_id": "P2", "purpose": "p1_contract"},
+                       {"snapshot_id": None}):
+            self.assertTrue(any("ほかに付いていない" in x for x in judge(change)), change)
+
+    # ---- P1 側の Run の表示、D3
+
+    SNAPS = {p: {"snapshot_id": p, "code_sha": p} for p in ("P1", "P2")}
+
+    @staticmethod
+    def side_runs(side=True):
+        rows = [("p1", "p1_contract", "P1"), ("s1", "p2_contract", "P1"), ("p2", "p2_contract", "P2"), ("f", "f2p", "P2"), ("k", "p2p", "P2")]
+        return [{"run_id": f"run_{i}", "purpose": p, "snapshot_id": s, "phase": s, "status": "ok"} for i, p, s in rows if side or i != "s1"]
+
+    def test_d3(self):
+        """D3 の分数を DB から計算し、画面の値の違い・N/A・行の欠けを見つけること。"""
+        ids = ["a", "b", "x"]
+        good = dict.fromkeys(ids, "pass")
+        for p1, p2, want in ((good, good, "3/3"), (good, {**good, "b": "fail"}, "2/3"), ({**good, "a": "fail"}, good, "2/2"),
+                             ({**good, "a": "fail"}, {**good, "a": "fail", "b": "fail"}, "1/2"), (dict.fromkeys(ids, "fail"), good, None),
+                             ({}, good, None), (good, {}, None), ({**good, "a": "invalid"}, good, None), (good, {**good, "a": None}, None)):
+            self.assertEqual(g6.d3_value(ids, p1, p2), want, (p1, p2))
+        self.assertIsNone(g6.d3_value([], {}, {}))
+
+        def row(v):
+            return f"<table><tr><th>{g6.D3_LABEL}</th><td>{v}</td></tr></table>"
+
+        def judge(page, p1=good, p2=good, side=True, http=200):
+            cases = {"run_s1": p1, "run_k": p2}
+            d = argparse.Namespace(name="合成", att="a", facts={}, prof=argparse.Namespace(get=lambda path: (http, page)),
+                                   s=argparse.Namespace(q=lambda sql, i: [{"case_id": k, "verdict": v} for k, v in cases[i].items()]))
+            k = c.Checks()
+            with unittest.mock.patch.object(g6, "p2p_ids", return_value=ids), unittest.mock.patch.object(
+                    g6, "frozen_facts", return_value={"runs": self.side_runs(side), "snaps": self.SNAPS}):
+                g6.maintained(k, d)
+            return k.status()
+
+        self.assertEqual([judge(row("3/3")), judge(row("<strong>3/3</strong>"))], [c.PASS, c.PASS])
+        less = {**good, "b": "fail"}
+        for bad in ((row("2/3"),), (row("N/A"),), ("",), (row("3/3") * 2,), (row("3/3"), less), (row("2/3"), good, less),
+                    (row("N/A"), good, good, False), (row("3/3"), good, good, False), (row("3/3"), good, good, True, 500)):
+            self.assertEqual(judge(*bad), c.FAIL, bad)
+
+    def test_p2p_ids(self):
+        """ケース索引を、試験版のマニフェストが指すコミットから読み、選んだカードの P2P だけを取る。"""
+        index = {"suites": {"c2": [{"case_id": "k1", "purpose": "P2P"}, {"case_id": "k2", "purpose": "F2P"}],
+                            "p1_contract": [{"case_id": "k3", "purpose": "P2P"}]}}
+
+        def read(ref, rc=0):
+            row = {"selected_card": "C2", "manifest_json": json.dumps({"entries": [{"item_id": "cases/index.json", "immutable_ref": ref}]})}
+            d = argparse.Namespace(ev="ev", s=argparse.Namespace(src=SRC, q=lambda *x: [row]))
+            with unittest.mock.patch.object(g6.common, "sh", return_value=(rc, json.dumps(index), "")) as sh:
+                return g6.p2p_ids(d), sh.call_args[0][0][-1]
+
+        ref = "a" * 40 + ":materials/cases/index.v2.json"
+        self.assertEqual(read(f"git:{ref}"), (["k1"], ref))
+        for bad in ((f"git:{ref}", 128), ("git:main:x",)):
+            with self.assertRaises(g6.Stop):
+                read(*bad)
+
+    def test_freeze_hides_p1_side(self):
+        """P2 の凍結の応答に P1 側の Run が混ざるか、P2 の Run と入れ替われば外れる。"""
+        runs = self.side_runs()
+        names = {"p2_contract": "run_p2", "f2p": "run_f", "p2p": "run_k"}
+
+        def judge(change=None, extra=None, runs=runs):
+            contracts = {p: {"run_id": i, "purpose": p, "status": "ok"} for p, i in names.items()}
+            k = c.Checks()
+            g6.freeze_hides_p1_side(k, "応答", {"contracts": {**contracts, **(change or {})}, "parent_snapshot_id": "P1", **(extra or {})},
+                                    runs, self.SNAPS)
+            return k.status()
+
+        self.assertEqual(judge(), c.PASS)
+        side = {"run_id": "run_s1", "purpose": "p2_contract"}
+        for bad in (({"p1_side": side},), ({"p2_contract": side},), ({"f2p": None},), ({"p1_compare": {"status": "ok"}},),
+                    (None, {"note": "run_s1"}), (None, {"compare": [{"purpose": "p2_contract", "status": "ok"}]}),
+                    (None, {"contracts": None}), (None, None, self.side_runs(False))):
+            self.assertEqual(judge(*bad), c.FAIL, bad)
+        k = c.Checks()
+        g6.freeze_hides_p1_side(k, "応答", "x", runs, self.SNAPS)
+        self.assertEqual(k.status(), c.FAIL)
+
+    def test_screens_hide_p1_side(self):
+        """学生の画面か JSON のどれか1つに P1 側の Run が出れば外れる。教授の一覧に無くても外れる。"""
+        def table(*phases):
+            return "<table>" + "".join(f"<tr><td>P2 contract</td><td>{p}</td><td>ok</td></tr>" for p in phases) + "</table>"
+
+        def judge(pages=None, side=True):
+            page = {"/ui/attempts/a": (200, table("P2")), **(pages or {})}
+            d = argparse.Namespace(name="合成", att="a", stu=argparse.Namespace(get=lambda path: page.get(path, (200, {}))))
+            k = c.Checks()
+            with unittest.mock.patch.object(g6, "frozen_facts", return_value={"runs": self.side_runs(side), "snaps": self.SNAPS}):
+                g6.screens_hide_p1_side(k, d, "いま")
+            return k.status()
+
+        self.assertEqual(judge(), c.PASS)
+        self.assertEqual(judge({"/attempts/a/grade": (404, {})}), c.PASS)
+        for path, answer in (("/ui/attempts/a", (200, table("P1", "P2"))), ("/ui/attempts/a", (200, table("—", "P2"))),
+                             ("/ui/attempts/a", (200, table("P2", "P2"))), ("/ui/attempts/a", (403, "")), ("/attempts/a", (500, {})),
+                             ("/ui/attempts/a/runs", (500, "")), ("/ui/attempts/a/runs", (200, "<p>run_s1</p>")),
+                             ("/attempts/a/grade", (200, {"runs": [{"run_id": "run_s1"}]}))):
+            self.assertEqual(judge({path: answer}), c.FAIL, (path, answer))
+        self.assertEqual(judge(side=False), c.FAIL)
+        for answer, want in (((200, table("P1", "P2")), c.PASS), ((200, table("P2")), c.FAIL), ((403, table("P1")), c.FAIL)):
+            k = c.Checks()
+            g6.staff_sees_p1_side(k, argparse.Namespace(name="合成", att="a", prof=argparse.Namespace(get=lambda path, r=answer: r)))
+            self.assertEqual(k.status(), want, answer)
+
+    def test_probe_p1_side(self):
+        """無限ループの答案でも、P1 側の Run が無いか失敗していれば外れる。"""
+        want = {"exam_version_id": "ev", "image_digest": "img", "code_sha": "P1"}
+        for change, side, status in (({}, True, c.PASS), ({"status": "infra_error"}, True, c.FAIL), ({}, False, c.FAIL)):
+            runs = [{**r, **want, **(change if r["run_id"] == "run_s1" else {})} for r in self.side_runs(side)]
+            k = c.Checks()
+            with unittest.mock.patch.object(g6, "frozen_facts", return_value={"runs": runs, "snaps": self.SNAPS}):
+                g6.probe_p1_side(k, argparse.Namespace(name="合成", ev="ev"), "img")
+            self.assertEqual(k.status(), status, (change, side))
+
+    def test_overrun_counts_only_p2(self):
+        """P1 側の正常な Run が、資源超過の判定と合格の件数に混ざらないこと。P2 側の合格は見つけること。"""
+        def judge(p2_verdict="fail", p2_outcome="case_timeout", drop=None):
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            db.row_factory = sqlite3.Row
+            db.executescript("CREATE TABLE snapshots(snapshot_id, phase); CREATE TABLE run_cases(run_id, case_id, outcome, verdict);"
+                             "CREATE TABLE runs(run_id, attempt_id, snapshot_id, purpose, status, result_json);"
+                             "INSERT INTO snapshots VALUES ('P1','P1'),('P2','P2');")
+            for r in self.side_runs():
+                if r["run_id"] == drop:
+                    continue
+                db.execute("INSERT INTO runs VALUES (?,'a',?,?,'ok','{}')", (r["run_id"], r["snapshot_id"], r["purpose"]))
+                case = ("completed", "pass") if r["snapshot_id"] == "P1" else (p2_outcome, p2_verdict)
+                db.execute("INSERT INTO run_cases VALUES (?,'k',?,?)", (r["run_id"], *case))
+            runs, cases, passed = g6.p2_code_results(lambda sql, *p: [dict(x) for x in db.execute(sql, p)], "a")
+            return len(runs), g6.over_limit(runs, cases), passed
+
+        self.assertEqual(judge(), (3, True, 0))
+        self.assertEqual(judge("pass", "completed"), (3, False, 3))
+        self.assertEqual(judge(drop="run_p2"), (2, False, 0))  # P1 側の Run は、欠けた P2 契約の Run の代わりにならない
 
     def test_grade_runs_whole(self):
         """専用の ok の Run が無いときだけ、p2_contract の Run を使ってよい。"""
@@ -990,8 +1142,8 @@ class G6Rules(unittest.TestCase):
 
     def test_run_troubles(self):
         """わざと起こした分を、ふつうの Run の件数に混ぜないこと。"""
-        def row(att, purpose, status, n):
-            return {"run_id": "r", "attempt_id": att, "purpose": purpose, "status": status, "result_json": "{}",
+        def row(att, purpose, status, n, phase="P2"):
+            return {"run_id": "r", "attempt_id": att, "purpose": purpose, "phase": phase, "status": status, "result_json": "{}",
                     "cases": 30, "case_timeout": n}
 
         def server(name, rows):
@@ -1004,6 +1156,14 @@ class G6Rules(unittest.TestCase):
         text = "\n".join(g6.trouble_table(got))
         self.assertIn("| ふつうの Run | 2 | 2 | 3 | 0 |", text)
         self.assertIn("| わざと起こした Run | 2 | 1 | 9 | 1 |", text)
+        # 無限ループの答案でも、P1 側の Run の時間切れと失敗はふつうの Run に数える。凍結版のない mutation は、わざとの分に残す
+        got = g6.run_troubles([server("main", [row("b", "p2_contract", "ok", 4, "P1"), row("b", "p2_contract", "infra_error", 0, "P1"),
+                                               row("b", "p2_contract", "ok", 5), row("b", "mutation", "ok", 6, None)])],
+                              {"probe": argparse.Namespace(att="b")})
+        self.assertEqual([r["deliberate"] for r in got], [False, False, True, True])
+        text = "\n".join(g6.trouble_table(got))
+        self.assertIn("| ふつうの Run | 2 | 1 | 4 | 1 |", text)
+        self.assertIn("| main | probe | p2_contract | P1 | ok | 30 | 4 |", text)
 
     def test_points(self):
         """附表の数値例を配点から計算し直せること、点の違いと未判定が FAIL になること。"""
