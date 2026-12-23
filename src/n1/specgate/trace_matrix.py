@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import ast
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable
 
@@ -206,6 +206,13 @@ class _Bind:
     node: ast.AST | None = None
     reason: str | None = None
     seq: int = 0
+    origin: str | None = None  # typing・typing.TYPE_CHECKING を import した束縛の出どころ
+
+
+def _same_bind(a: _Bind | None, b: _Bind | None) -> bool:
+    """どちらも束縛があり、同じものを指すか（出どころと順番は見ない）。"""
+    return (a is not None and b is not None and a.kind == b.kind and a.file == b.file
+            and a.node is b.node and a.reason == b.reason)
 
 
 class _NS:
@@ -218,6 +225,9 @@ class _NS:
         self.all_dynamic = False  # __all__ を静的に決められない
         self.uncertain: str | None = None  # 名前表に載らない名前が公開されているかもしれない理由
         self.unparsed: str | None = None  # 構文を解析できなかったファイル
+        # try の本体で起きた束縛の記録（内側の try ほど後ろ）。名前 → [最初の束縛, 途中で変わったか]
+        self.journals: list[dict] = []
+        self.exits: list[list] = []  # 評価中のループごとの、break・continue で抜ける所の名前表
 
 
 class _Modules:
@@ -306,9 +316,20 @@ class _Modules:
         self._exhausted = True
         ns.uncertain = ns.uncertain or "探索量の上限を超えた"
 
-    def _bind(self, ns: _NS, name: str, bind: _Bind) -> None:
+    def _bind(self, ns: _NS, name: str, bind: _Bind, *, record: bool = True) -> None:
         self._seq += 1
-        ns.names[name] = _Bind(bind.kind, bind.file, bind.node, bind.reason, self._seq)
+        ns.names[name] = _Bind(bind.kind, bind.file, bind.node, bind.reason, self._seq, bind.origin)
+        if record:
+            self._record(ns, name, ns.names[name])
+
+    @staticmethod
+    def _record(ns: _NS, name: str, bind: _Bind | None, mixed: bool = False) -> None:
+        """try の本体の途中の束縛を残す。bind が None なら削除。"__all__" は書き換えたことだけを見る。"""
+        if not ns.journals:
+            return
+        entry = ns.journals[-1].setdefault(name, [bind, mixed])
+        if mixed or (entry[0] is not bind and not _same_bind(entry[0], bind)):
+            entry[1] = True
 
     def _evaluate(self, ns: _NS) -> None:
         tree = self.tree(ns.path)
@@ -318,19 +339,27 @@ class _Modules:
             return
         self._run(ns, tree.body)
 
-    def _run(self, ns: _NS, body: Iterable[ast.stmt]) -> None:
-        """文を順に評価する。if・try・ループは、通る道が静的に決まらなければ、それぞれの道の束縛を合わせる。"""
+    def _run(self, ns: _NS, body: Iterable[ast.stmt]) -> bool:
+        """文を順に評価する。if・try・ループは、通る道が静的に決まらなければ、それぞれの道の束縛を合わせる。
+
+        戻り値は、どの道も break・continue で抜けるか。そのときは後ろの文を評価しない。
+        """
         for node in body:
             if self._tick(ns):
-                return
+                return False
+            jumped = False
             if isinstance(node, ast.If):
-                self._branch(ns, node)
+                jumped = self._branch(ns, node)
             elif isinstance(node, _TRY_TYPES):
-                self._try(ns, node)
+                jumped = self._try(ns, node)
             elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
-                self._loop(ns, node)
+                jumped = self._loop(ns, node)
             elif isinstance(node, ast.With):
-                self._run(ns, node.body)
+                jumped = self._with(ns, node)
+            elif isinstance(node, (ast.Break, ast.Continue)):
+                if ns.exits:
+                    self._leave(ns, type(node))
+                    return True
             elif isinstance(node, _DEF_TYPES):
                 self._bind(ns, node.name, _Bind("def", ns.path, node))
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -346,8 +375,29 @@ class _Modules:
                 for t in node.targets:
                     if isinstance(t, ast.Name):
                         ns.names.pop(t.id, None)
+                        self._record(ns, t.id, None)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 self._call(ns, node.value)
+            if jumped:
+                return True
+        return False
+
+    def _leave(self, ns: _NS, kind: type) -> None:
+        """break・continue の時点の名前表を、いま評価しているループに残す。"""
+        if not self._scan(ns, len(ns.names)):
+            ns.exits[-1].append((kind, (dict(ns.names), ns.all_list, ns.all_dynamic)))
+
+    def _with(self, ns: _NS, node: ast.With) -> bool:
+        if not ns.exits:  # ループの外には break・continue がない
+            return self._run(ns, node.body)
+        before = self._state(ns)
+        if not self._load(ns, before):
+            return False
+        if not self._run(ns, node.body):
+            return False
+        # コンテキストマネージャーが例外を握りつぶすと後ろへ進むので、抜けると決めつけない
+        self._join(ns, before, self._state(ns))
+        return False
 
     # ---- 分岐
 
@@ -361,12 +411,12 @@ class _Modules:
             if isinstance(node.op, ast.And):
                 return False if False in values else (None if None in values else True)
             return True if True in values else (None if None in values else False)
-        if isinstance(node, ast.Name) and node.id == "TYPE_CHECKING":
+        if isinstance(node, ast.Name):
             bind = ns.names.get(node.id)
-            return False if bind is None or bind.kind == "external" else None
+            return False if bind is not None and bind.origin == "typing.TYPE_CHECKING" else None
         if isinstance(node, ast.Attribute) and node.attr == "TYPE_CHECKING" and isinstance(node.value, ast.Name):
             owner = ns.names.get(node.value.id)
-            return False if owner is not None and owner.kind == "external" else None
+            return False if owner is not None and owner.origin == "typing" else None
         if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Eq, ast.NotEq)):
             sides = (node.left, node.comparators[0])
             if (any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
@@ -406,81 +456,146 @@ class _Modules:
             x, y = side_a.get(name), side_b.get(name)
             if x is None or y is None:
                 differ.append((name, "条件によって定義されないことがある"))
-            elif x.kind == y.kind and x.file == y.file and x.node is y.node and x.reason == y.reason:
-                merged[name] = y
+            elif _same_bind(x, y):
+                merged[name] = y if x.origin == y.origin else replace(y, origin=None)
             else:
                 differ.append((name, "条件分岐で束縛が違う"))
         ns.names = merged
         for name, reason in differ:
             self._bind(ns, name, _Bind("unknown", reason=reason))
+        if a[1] is not None and b[1] is not None and self._scan(ns, len(a[1]) + len(b[1])):
+            self._drop(ns)
+            return
         if a[1:] == b[1:]:
             ns.all_list, ns.all_dynamic = a[1:]
         else:
             ns.all_list, ns.all_dynamic = None, True
 
-    def _branch(self, ns: _NS, node: ast.If) -> None:
+    def _merge_states(self, ns: _NS, states: list) -> bool:
+        """通りうる道の名前表を1つにまとめて、いまの名前表にする。上限を超えたら False。"""
+        merged = states[0]
+        for state in states[1:]:
+            self._join(ns, merged, state)
+            merged = self._state(ns)
+        return self._load(ns, merged)
+
+    def _branch(self, ns: _NS, node: ast.If) -> bool:
         truth = self._truth(ns, node.test)
         if truth is not None:
-            self._run(ns, node.body if truth else node.orelse)
-            return
+            return self._run(ns, node.body if truth else node.orelse)
         before = self._state(ns)
         if not self._load(ns, before):
-            return
-        self._run(ns, node.body)
+            return False
+        jumped_a = self._run(ns, node.body)
         side_a = self._state(ns)
         if not self._load(ns, before):
-            return
-        self._run(ns, node.orelse)
-        self._join(ns, side_a, self._state(ns))
+            return False
+        jumped_b = self._run(ns, node.orelse)
+        if not jumped_a and not jumped_b:
+            self._join(ns, side_a, self._state(ns))
+        elif not jumped_a:  # 抜けた側は、後ろの文へは来ない
+            self._load(ns, side_a)
+        return jumped_a and jumped_b
 
-    def _try(self, ns: _NS, node: ast.stmt) -> None:
+    def _try(self, ns: _NS, node: ast.stmt) -> bool:
         """本体が通る道と、本体の途中で失敗して except に入る道を合わせる。raise で終わる except の道は残らない。"""
         before = self._state(ns)
         if not self._load(ns, before):
-            return
-        self._run(ns, node.body)
+            return False
+        in_loop = bool(ns.exits)
+        if in_loop:  # この try の中から抜ける道は、finally を通してから外へ渡す
+            ns.exits.append([])
+        ns.journals.append({})
+        body_jumped = self._run(ns, node.body)
+        journal = ns.journals.pop()
+        for name, (bind, mixed) in journal.items():
+            self._record(ns, name, bind, mixed)
         after_body = self._state(ns)
-        if not self._load(ns, after_body):
-            return
-        self._run(ns, node.orelse)
-        result = self._state(ns)
+        paths = []  # try の後ろへ進む道の名前表
+        if not body_jumped and self._load(ns, after_body) and not self._run(ns, node.orelse):
+            paths.append(self._state(ns))
         for handler in node.handlers:
-            if handler.body and isinstance(handler.body[-1], ast.Raise):
+            raises = bool(handler.body) and isinstance(handler.body[-1], ast.Raise)
+            if raises and not in_loop:
                 continue
-            self._join(ns, before, after_body)  # 本体はどこまで進んだか分からない
-            self._run(ns, handler.body)
-            self._join(ns, result, self._state(ns))
-            result = self._state(ns)
+            self._handler_entry(ns, before, after_body, journal)
+            if not self._run_handler(ns, handler) and not raises:
+                paths.append(self._state(ns))
+        exits = ns.exits.pop() if in_loop else []
+        merged = None
+        if paths and self._merge_states(ns, paths):
+            merged = self._state(ns)
+        for kind, state in exits:
+            if not node.finalbody:
+                ns.exits[-1].append((kind, state))
+            elif self._load(ns, state) and not self._run(ns, node.finalbody):
+                self._leave(ns, kind)
         if self._exhausted:
             self._drop(ns)
-            return
-        ns.names, ns.all_list, ns.all_dynamic = result
-        self._run(ns, node.finalbody)
+            return False
+        if merged is None:
+            return True
+        if not self._load(ns, merged):
+            return False
+        return self._run(ns, node.finalbody)
 
-    def _loop(self, ns: _NS, node: ast.stmt) -> None:
+    def _handler_entry(self, ns: _NS, before: tuple, after_body: tuple, journal: dict) -> None:
+        """except に入る時点の名前表。本体はどこまで進んだか分からないので、途中で変わる束縛は不明にする。"""
+        self._join(ns, before, after_body)
+        if self._scan(ns, len(journal)):
+            self._drop(ns)
+            return
+        for name, (bind, mixed) in journal.items():
+            if name == "__all__":
+                ns.all_list, ns.all_dynamic = None, True
+            elif mixed or not _same_bind(bind, before[0].get(name)):
+                self._bind(ns, name, _Bind("unknown", reason="try の途中で例外が出ると束縛が決まらない"))
+
+    def _run_handler(self, ns: _NS, handler: ast.ExceptHandler) -> bool:
+        """except の節。`as 名前` は節の中だけの束縛で、節を出るときに削除される。"""
+        name = handler.name
+        if not name:
+            return self._run(ns, handler.body)
+        existed = name in ns.names
+        self._bind(ns, name, _Bind("unknown", reason="except の例外の変数"), record=False)
+        recorded = len(ns.exits[-1]) if ns.exits else 0
+        jumped = self._run(ns, handler.body)
+        ns.names.pop(name, None)
+        if existed:
+            self._record(ns, name, None)
+        if ns.exits:
+            for _, state in ns.exits[-1][recorded:]:
+                state[0].pop(name, None)
+        return jumped
+
+    def _loop(self, ns: _NS, node: ast.stmt) -> bool:
         """for・while の本体は、0回のこともある。"""
         if isinstance(node, ast.While) and self._truth(ns, node.test) is False:
-            self._run(ns, node.orelse)
-            return
+            return self._run(ns, node.orelse)
         before = self._state(ns)
         if not self._load(ns, before):
-            return
+            return False
         if not isinstance(node, ast.While):
             for target in ast.walk(node.target):
                 if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
                     self._bind(ns, target.id, _Bind("unknown", reason="ループの変数"))
-        self._run(ns, node.body)
-        self._join(ns, before, self._state(ns))
+        ns.exits.append([])
+        jumped = self._run(ns, node.body)
+        exits = ns.exits.pop()
+        ends = [before] if jumped else [before, self._state(ns)]
+        ends += [state for kind, state in exits if kind is ast.Continue]
+        breaks = [state for kind, state in exits if kind is ast.Break]
+        if not self._merge_states(ns, ends):
+            return False
         if not node.orelse:
-            return
-        if not any(isinstance(n, ast.Break) for stmt in node.body for n in ast.walk(stmt)):
-            self._run(ns, node.orelse)
-            return
-        skipped = self._state(ns)  # break で抜けると else は通らない
-        if not self._load(ns, skipped):
-            return
-        self._run(ns, node.orelse)
-        self._join(ns, skipped, self._state(ns))
+            if breaks:
+                self._merge_states(ns, [self._state(ns), *breaks])
+            return False
+        if not breaks:
+            return self._run(ns, node.orelse)
+        else_jumped = self._run(ns, node.orelse)  # break で抜けると else は通らない
+        self._merge_states(ns, breaks if else_jumped else [self._state(ns), *breaks])
+        return False
 
     def _taint(self, ns: _NS, reason: str) -> None:
         """静的に解決できない上書き。それより前の束縛も、上書きされたかもしれないので不確定にする。
@@ -502,6 +617,7 @@ class _Modules:
                 if target.id == "__all__":
                     names = _const_strings(value) if value is not None else None
                     ns.all_list, ns.all_dynamic = names, names is None
+                    self._record(ns, "__all__", None)
                 else:
                     self._bind(ns, target.id, _Bind("assign", ns.path, node))
             elif isinstance(target, ast.Subscript) and _is_globals_call(target.value):
@@ -512,6 +628,7 @@ class _Modules:
                     self._taint(ns, "globals()[...] の代入先を静的に決められない")
 
     def _extend_all(self, ns: _NS, value: ast.expr | None, known: bool) -> None:
+        self._record(ns, "__all__", None)
         names = _const_strings(value) if value is not None else None
         if (known and names is not None and ns.all_list is not None
                 and not self._scan(ns, len(ns.all_list) + len(names))):
@@ -528,6 +645,7 @@ class _Modules:
                 self._extend_all(ns, call.args[0], ns.all_list is not None)
             else:
                 ns.all_list, ns.all_dynamic = None, True
+                self._record(ns, "__all__", None)
         elif isinstance(func, ast.Attribute) and func.attr == "update" and _is_globals_call(func.value):
             if len(call.args) == 1 and not call.keywords:
                 self._merge(ns, call.args[0])
@@ -538,15 +656,19 @@ class _Modules:
 
     def _from_import(self, ns: _NS, node: ast.ImportFrom) -> None:
         target = self.target(ns.path, node)
+        from_typing = target is None and node.level == 0 and node.module == "typing"
         for alias in node.names:
             if alias.name == "*":
                 if target is not None:
                     self._star(ns, self.namespace(target))
+                elif from_typing:
+                    self._bind(ns, "TYPE_CHECKING", _Bind("external", origin="typing.TYPE_CHECKING"))
                 continue
             exported = alias.asname or alias.name
             sub = self._sub_module(ns.path, node, alias.name)
             if target is None:
-                self._bind(ns, exported, _Bind("module", sub) if sub else _Bind("external"))
+                origin = "typing.TYPE_CHECKING" if from_typing and alias.name == "TYPE_CHECKING" else None
+                self._bind(ns, exported, _Bind("module", sub) if sub else _Bind("external", origin=origin))
                 continue
             tns = self.namespace(target)
             if alias.name in tns.names:
@@ -563,11 +685,12 @@ class _Modules:
     def _import(self, ns: _NS, node: ast.Import) -> None:
         for alias in node.names:
             if alias.asname:
-                exported, file = alias.asname, self._path_for(alias.name)
+                exported, file, imported = alias.asname, self._path_for(alias.name), alias.name
             else:  # `import a.b` は a に束縛される
-                exported = alias.name.split(".")[0]
+                exported = imported = alias.name.split(".")[0]
                 file = self._path_for(exported)
-            self._bind(ns, exported, _Bind("module", file) if file else _Bind("external"))
+            origin = "typing" if imported == "typing" else None
+            self._bind(ns, exported, _Bind("module", file) if file else _Bind("external", origin=origin))
 
     def _star(self, ns: _NS, tns: _NS) -> None:
         if tns.unparsed:
