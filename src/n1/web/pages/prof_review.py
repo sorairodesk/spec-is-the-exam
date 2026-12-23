@@ -18,6 +18,9 @@ from n1.web.strings import t
 
 CHOICE_KEYS = (("right", "prof_right"), ("partly", "prof_partly"), ("wrong", "prof_wrong"))
 DECIDE_STATES = ("FROZEN", "CHANGE_OPEN", "PREDICTING", "REVISING", "ORAL_PENDING", "READY")
+# Part 2 の枠（Spec revision・Turn decision）を保存できる状態。影響予測の確定が前提（L5 の grade.py）。
+P2_INPUT_STATES = ("REVISING", "ORAL_PENDING", "READY")
+P2_FIELDS = ("p2_revision.spec_revision", "p2_turn_decision")
 ITEM_LABELS = {
     "behavior": "prof_item_behavior", "spec": "prof_item_spec", "written": "prof_item_written",
     "change": "prof_item_change", "quick_check": "prof_item_quick_check", "slides": "prof_item_slides",
@@ -154,18 +157,27 @@ def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict |
     """Spec revision・Turn decision などの教授の枠。選べる段階と今の値は L5 の rubric から来る。"""
     if not fields:
         return ""
-    enabled = att.state.value in DECIDE_STATES
+    in_state = att.state.value in DECIDE_STATES
     rows = []
+    open_count = 0
     for f in fields:
-        select_html = (f'<select class="input" name="{e(f["key"])}"{"" if enabled else " disabled"}>'
+        # Part 2 の枠は、影響予測が確定する REVISING から。それより前は L5 が 409 にする。
+        field_open = in_state and (f["key"] not in P2_FIELDS or att.state.value in P2_INPUT_STATES)
+        open_count += field_open
+        select_html = (f'<select class="input" name="{e(f["key"])}"{"" if field_open else " disabled"}>'
                        + _selected_options(f["options"], f["current"], t("prof_input_unchanged")) + "</select>")
         rows.append(f'<tr><th>{e(t(f["label"]))}</th><td>{select_html}</td></tr>')
         if f["key"] == "p2_turn_decision":
             rows.append(ticket_rows(ticket))
     form = (f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/inputs">{hidden("request_id", request_id)}'
             f'{hidden("revision", att.revision)}<table>' + "".join(rows) + "</table>"
-            + advance_button(t("prof_input_save"), disabled=not enabled) + "</form>")
-    note = "" if enabled else hint(t("prof_input_locked"))
+            + advance_button(t("prof_input_save"), disabled=not open_count) + "</form>")
+    if not in_state:
+        note = hint(t("prof_input_locked"))
+    elif open_count < len(fields):
+        note = hint(t("prof_input_p2_locked"))
+    else:
+        note = ""
     return panel(t("prof_inputs_head"), note + form)
 
 
@@ -221,7 +233,26 @@ def m9_section(att: Any, classification: Any, batches: list, request_id: str, *,
     return panel(t("prof_m9_head"), "".join(str(b) for b in body))
 
 
-def action_section(att: Any, review: dict, request_id: str) -> str:
+BLOCKER_KEYS = {"m9_unclassified": "prof_blocker_m9_unclassified"}
+
+
+def finalize_decision(review: dict, m9_classified: bool | None) -> tuple[bool, list[str]]:
+    """Finalize を押せるか、押せない理由（文言）。L5 の finalize_blockers があればそれだけを見る。
+
+    ない（古い L5）ときは can_finalize に M9 の分類の確認を足す。m9_classified が None なら分類を読めなかったので、
+    サーバーの判定に任せる。
+    """
+    blockers = review.get("finalize_blockers")
+    if isinstance(blockers, (list, tuple)):
+        reasons = [t(BLOCKER_KEYS[c]) if c in BLOCKER_KEYS else t("prof_blocker_other", code=c) for c in blockers]
+        return not blockers and bool(review.get("can_finalize", True)), reasons
+    can = bool(review.get("can_finalize"))
+    if can and m9_classified is False:
+        return False, [t(BLOCKER_KEYS["m9_unclassified"])]
+    return can, []
+
+
+def action_section(att: Any, review: dict, request_id: str, m9_classified: bool | None = None) -> str:
     base = f"/ui/roster/{att.attempt_id}"
     state = att.state.value
     missing = review.get("missing") or []
@@ -232,7 +263,9 @@ def action_section(att: Any, review: dict, request_id: str) -> str:
     if state == "FINAL":
         body.append(f'<p>{e(t("prof_finalized"))}</p>')
     elif state == "READY":
-        can = bool(review.get("can_finalize"))
+        can, reasons = finalize_decision(review, m9_classified)
+        if reasons:
+            body.append('<ul class="hint">' + "".join(f"<li>{e(r)}</li>" for r in reasons) + "</ul>")
         body.append(_post(f"{base}/finalize", request_id, att.revision, t("prof_finalize"), enabled=can,
                           why=t("prof_finalize_why_ready")))
     elif state == "ORAL_PENDING":

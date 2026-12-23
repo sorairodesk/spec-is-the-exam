@@ -11,6 +11,14 @@ from n1.web.pages.prof_review import ITEM_LABELS
 from n1.web.strings import t
 
 
+def _as_int(value: Any) -> int | None:
+    """合計の表示用。整数に読めない入力（"--1" など）は数えない。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def points_form(view: dict, exam_version_id: str, *, values: Mapping[str, Any] | None = None) -> Raw:
     if not view.get("items") or view.get("points") is None:
         return Raw(hint(t("prof_points_v1")))
@@ -24,7 +32,7 @@ def points_form(view: dict, exam_version_id: str, *, values: Mapping[str, Any] |
             f'<td><input class="input" type="number" min="0" step="1" name="{e(item)}" value="{e(shown.get(item, ""))}"'
             f'{"" if editable else " disabled"} aria-label="{e(label)}"></td>'
             f'<td class="hint">{e(t("prof_points_default"))} {e(view["default"][item])}</td></tr>')
-    total = sum(int(v) for v in shown.values() if str(v).lstrip("-").isdigit())
+    total = sum(n for n in (_as_int(v) for v in shown.values()) if n is not None)
     rows.append(f'<tr><th>{e(t("prof_points_total"))}</th><td class="num">{e(total)} / 100</td><td></td></tr>')
     notes = hint(t("prof_points_sum_note"))
     if not editable:

@@ -63,7 +63,8 @@ def reason_known(raw: str) -> bool:
     return _translate(raw) is not None
 
 
-def _translate(raw: str) -> str | None:
+def _single(raw: str) -> str | None:
+    """「、」でつながっていない 1 件（または 1 つの Quiz の複数の Q）を訳す。"""
     one = _one(raw)
     if one is not None:
         return one
@@ -76,8 +77,26 @@ def _translate(raw: str) -> str | None:
                 return None
             parts.append(t("prof_why_quiz_part", part=pm[1]))
         return t("prof_why_quiz_parts", n=m[1], parts=", ".join(dict.fromkeys(parts)))
-    if "、" in raw:  # total() が理由を「、」でつないだもの
-        pieces = [_translate(p) for p in raw.split("、")]
+    return None
+
+
+def _groups(raw: str) -> list[str]:
+    """「、」で分け、`Quiz n:` で始まる塊の後ろの Q だけの断片は、その塊に戻す。"""
+    groups: list[str] = []
+    for piece in raw.split("、"):
+        if groups and _QUIZ_PREFIX.match(groups[-1]) and _QUIZ_PART.match(piece):
+            groups[-1] += "、" + piece
+        else:
+            groups.append(piece)
+    return groups
+
+
+def _translate(raw: str) -> str | None:
+    one = _single(raw)
+    if one is not None:
+        return one
+    if "、" in raw:  # total() が理由を「、」でつないだもの（Quiz が複数でもよい）
+        pieces = [_single(p) for p in _groups(raw)]
         if all(p is not None for p in pieces):
             return "; ".join(dict.fromkeys(p for p in pieces if p))
     return None

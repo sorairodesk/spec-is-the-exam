@@ -34,6 +34,7 @@ EN: dict[str, str] = {
     "m8_sha_original": "Quiz original SHA",
     "m8_sha_none": "Not recorded",
     "m8_summary_head": "Reference medians (not scored, not ranked)",
+    "m8_summary_exam": "Exam version {exam}",
     "m8_summary_source": "Source",
     "m8_summary_metric": "Measure",
     "m8_summary_n": "Valid n",

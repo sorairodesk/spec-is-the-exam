@@ -180,11 +180,13 @@ class ReviewTest(V2Base):
         self.assertEqual(post("/ui/roster/a1/ready", {}).status, 303)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("READY", 7))
         page = self.get("p1", "/ui/roster/a1").text
-        self.assertNotRegex(page, r"<button[^>]*disabled>Finalize")
+        # M9 の分類が無いうちは、READY でも Finalize を押せない（理由つき）
+        self.assertRegex(page, r"<button[^>]*disabled>Finalize")
         # M8・M9 の行が無いうちは L5 が 409 にし、画面はエラー画面で見せる
         r = post("/ui/roster/a1/finalize", {}, revision="7")
         self.assertEqual(r.status, 409, r.text)
         L5.add_day4_rows(self.conn, "a1")
+        self.assertNotRegex(self.get("p1", "/ui/roster/a1").text, r"<button[^>]*disabled>Finalize")
         r = post("/ui/roster/a1/finalize", {}, revision="7")
         self.assertEqual(r.status, 303, r.text)
         self.assertEqual(L5.state_of(self.conn, "a1"), ("FINAL", 8))
@@ -269,8 +271,8 @@ class InputsThroughScreensTest(V2Base):
         self.assertEqual(location, "/ui/")
         fields["back"] = "/ui/roster/a1"
         r = self.post("/ui/exam_versions/ev1/m9/batches", fields, revision="1")
-        if r.status == 303:
-            self.assertEqual({k.lower(): v for k, v in r.headers}.get("location"), "/ui/roster/a1")
+        self.assertEqual(r.status, 303, r.text)
+        self.assertEqual({k.lower(): v for k, v in r.headers}.get("location"), "/ui/roster/a1")
 
 
 class PointsTest(V2Base):
