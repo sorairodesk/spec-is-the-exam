@@ -88,7 +88,40 @@ G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）�
 | L3 | `layer/L3-review-fix2` | `src/n1/specgate/`（`decisions.py` を除く）、`src/n1/api/routes_spec.py`、`tests/l3/` |
 | L5 | `layer/L5-review-fix2` | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`src/n1/core/schema.d/` の L5 のファイル、`tests/l5/` |
 | L6（学生・教授・予約を1担当） | `layer/L6-review-fix2` | `src/n1/web/`、`src/n1/api/ui/`、`src/n1/booking/`、`tests/l6/` |
-| L2 | `layer/L2-load-flake`（#56 の続き。承認まで統合しない） | `src/n1/runner/`、`tests/l2/` |
+| L2 | `layer/L2-load-flake`（#56 の続き。12/23 15:10 に承認済み。`integration` に取り込む） | `src/n1/runner/`、`tests/l2/` |
 | L7（Opus） | `layer/L7-review-fix2` | `acceptance/`、`docs/reports/acceptance-*.md` |
 
 podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は修正の統合後に別に行う。
+
+上の修正を統合したあとの追加（`766aeb1` から切る。仕様は `interfaces.md` §9.16）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L5・L6（1担当、Sonnet） | `layer/L5-m9-readings` | `src/n1/grading/readings.py`、`src/n1/grading/machine.py`（D3 の読み出しだけ）、`src/n1/core/schema.d/70-readings.sql`、`src/n1/web/`、`src/n1/api/ui/`、`tests/l5/`、`tests/l6/` |
+
+M9 の統合後の追加（`3cd77b5` から切る。仕様は `interfaces.md` §9.17）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L3・L6（1担当、Sonnet） | `layer/L3-p1-compare` | `src/n1/specgate/service.py`、`src/n1/api/`（P1 側の Run を学生に出さない処理に限る）、`src/n1/web/`、`tests/l3/`、`tests/l5/`（比較の読み出しのテストの追加だけ）、`tests/l6/` |
+| L7（Opus、実装とは別） | `layer/L7-p1-compare` | `acceptance/` |
+
+利用者の決定（12/23 15:10）を受けた検収の実行器の修正（完了。#74）。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L7（Opus、実装とは別） | `layer/L7-decisions` | `acceptance/` |
+
+## 7. 12/23 夜の修正の回の割当（排他。§1・§5・§6 より優先）
+
+#56・#65〜#74 に付いた自動レビューの指摘を直す。採否は `interfaces.md` §9.18。各担当は最新の `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L0（Sonnet） | `layer/L0-proposals-guard2` | `materials/tools/build_proposals.py` と、そのテスト |
+| L2（Sonnet） | `layer/L2-review-fix3` | `src/n1/runner/`、`tests/l2/` |
+| L3（Sonnet） | `layer/L3-review-fix3` | `src/n1/specgate/`（`decisions.py` を除く）、`tests/l3/` |
+| L5・L6（1担当、Sonnet） | `layer/L6-review-fix3` | `src/n1/grading/readings.py`、`tests/l5/`（読了と D2 のテストだけ）、`src/n1/web/`、`src/n1/api/ui/`、`tests/l6/` |
+| L7（Opus、実装とは別） | `layer/L7-review-fix3` | `acceptance/` |
+
+podman を使うテストは L2 だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
