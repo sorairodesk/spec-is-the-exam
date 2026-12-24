@@ -25,6 +25,57 @@ VOLATILE = re.compile(r'(?<=<input type="hidden" name="request_id" value=")ui-[0
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
+# 中身を文字として扱う要素。noscript は、スクリプトが有効なブラウザに合わせる
+RAW_TEXT = ("script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript")
+
+# 以下は、終了タグの省略を HTML の仕様（Tree construction）に沿って補うための分類
+FORMATTING = set("a b big code em font i nobr s small strike strong tt u".split())
+CELLS = {"td", "th", "caption"}
+SCOPE = CELLS | {"html", "table", "template", "applet", "marquee", "object"}  # 外側の要素を、中の終了タグでは閉じられない
+MARKERS = SCOPE - {"html", "table"}  # 閉じると、中の書式の要素（b など）も終わる
+CLOSES_P = set("""address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form
+    h1 h2 h3 h4 h5 h6 header hgroup hr li listing main menu nav ol p plaintext pre search section summary table ul xmp""".split())
+SPECIAL = CLOSES_P | SCOPE | set("""body button colgroup frameset head iframe noembed noframes noscript script select style
+    tbody textarea tfoot thead title tr""".split())
+# 開始タグが来ると閉じる、表の中の要素
+_ROWS = CELLS | {"colgroup", "tr"}
+_SECTIONS = _ROWS | {"tbody", "thead", "tfoot"}
+CLOSES_IN_TABLE = {"td": _ROWS - {"tr"}, "th": _ROWS - {"tr"}, "tr": _ROWS,
+                   **dict.fromkeys(("tbody", "thead", "tfoot", "caption", "colgroup"), _SECTIONS)}
+# 直前の要素がこれなら閉じる
+CLOSES_LAST = {"option": {"option"}, "optgroup": {"option", "optgroup"}, "rt": {"rt", "rp"}, "rp": {"rt", "rp"}}
+
+CSS_WIDE = {"inherit", "initial", "unset", "revert", "revert-layer"}
+DISPLAY = CSS_WIDE | set("""block inline flow flow-root flex grid table ruby list-item contents run-in math inline-block inline-flex
+    inline-grid inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column-group
+    table-column table-caption ruby-base ruby-text ruby-base-container ruby-text-container -webkit-box -webkit-inline-box""".split())
+_NUMBER = re.compile(r"([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)%?")
+VALID = {
+    "display": lambda v: v == "none" or bool(v) and set(v.split()) <= DISPLAY,
+    "visibility": lambda v: v in CSS_WIDE | {"visible", "hidden", "collapse"},
+    "opacity": lambda v: v in CSS_WIDE or _NUMBER.fullmatch(v) is not None,
+    "content-visibility": lambda v: v in CSS_WIDE | {"visible", "auto", "hidden"},
+}
+
+
+def _style(text: str) -> dict[str, str]:
+    """style 属性のうち、表示に関わるプロパティの有効な値。!important が優先し、同じ優先度なら後の宣言が勝つ。
+
+    ブラウザは無効な値の宣言を捨てる。var() など、ここで分からない値も捨てる。
+    """
+    found: dict[str, tuple[bool, str]] = {}
+    text = re.sub(r"/\*.*?(\*/|$)", " ", text, flags=re.S)
+    # 引用符と括弧の中の ; では区切らない
+    for decl in re.findall(r"""(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;])+""", text):
+        key, _, value = decl.partition(":")
+        key = key.strip().lower()
+        value, important = re.subn(r"!\s*important\s*$", "", value.lower())
+        value = value.strip()
+        if key in VALID and VALID[key](value) and (important or not found.get(key, (False, ""))[0]):
+            found[key] = (bool(important), value)
+    return {k: v for k, (_, v) in found.items()}
+
+
 class _Element:
     """開いている1つの要素が、中の欄を見えなくするか、操作できなくするか。
 
@@ -34,24 +85,70 @@ class _Element:
     """
 
     def __init__(self, tag: str, a: dict):
-        style = [(k.strip().lower(), v.replace("!important", "").strip().lower())
-                 for k, _, v in (x.partition(":") for x in (a.get("style") or "").split(";"))]
+        style = _style(a.get("style") or "")
+        opacity = _NUMBER.fullmatch(style.get("opacity", ""))
         self.tag = tag
         self.blocks = (bool({"hidden", "inert", "popover"} & set(a)) or tag == "template" or (tag == "dialog" and "open" not in a)
-                       or bool({("display", "none"), ("content-visibility", "hidden")} & set(style))
-                       or any(k == "opacity" and re.fullmatch(r"0+(\.0*)?%?|\.0+%?", v) for k, v in style))
-        # visibility だけは、中の要素が visible に戻せる
-        seen = [v for k, v in style if k == "visibility" and v in ("visible", "hidden", "collapse")]
-        self.visible = None if not seen else set(seen) == {"visible"}
+                       or style.get("display") == "none" or style.get("content-visibility") == "hidden"
+                       or (opacity is not None and float(opacity[1]) <= 0))
+        # visibility だけは、中の要素が visible に戻せる。None は親から受け継ぐ
+        self.visible = {"visible": True, "initial": True, "hidden": False, "collapse": False}.get(style.get("visibility"))
         self.closed = tag == "details" and "open" not in a
         self.disabled = tag == "fieldset" and "disabled" in a
         self.legend = None  # 最初の legend。無効な fieldset でも、この中の欄だけは使える
 
 
 class _Forms(HTMLParser):
+    """送り先が action のフォームと、その欄を集める。
+
+    終了タグの省略は補うが、完全な HTML パーサーではない。補いきれない入れ違いは、隠れている側に倒す。
+    """
+
+    CDATA_CONTENT_ELEMENTS = RAW_TEXT  # 中のタグを通知させない
+
     def __init__(self, action: str):
         super().__init__()
         self.action, self.forms, self.typed, self._open, self._stack = action, [], [], None, []
+
+    def _find(self, tags, stop) -> int | None:
+        """tags のどれかである、いちばん内側の要素の位置。先に stop の要素に当たれば None。"""
+        for i in range(len(self._stack) - 1, -1, -1):
+            if self._stack[i].tag in tags:
+                return i
+            if self._stack[i].tag in stop:
+                return None
+        return None
+
+    def _close(self, i: int) -> None:
+        """i 番目の要素を、中の要素ごと閉じる。閉じ忘れた書式の要素（b など）は、ブラウザが続きで開き直すので残す。"""
+        keep = []
+        for x in self._stack[i:]:
+            if x.tag in MARKERS:
+                break
+            if x.tag in FORMATTING:
+                keep.append(x)
+        self._stack[i:] = keep
+
+    def _close_implied(self, tag: str) -> None:
+        """開始タグ tag が来たときに、終了タグがなくても閉じる要素を閉じる。"""
+        if tag in ("li", "dt", "dd"):
+            i = self._find({"li"} if tag == "li" else {"dt", "dd"}, SPECIAL - {"address", "div", "p"})
+            if i is not None:
+                self._close(i)
+        if tag in CLOSES_P:
+            i = self._find({"p"}, SCOPE | {"button"})
+            if i is not None:
+                self._close(i)
+        if tag in CLOSES_IN_TABLE:
+            while (i := self._find(CLOSES_IN_TABLE[tag], {"table", "template"})) is not None:
+                self._close(i)
+        if self._stack and self._stack[-1].tag in CLOSES_LAST.get(tag, ()):
+            self._close(len(self._stack) - 1)
+            if tag == "optgroup" and self._stack and self._stack[-1].tag == "optgroup":
+                self._close(len(self._stack) - 1)
+
+    def _in_template(self) -> bool:
+        return any(x.tag == "template" for x in self._stack)
 
     def _disabled(self) -> bool:
         """無効な fieldset の中か。中の欄は、入力も送信もできない。"""
@@ -64,9 +161,12 @@ class _Forms(HTMLParser):
         return not any(x.blocks for x in path) and (not visible or visible[-1])
 
     def handle_starttag(self, tag, attrs):
+        self._close_implied(tag)
         a, parent = dict(attrs), self._stack[-1] if self._stack else None
         me = _Element(tag, a)
-        if tag == "form":
+        if self._in_template():
+            pass  # 画面に出ない部品なので、フォームも欄も数えない
+        elif tag == "form":
             self._open = {} if a.get("action") == self.action and (a.get("method") or "").lower() == "post" else None
             if self._open is not None:
                 self.forms.append(self._open)
@@ -86,15 +186,26 @@ class _Forms(HTMLParser):
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)  # HTML では <div/> と書いても閉じない
+        if tag in RAW_TEXT:
+            self.set_cdata_mode(tag)
 
     def handle_endtag(self, tag):
-        if tag == "form":
+        if tag == "form" and not self._in_template():
             self._open = None
-        # 同じ名前の、いちばん内側の1つだけを閉じる。閉じ忘れや入れ違いがあれば、隠れている側に倒れる
-        for i in range(len(self._stack) - 1, -1, -1):
-            if self._stack[i].tag == tag:
+            i = self._find({"form"}, SCOPE)
+            if i is not None:
+                del self._stack[i]  # フォームだけを閉じ、中で開いたままの要素は残す
+        elif tag in SPECIAL:
+            in_table = tag in CLOSES_IN_TABLE or tag == "table"
+            i = self._find({tag}, {"table", "template"} if in_table else SCOPE | {"p": {"button"}, "li": {"ol", "ul"}}.get(tag, set()))
+            if i is not None:
+                self._close(i)
+        elif (i := self._find({tag}, SCOPE if tag in FORMATTING else SPECIAL)) is not None:
+            if any(x.tag in SPECIAL for x in self._stack[i:]):
+                del self._stack[i]  # <b><p></b> の p は開いたまま残る
+            else:
+                self._close(i + 1)
                 del self._stack[i]
-                break
 
 
 def _parsed(page, att: str) -> _Forms:
