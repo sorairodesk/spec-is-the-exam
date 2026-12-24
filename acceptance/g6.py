@@ -580,7 +580,10 @@ def same_change(old: str, new: str, before: str, after: str) -> bool:
     行の全体を比べるので、呼び出し先や位置引数だけが違う行も外れる。
     """
     shown, want = ([one_statement(x) for x in pair] for pair in ((before, after), (old, new)))
-    return None not in shown + want and [ast.dump(x) for x in shown] == [ast.dump(x) for x in want]
+    # 構文木では elif を if として読むので、元の見出しがどちらだったかは別に比べる
+    elifs = [[re.match(r"\s*elif\b", x) is not None for x in pair] for pair in ((before, after), (old, new))]
+    return (None not in shown + want and elifs[0] == elifs[1]
+            and [ast.dump(x) for x in shown] == [ast.dump(x) for x in want])
 
 
 def solve(problem: dict, templates: list[dict]) -> dict:
