@@ -21,30 +21,80 @@ BAD_MINUTES = {"601": "601", "空": "", "文字": "abc", "負の数": "-1", "小
 VOLATILE = re.compile(r'(?<=<input type="hidden" name="request_id" value=")ui-[0-9a-f]{32}(?=")')
 
 
+# 終了タグがなく、中に要素を持たない要素
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+class _Element:
+    """開いている1つの要素が、中の欄を見えなくするか、操作できなくするか。
+
+    見るのは属性と style 属性だけ。CSS ファイルのクラスによる非表示は分からない。
+    閉じた details の中の欄は、教授が見出しを押せば開いて入力できるので、書き換えられる欄に数える。
+    ただし見出し（summary）が隠れていれば開けないので、数えない（_Forms で判定する）。
+    """
+
+    def __init__(self, tag: str, a: dict):
+        style = [(k.strip().lower(), v.replace("!important", "").strip().lower())
+                 for k, _, v in (x.partition(":") for x in (a.get("style") or "").split(";"))]
+        self.tag = tag
+        self.blocks = (bool({"hidden", "inert", "popover"} & set(a)) or tag == "template" or (tag == "dialog" and "open" not in a)
+                       or bool({("display", "none"), ("content-visibility", "hidden")} & set(style))
+                       or any(k == "opacity" and re.fullmatch(r"0+(\.0*)?%?|\.0+%?", v) for k, v in style))
+        # visibility だけは、中の要素が visible に戻せる
+        seen = [v for k, v in style if k == "visibility" and v in ("visible", "hidden", "collapse")]
+        self.visible = None if not seen else set(seen) == {"visible"}
+        self.closed = tag == "details" and "open" not in a
+        self.disabled = tag == "fieldset" and "disabled" in a
+        self.legend = None  # 最初の legend。無効な fieldset でも、この中の欄だけは使える
+
+
 class _Forms(HTMLParser):
     def __init__(self, action: str):
         super().__init__()
-        self.action, self.forms, self.typed, self._open, self._off = action, [], [], None, 0
+        self.action, self.forms, self.typed, self._open, self._stack = action, [], [], None, []
+
+    def _disabled(self) -> bool:
+        """無効な fieldset の中か。中の欄は、入力も送信もできない。"""
+        return any(x.disabled and not any(x.legend is y for y in self._stack) for x in self._stack)
+
+    @staticmethod
+    def _shown(path: list[_Element]) -> bool:
+        """並びの最後の要素が、見えて操作できるか。"""
+        visible = [x.visible for x in path if x.visible is not None]
+        return not any(x.blocks for x in path) and (not visible or visible[-1])
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
+        a, parent = dict(attrs), self._stack[-1] if self._stack else None
+        me = _Element(tag, a)
         if tag == "form":
             self._open = {} if a.get("action") == self.action and (a.get("method") or "").lower() == "post" else None
             if self._open is not None:
                 self.forms.append(self._open)
                 self.typed.append(set())
-        elif tag == "fieldset":  # 無効な fieldset の中の欄も、入力も送信もできない
-            self._off += bool(self._off or "disabled" in a)
-        elif self._open is not None and tag in ("input", "button") and a.get("name") and "disabled" not in a and not self._off:
+        elif tag == "legend" and parent and parent.tag == "fieldset" and parent.legend is None:
+            parent.legend = me
+        elif tag == "summary" and parent and parent.closed and not self._shown([*self._stack, me]):
+            parent.blocks = True
+        elif self._open is not None and tag in ("input", "button") and a.get("name") and "disabled" not in a and not self._disabled():
+            # 見えない欄も送信はされるので、フォームの値には残す
             self._open[a["name"]] = a.get("value") or ""
-            if tag == "input" and (a.get("type") or "text").lower() in ("text", "number") and not {"readonly", "hidden"} & set(a):
+            if (tag == "input" and (a.get("type") or "text").lower() in ("text", "number") and "readonly" not in a
+                    and self._shown([*self._stack, me])):
                 self.typed[-1].add(a["name"])
+        if tag not in VOID:
+            self._stack.append(me)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)  # HTML では <div/> と書いても閉じない
 
     def handle_endtag(self, tag):
         if tag == "form":
             self._open = None
-        elif tag == "fieldset":
-            self._off = max(0, self._off - 1)
+        # 同じ名前の、いちばん内側の1つだけを閉じる。閉じ忘れや入れ違いがあれば、隠れている側に倒れる
+        for i in range(len(self._stack) - 1, -1, -1):
+            if self._stack[i].tag == tag:
+                del self._stack[i]
+                break
 
 
 def _parsed(page, att: str) -> _Forms:
@@ -137,10 +187,11 @@ class Readings:
             self.d.att, r["professor_id"])]
         c.eq(f"{n}: 閲覧の記録は、その授業の教授のもの", ["professor"], roles)
         self.unchanged("初回閲覧", before)
+        self.same_for_student("教授の初回の閲覧", student)  # 開き直すと消える漏れもあるので、開き直す前に比べる
         self.page()
         c.true(f"{n}: 開き直しても、初回閲覧の行と時刻が変わらない", rows and self.views() == rows, {"rows": len(self.views())})
         self.unchanged("初回閲覧と開き直し", before)
-        self.same_for_student("教授の閲覧", student)
+        self.same_for_student("教授の閲覧と開き直し", student)
 
     def refused(self, when: str) -> None:
         """分類の前と対象外の答案では、読了を記録できないこと。"""
