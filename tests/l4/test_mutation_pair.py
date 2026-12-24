@@ -73,6 +73,16 @@ class BuildQuizPairTest(unittest.TestCase):
                     build_quiz_pair(files, t, runner=runner)
                 self.assertEqual(cm.exception.reason, "worker_infra_error")
 
+    def test_mutant_infra_error_is_checked_before_original_contract(self):
+        # 原版が上限超過・契約不一致・未決のどれでも、並行して実行した変異版の infra_error を見落とさない
+        yes = ("original", "MUT-C2-A2-01-YES")
+        for outcome in ("case_timeout", "case_memory", "fail", "case_output_limit"):
+            with self.subTest(outcome=outcome):
+                t, files, runner = setup(overrides={yes: outcome}, status={"mutant": "infra_error"})
+                with self.assertRaises(PreparationPending) as cm:
+                    build_quiz_pair(files, t, runner=runner)
+                self.assertEqual(cm.exception.reason, "worker_infra_error")
+
     def test_runs_not_comparable(self):
         t, files, runner = setup(digest={"mutant": "sha256:other"})
         with self.assertRaises(PreparationPending):
@@ -179,6 +189,22 @@ class ChooseTest(unittest.TestCase):
         runner = FakeRunner(t, versions, overrides={("student", "MUT-C2-A2-01-YES"): "fail"})
         pair = choose_quiz_pair(student, [t], READ, runner=runner)
         self.assertEqual((pair.source, pair.fallback_reason), ("reference", "p2_contract_fail"))
+
+    def test_reference_mutant_infra_error_is_checked_before_original_contract(self):
+        t = template("MUT-C2-A2-01")
+        ref = reference_files("c2")
+        _, ref_mut = T.mutate_files(t.transform, ref)
+        student = {"library_submission.py": ref["library_submission.py"] + b"\n# student\n"}
+        versions = {SHA(ref["library_submission.py"]): "original", SHA(ref_mut["library_submission.py"]): "mutant",
+                    SHA(student["library_submission.py"]): "student"}
+        for outcome in ("case_timeout", "case_memory", "fail"):
+            with self.subTest(outcome=outcome):
+                runner = FakeRunner(t, versions, status={"mutant": "infra_error"},
+                                    overrides={("student", "MUT-C2-A2-01-YES"): "fail",
+                                               ("original", "MUT-C2-A2-01-YES"): outcome})
+                with self.assertRaises(PreparationPending) as cm:
+                    choose_quiz_pair(student, [t], READ, runner=runner)
+                self.assertEqual(cm.exception.reason, "worker_infra_error")
 
     def test_no_candidates(self):
         with self.assertRaises(PreparationPending):
