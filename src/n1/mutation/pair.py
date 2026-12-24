@@ -212,8 +212,11 @@ def build_quiz_pair(p2_code_files: dict[str, bytes], template: MutationTemplate,
     if made is not None:
         jobs.append((mut_id, made[1]))
     runs = _run_both(runner, jobs, scripts, limits_id)
-    orig = runs[orig_id]
+    orig, mutant = runs[orig_id], runs.get(mut_id)
+    # 実行した Run に infra_error があれば、契約の判定より先に準備保留にする（interfaces §9.20）
     _check_run(orig, "original")
+    if mutant is not None:
+        _check_run(mutant, "mutant")
 
     # 1. 原版の契約（YES・NO 入力）
     contract = {r: _verdict(orig, template.cases[r], "original") for r in ("yes", "no")}
@@ -237,8 +240,6 @@ def build_quiz_pair(p2_code_files: dict[str, bytes], template: MutationTemplate,
                                 orig_id, None)
 
     # 3. 変異後の検証
-    mutant = runs[mut_id]
-    _check_run(mutant, "mutant")
     if orig.image_digest != mutant.image_digest or orig.limits_id != mutant.limits_id:
         raise PreparationPending("runs_not_comparable", {"image": (orig.image_digest, mutant.image_digest),
                                                           "limits": (orig.limits_id, mutant.limits_id)})
