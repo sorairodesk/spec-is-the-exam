@@ -49,10 +49,17 @@ Requires Python 3.12 or later and a full git clone (the demo reads course materi
 To look at the screens without podman (no student code is executed):
 
 ```sh
-mkdir -m 700 -p /tmp/spec-exam-data
-PYTHONPATH=src python3 -m n1.api.serve --data /tmp/spec-exam-data --port 8765 --runner fake
+DATA="$(mktemp -d)"   # a new private directory for this run
+PYTHONPATH=src python3 -m n1.api.serve --data "$DATA" --port 8765 --runner fake
+```
+
+The server stays in the foreground. In another terminal, check that it is up:
+
+```sh
 curl http://127.0.0.1:8765/healthz   # {"ok": true}
 ```
+
+To keep the data, pass a directory under your own home to `--data` instead.
 
 Open `http://127.0.0.1:8765/` and use the demo sign-in as a student or a professor.
 
