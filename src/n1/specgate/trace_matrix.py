@@ -253,6 +253,7 @@ class _Modules:
         self._steps = 0
         self._scanned = 0
         self._exhausted = False
+        self._stores: dict[ast.AST, tuple] = {}  # _stored_names の結果（ノードごとに1度だけ走査する）
 
     def tree(self, path: str) -> ast.Module | None:
         if path not in self._trees:
@@ -353,14 +354,17 @@ class _Modules:
             if self._tick(ns):
                 return False
             jumped = False
+            self._untracked(ns, *_header_exprs(node))
             if isinstance(node, ast.If):
                 jumped = self._branch(ns, node)
             elif isinstance(node, _TRY_TYPES):
                 jumped = self._try(ns, node)
             elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
                 jumped = self._loop(ns, node)
-            elif isinstance(node, ast.With):
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
                 jumped = self._with(ns, node)
+            elif isinstance(node, ast.Match):
+                jumped = self._match(ns, node)
             elif isinstance(node, (ast.Break, ast.Continue)):
                 if ns.loops:
                     ns.loops[-1] = ns.loops[-1] or isinstance(node, ast.Break)
@@ -372,6 +376,8 @@ class _Modules:
             elif isinstance(node, ast.AugAssign):
                 if isinstance(node.target, ast.Name) and node.target.id == "__all__":
                     self._extend_all(ns, node.value, ns.all_list is not None)
+                else:
+                    self._untracked(ns, node.target)
             elif isinstance(node, ast.ImportFrom):
                 self._from_import(ns, node)
             elif isinstance(node, ast.Import):
@@ -381,22 +387,64 @@ class _Modules:
                     if isinstance(t, ast.Name):
                         ns.names.pop(t.id, None)
                         self._record(ns, t.id, None)
+                    else:
+                        self._untracked(ns, t)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 self._call(ns, node.value)
             if jumped:
                 return True
         return False
 
-    def _with(self, ns: _NS, node: ast.With) -> bool:
-        if not ns.loops:  # ループの外には break・continue がない
-            return self._run(ns, node.body)
+    def _untracked(self, ns: _NS, *nodes: ast.AST, reason: str = "追っていない構文で束縛される") -> None:
+        """個別に追っていない構文の束縛・削除を、不明な束縛として記録する唯一の入口。"""
+        for node in nodes:
+            names = self._stores.get(node)
+            if names is None:
+                names = self._stores[node] = _stored_names(node)
+            if not names:
+                continue
+            if self._scan(ns, len(names)):
+                self._drop(ns)
+                return
+            for name in names:
+                if name is None:
+                    self._taint(ns, "globals()[...] の代入先を静的に決められない")
+                elif name == "__all__":
+                    ns.all_list, ns.all_dynamic = None, True
+                    self._record(ns, "__all__", None)
+                else:
+                    self._bind(ns, name, _Bind("unknown", reason=reason))
+
+    def _with(self, ns: _NS, node: ast.With | ast.AsyncWith) -> bool:
+        """コンテキストマネージャーは例外を握りつぶすことがあるので、本体の途中で後ろへ進む道も合わせる。"""
         before = self._state(ns)
         if not self._load(ns, before):
             return False
-        if not self._run(ns, node.body):
-            return False
-        # コンテキストマネージャーが例外を握りつぶすと後ろへ進むので、抜けると決めつけない
-        self._join(ns, before, self._state(ns))
+        ns.journals.append({})
+        for item in node.items:
+            self._untracked(ns, item.context_expr)
+            if item.optional_vars is not None:
+                self._untracked(ns, item.optional_vars)
+        self._run(ns, node.body)
+        journal = self._close_journal(ns)
+        self._handler_entry(ns, before, self._state(ns), journal)
+        return False  # 握りつぶすと後ろへ進むので、抜けると決めつけない
+
+    def _match(self, ns: _NS, node: ast.Match) -> bool:
+        """どの case を通るか（どれも通らないか）は決めない。"""
+        # 捕捉は guard が偽でも束縛が残るので、分岐の前にまとめて不明にする
+        for case in node.cases:
+            self._untracked(ns, case.pattern)
+            if case.guard is not None:
+                self._untracked(ns, case.guard)
+        before = self._state(ns)
+        paths = [before]
+        for case in node.cases:
+            if not self._load(ns, before):
+                return False
+            if not self._run(ns, case.body):
+                paths.append(self._state(ns))
+        self._merge_states(ns, paths)
         return False
 
     # ---- 分岐
@@ -511,6 +559,10 @@ class _Modules:
             return False
         # 外側の try かループがあれば、raise で終わる except の束縛も、後で見える
         observed = bool(ns.journals or ns.loops)
+        # finally が必ず抜けると、それより前の break は取り消されるので、finally の評価まで別に持つ
+        holds_break = bool(ns.loops and node.finalbody)
+        if holds_break:
+            ns.loops.append(False)
         ns.journals.append({})  # finally より前の全部
         ns.journals.append({})  # 本体だけ
         body_jumped = self._run(ns, node.body)
@@ -524,24 +576,31 @@ class _Modules:
             if raises and not observed:
                 continue
             self._handler_entry(ns, before, after_body, journal)
+            if handler.type is not None:
+                self._untracked(ns, handler.type)
             if not self._run_handler(ns, handler) and not raises:
                 paths.append(self._state(ns))
         whole = self._close_journal(ns)
+        pending_break = ns.loops.pop() if holds_break else False
+        finally_jumped = None  # finally の最初の評価が、どの道も抜けたか
         merged = None
         if paths and self._merge_states(ns, paths):
             merged = self._state(ns)
         # 例外が抜ける・break・continue で finally に入る道。束縛の記録と break の有無だけを使う
         if node.finalbody and (whole or merged is None):
             self._handler_entry(ns, before, after_body, whole)
-            self._run(ns, node.finalbody)
+            finally_jumped = self._run(ns, node.finalbody)
+        jumped = True
+        if merged is not None and not self._exhausted:
+            jumped = self._load(ns, merged) and self._run(ns, node.finalbody)
+            if finally_jumped is None:
+                finally_jumped = jumped
+        if pending_break and not finally_jumped:
+            ns.loops[-1] = True
         if self._exhausted:
             self._drop(ns)
             return False
-        if merged is None:
-            return True
-        if not self._load(ns, merged):
-            return False
-        return self._run(ns, node.finalbody)
+        return jumped
 
     def _handler_entry(self, ns: _NS, before: tuple, after_body: tuple, journal: dict) -> None:
         """except に入る時点の名前表。本体はどこまで進んだか分からないので、途中で変わる束縛は不明にする。"""
@@ -553,7 +612,7 @@ class _Modules:
             if name == "__all__":
                 ns.all_list, ns.all_dynamic = None, True
             elif mixed or not _same_bind(bind, before[0].get(name)):
-                self._bind(ns, name, _Bind("unknown", reason="try の途中で例外が出ると束縛が決まらない"))
+                self._bind(ns, name, _Bind("unknown", reason="try・with の途中で例外が出ると束縛が決まらない"))
 
     def _run_handler(self, ns: _NS, handler: ast.ExceptHandler) -> bool:
         """except の節。`as 名前` は節の中だけの束縛で、節を出るときに削除される。"""
@@ -593,9 +652,7 @@ class _Modules:
             ns.journals.append({})
             ns.loops.append(False)
             if not isinstance(node, ast.While):
-                for target in ast.walk(node.target):
-                    if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
-                        self._bind(ns, target.id, _Bind("unknown", reason="ループの変数"))
+                self._untracked(ns, node.target, reason="ループの変数")
             self._run(ns, node.body)
             broke = ns.loops.pop() or broke
             journal = self._close_journal(ns)
@@ -646,11 +703,14 @@ class _Modules:
                 else:
                     self._bind(ns, target.id, _Bind("assign", ns.path, node))
             elif isinstance(target, ast.Subscript) and _is_globals_call(target.value):
+                self._untracked(ns, target.slice)
                 key = target.slice
                 if isinstance(key, ast.Constant) and isinstance(key.value, str) and value is not None:
                     self._bind(ns, key.value, self._value_bind(ns, value))
                 else:
                     self._taint(ns, "globals()[...] の代入先を静的に決められない")
+            else:
+                self._untracked(ns, target)
 
     def _extend_all(self, ns: _NS, value: ast.expr | None, known: bool) -> None:
         self._record(ns, "__all__", None)
@@ -908,6 +968,59 @@ def _compile_compare(op: ast.cmpop, right: ast.expr) -> _Cond | None:
 def _is_globals_call(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "globals" \
         and not node.args and not node.keywords
+
+
+def _header_exprs(node: ast.stmt) -> list:
+    """文の束縛（代入先・定義の名前・本体）より先に評価される式。中の `:=` は不明な束縛になる。"""
+    if isinstance(node, (ast.If, ast.While)):
+        parts = [node.test]
+    elif isinstance(node, (ast.For, ast.AsyncFor)):
+        parts = [node.iter]
+    elif isinstance(node, ast.Match):
+        parts = [node.subject]
+    elif isinstance(node, (ast.Assign, ast.AugAssign)):
+        parts = [node.value]
+    elif isinstance(node, ast.AnnAssign):
+        parts = [node.annotation, node.value]
+    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        parts = [*node.decorator_list, node.args, node.returns]
+    elif isinstance(node, ast.ClassDef):
+        parts = [*node.decorator_list, *node.bases, *node.keywords]
+    elif isinstance(node, (ast.With, ast.AsyncWith, ast.Delete, ast.Import, ast.ImportFrom, *_TRY_TYPES)):
+        parts = []  # それぞれの処理で扱う
+    else:
+        parts = [node]
+    return [p for p in parts if p is not None]
+
+
+def _stored_names(root: ast.AST) -> tuple:
+    """root の評価で、モジュールの名前を束縛・削除しうる箇所の名前。
+    globals()[...] のキーを決められないときは None を含める。内包表記の変数と lambda の中は数えない。"""
+    found: dict = {}
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.comprehension):
+            stack.extend([node.iter, *node.ifs])
+            continue
+        if isinstance(node, ast.Lambda):
+            stack.append(node.args)
+            continue
+        if isinstance(node, ast.Name):
+            if not isinstance(node.ctx, ast.Load):
+                found[node.id] = None
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
+            if node.name:
+                found[node.name] = None
+        elif isinstance(node, ast.MatchMapping):
+            if node.rest:
+                found[node.rest] = None
+        elif (isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load)
+              and _is_globals_call(node.value)):
+            key = node.slice
+            found[key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) else None] = None
+        stack.extend(ast.iter_child_nodes(node))
+    return tuple(found)
 
 
 def _add_definition(code: _Code, exported: str, file: str, node: ast.AST) -> None:
