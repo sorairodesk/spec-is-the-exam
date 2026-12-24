@@ -323,10 +323,17 @@ class _Modules:
         ns.uncertain = ns.uncertain or "探索量の上限を超えた"
 
     def _bind(self, ns: _NS, name: str, bind: _Bind, *, record: bool = True) -> None:
+        if name == "__all__":  # 値を追えるのは、直接の代入と append・extend だけ
+            self._lose_all(ns)
+            return
         self._seq += 1
         ns.names[name] = _Bind(bind.kind, bind.file, bind.node, bind.reason, self._seq, bind.origin)
         if record:
             self._record(ns, name, ns.names[name])
+
+    def _lose_all(self, ns: _NS) -> None:
+        ns.all_list, ns.all_dynamic = None, True
+        self._record(ns, "__all__", None)
 
     @staticmethod
     def _record(ns: _NS, name: str, bind: _Bind | None, mixed: bool = False) -> None:
@@ -385,6 +392,8 @@ class _Modules:
             elif isinstance(node, ast.Delete):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
+                        if t.id == "__all__":
+                            self._lose_all(ns)
                         ns.names.pop(t.id, None)
                         self._record(ns, t.id, None)
                     else:
@@ -395,12 +404,17 @@ class _Modules:
                 return True
         return False
 
+    def _stored(self, node: ast.AST) -> tuple:
+        names = self._stores.get(node)
+        if names is None:
+            names = self._stores[node] = _stored_names(node)
+        return names
+
     def _untracked(self, ns: _NS, *nodes: ast.AST, reason: str = "追っていない構文で束縛される") -> None:
-        """個別に追っていない構文の束縛・削除を、不明な束縛として記録する唯一の入口。"""
+        """名前空間への書き込みを記録する唯一の入口（式の中のどこで起きても、ここを通す）。
+        対象の名前が定まればその名前を、定まらなければ全部の名前と __all__ を不明にする。"""
         for node in nodes:
-            names = self._stores.get(node)
-            if names is None:
-                names = self._stores[node] = _stored_names(node)
+            names = self._stored(node)
             if not names:
                 continue
             if self._scan(ns, len(names)):
@@ -408,10 +422,7 @@ class _Modules:
                 return
             for name in names:
                 if name is None:
-                    self._taint(ns, "globals()[...] の代入先を静的に決められない")
-                elif name == "__all__":
-                    ns.all_list, ns.all_dynamic = None, True
-                    self._record(ns, "__all__", None)
+                    self._taint(ns, "名前空間への書き込み先を静的に決められない")
                 else:
                     self._bind(ns, name, _Bind("unknown", reason=reason))
 
@@ -569,17 +580,25 @@ class _Modules:
         journal = self._close_journal(ns)
         after_body = self._state(ns)
         paths = []  # try の後ろへ進む道の名前表
+        # 型式は、一致しなくても順に評価される。束縛は後ろの節と、どれにも一致しない道にも残る
+        types: list[ast.expr] = []
         if not body_jumped and self._load(ns, after_body) and not self._run(ns, node.orelse):
             paths.append(self._state(ns))
         for handler in node.handlers:
+            if handler.type is not None and self._stored(handler.type):
+                types.append(handler.type)
             raises = bool(handler.body) and isinstance(handler.body[-1], ast.Raise)
             if raises and not observed:
                 continue
             self._handler_entry(ns, before, after_body, journal)
-            if handler.type is not None:
-                self._untracked(ns, handler.type)
+            self._untracked(ns, *types)
             if not self._run_handler(ns, handler) and not raises:
                 paths.append(self._state(ns))
+        if types:  # どの節にも一致せず例外が抜ける道。記録にだけ残し、名前表は戻す
+            state = self._state(ns)
+            if self._load(ns, state):
+                self._untracked(ns, *types)
+                self._load(ns, state)
         whole = self._close_journal(ns)
         pending_break = ns.loops.pop() if holds_break else False
         finally_jumped = None  # finally の最初の評価が、どの道も抜けたか
@@ -688,6 +707,7 @@ class _Modules:
             return
         for name in list(ns.names):
             self._bind(ns, name, _Bind("unknown", reason=reason))
+        self._lose_all(ns)
 
     # ---- 代入・__all__
 
@@ -729,8 +749,7 @@ class _Modules:
             elif func.attr == "extend" and len(call.args) == 1:
                 self._extend_all(ns, call.args[0], ns.all_list is not None)
             else:
-                ns.all_list, ns.all_dynamic = None, True
-                self._record(ns, "__all__", None)
+                self._lose_all(ns)
         elif isinstance(func, ast.Attribute) and func.attr == "update" and _is_globals_call(func.value):
             if len(call.args) == 1 and not call.keywords:
                 self._merge(ns, call.args[0])
@@ -780,14 +799,19 @@ class _Modules:
     def _star(self, ns: _NS, tns: _NS) -> None:
         if tns.unparsed:
             ns.unparsed = ns.unparsed or tns.unparsed
-        if tns.uncertain or tns.all_dynamic:
-            ns.uncertain = ns.uncertain or tns.uncertain or f"{tns.path} の __all__ を静的に決められない"
-        if tns.all_dynamic:
+        if tns.all_dynamic:  # どの名前が入ってくるか分からないので、いまの名前は全部上書きされうる
+            self._taint(ns, tns.uncertain or f"{tns.path} の __all__ を静的に決められない")
             return
+        if tns.uncertain:
+            ns.uncertain = ns.uncertain or tns.uncertain
         if self._scan(ns, len(tns.names) if tns.all_list is None else len(tns.all_list)):
             return
         if tns.all_list is not None:
             names = [n for n in tns.all_list if n in tns.names]
+            if tns.uncertain:  # 名前表に載らない名前も、__all__ にあれば入ってくる
+                for name in tns.all_list:
+                    if name not in tns.names:
+                        self._bind(ns, name, _Bind("unknown", reason=tns.uncertain))
         else:
             names = [n for n in tns.names if not n.startswith("_")]
         if self._tick(ns, len(names)):
@@ -965,9 +989,89 @@ def _compile_compare(op: ast.cmpop, right: ast.expr) -> _Cond | None:
     return None
 
 
-def _is_globals_call(node: ast.AST) -> bool:
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "globals" \
+def _is_globals_call(node: ast.AST, names: tuple = ("globals",)) -> bool:
+    """引数なしの globals()（names を渡せば、その名前の呼び出し）。値まで追うのは globals() だけ。"""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in names \
         and not node.args and not node.keywords
+
+
+def _is_sys_module(node: ast.AST) -> bool:
+    """`sys.modules[...]`。このモジュールでないとは言い切れないので、どれも自分とみなす。"""
+    return (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "modules" and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "sys")
+
+
+def _is_namespace(node: ast.AST, nested: bool) -> bool:
+    """モジュールの名前空間の辞書。クラス本体と lambda の中の vars()・locals() は、その中の名前空間。"""
+    if _is_globals_call(node, ("globals",) if nested else ("globals", "vars", "locals")):
+        return True
+    if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+        return _is_sys_module(node.value)
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "vars"
+            and len(node.args) == 1 and _is_sys_module(node.args[0]))
+
+
+def _const_key(node: ast.AST | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+_KEYED_WRITES = ("pop", "setdefault", "__setitem__", "__delitem__", "setitem", "delitem")
+_BULK_WRITES = ("update", "popitem", "clear", "__ior__")
+_ALL_MUTATORS = ("append", "extend", "insert", "remove", "pop", "clear", "__setitem__", "__delitem__", "__iadd__")
+
+
+def _call_writes(call: ast.Call, nested: bool) -> list:
+    """呼び出しがモジュールの名前空間に書き込む名前。定まらなければ None。"""
+    func, args = call.func, call.args
+    if isinstance(func, ast.Name):
+        if func.id in ("setattr", "delattr") and len(args) > 1 and _is_sys_module(args[0]):
+            return [_const_key(args[1])]
+        if func.id in ("exec", "eval"):
+            scope = args[1] if len(args) > 1 else next((k.value for k in call.keywords if k.arg == "globals"), None)
+            if scope is None:
+                return [] if nested else [None]
+            return [] if isinstance(scope, ast.Dict) and not scope.keys else [None]
+        return []
+    if not isinstance(func, ast.Attribute):
+        return []
+    if isinstance(func.value, ast.Name) and func.value.id == "__all__":
+        return ["__all__"] if func.attr in _ALL_MUTATORS else []
+    if func.attr not in _KEYED_WRITES + _BULK_WRITES:
+        return []
+    if _is_namespace(func.value, nested):
+        keys = args
+    elif (isinstance(func.value, ast.Name) and func.value.id in ("dict", "operator") and args
+          and _is_namespace(args[0], nested)):  # dict.update(globals(), ...)・operator.setitem(globals(), ...)
+        keys = args[1:]
+    else:
+        return []
+    if func.attr in _BULK_WRITES:
+        return [None]
+    return [_const_key(keys[0]) if keys else None]
+
+
+def _handled_by_call(call: ast.Call) -> bool:
+    """文として書いた呼び出しのうち、_Modules._call が中身まで追うもの。"""
+    func = call.func
+    if not isinstance(func, ast.Attribute):
+        return False
+    if isinstance(func.value, ast.Name) and func.value.id == "__all__":
+        return True
+    return func.attr == "update" and _is_globals_call(func.value)
+
+
+def _declared_global(body: list) -> frozenset:
+    """クラス本体で global と宣言した名前（中の関数・クラスの分は、そちらで数える）。"""
+    found: set = set()
+    stack = list(body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Global):
+            found.update(node.names)
+        elif not isinstance(node, (*_DEF_TYPES, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(node))
+    return frozenset(found)
 
 
 def _header_exprs(node: ast.stmt) -> list:
@@ -985,7 +1089,7 @@ def _header_exprs(node: ast.stmt) -> list:
     elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         parts = [*node.decorator_list, node.args, node.returns]
     elif isinstance(node, ast.ClassDef):
-        parts = [*node.decorator_list, *node.bases, *node.keywords]
+        parts = [node]  # 本体も定義のときに実行される
     elif isinstance(node, (ast.With, ast.AsyncWith, ast.Delete, ast.Import, ast.ImportFrom, *_TRY_TYPES)):
         parts = []  # それぞれの処理で扱う
     else:
@@ -994,32 +1098,74 @@ def _header_exprs(node: ast.stmt) -> list:
 
 
 def _stored_names(root: ast.AST) -> tuple:
-    """root の評価で、モジュールの名前を束縛・削除しうる箇所の名前。
-    globals()[...] のキーを決められないときは None を含める。内包表記の変数と lambda の中は数えない。"""
+    """root の評価で、モジュールの名前を束縛・削除しうる箇所の名前。定まらない書き込みがあれば None を含める。
+
+    クラス本体と lambda の中では、名前への代入はその中のローカル（global 宣言を除く）なので数えず、
+    名前空間への書き込みだけを見る。関数の本体は、呼ぶまで実行しないので見ない。
+    """
     found: dict = {}
-    stack = [root]
+    handled = root.value if isinstance(root, ast.Expr) and isinstance(root.value, ast.Call) \
+        and _handled_by_call(root.value) else None
+    # (ノード, 中のスコープなら global 宣言した名前の集合。モジュール直下は None)
+    stack: list = [(root, None)]
     while stack:
-        node = stack.pop()
+        node, scope = stack.pop()
+        nested = scope is not None
+        stored: list = []
         if isinstance(node, ast.comprehension):
-            stack.extend([node.iter, *node.ifs])
+            # 代入先の名前は内包表記のローカル。属性・添字への代入と、中の式は追う
+            targets = [node.target]
+            while targets:
+                target = targets.pop()
+                if isinstance(target, (ast.Tuple, ast.List)):
+                    targets.extend(target.elts)
+                elif isinstance(target, ast.Starred):
+                    targets.append(target.value)
+                elif not isinstance(target, ast.Name):
+                    stack.append((target, scope))
+            stack.extend((n, scope) for n in (node.iter, *node.ifs))
             continue
         if isinstance(node, ast.Lambda):
-            stack.append(node.args)
+            stack.extend([(node.args, scope), (node.body, scope or frozenset())])
+            continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if nested and node.name in scope:
+                found[node.name] = None
+            stack.extend((n, scope) for n in (*node.decorator_list, node.args, node.returns) if n is not None)
+            continue
+        if isinstance(node, ast.ClassDef):
+            if nested and node.name in scope:
+                found[node.name] = None
+            stack.extend((n, scope) for n in (*node.decorator_list, *node.bases, *node.keywords))
+            declared = _declared_global(node.body)
+            stack.extend((n, declared) for n in node.body)
             continue
         if isinstance(node, ast.Name):
-            if not isinstance(node.ctx, ast.Load):
-                found[node.id] = None
+            if not isinstance(node.ctx, ast.Load) and (not nested or node.id in scope or node.id == "__all__"):
+                stored = [node.id]
+        elif isinstance(node, ast.alias):
+            bound = node.asname or node.name.split(".")[0]
+            if nested and bound in scope:
+                stored = [bound]
         elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
-            if node.name:
-                found[node.name] = None
+            if node.name and (not nested or node.name in scope):
+                stored = [node.name]
         elif isinstance(node, ast.MatchMapping):
-            if node.rest:
-                found[node.rest] = None
-        elif (isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load)
-              and _is_globals_call(node.value)):
-            key = node.slice
-            found[key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) else None] = None
-        stack.extend(ast.iter_child_nodes(node))
+            if node.rest and (not nested or node.rest in scope):
+                stored = [node.rest]
+        elif isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
+            if _is_namespace(node.value, nested):
+                stored = [_const_key(node.slice)]
+            elif isinstance(node.value, ast.Name) and node.value.id == "__all__":
+                stored = ["__all__"]
+        elif isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+            if _is_sys_module(node.value):
+                stored = [node.attr]
+        elif isinstance(node, ast.Call) and node is not handled:
+            stored = _call_writes(node, nested)
+        for name in stored:
+            found[name] = None
+        stack.extend((n, scope) for n in ast.iter_child_nodes(node))
     return tuple(found)
 
 
