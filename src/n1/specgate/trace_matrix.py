@@ -209,10 +209,15 @@ class _Bind:
     origin: str | None = None  # typing・typing.TYPE_CHECKING を import した束縛の出どころ
 
 
-def _same_bind(a: _Bind | None, b: _Bind | None) -> bool:
+def _same_target(a: _Bind | None, b: _Bind | None) -> bool:
     """どちらも束縛があり、同じものを指すか（出どころと順番は見ない）。"""
     return (a is not None and b is not None and a.kind == b.kind and a.file == b.file
             and a.node is b.node and a.reason == b.reason)
+
+
+def _same_bind(a: _Bind | None, b: _Bind | None) -> bool:
+    """出どころまで同じ束縛か。出どころが変わると条件の値が変わる。"""
+    return _same_target(a, b) and a.origin == b.origin
 
 
 class _NS:
@@ -225,9 +230,9 @@ class _NS:
         self.all_dynamic = False  # __all__ を静的に決められない
         self.uncertain: str | None = None  # 名前表に載らない名前が公開されているかもしれない理由
         self.unparsed: str | None = None  # 構文を解析できなかったファイル
-        # try の本体で起きた束縛の記録（内側の try ほど後ろ）。名前 → [最初の束縛, 途中で変わったか]
+        # try・ループで起きた束縛の記録（内側ほど後ろ）。名前 → [最初の束縛, 途中で変わったか]
         self.journals: list[dict] = []
-        self.exits: list[list] = []  # 評価中のループごとの、break・continue で抜ける所の名前表
+        self.loops: list[bool] = []  # 評価中のループごとの、break に到達したか
 
 
 class _Modules:
@@ -324,7 +329,7 @@ class _Modules:
 
     @staticmethod
     def _record(ns: _NS, name: str, bind: _Bind | None, mixed: bool = False) -> None:
-        """try の本体の途中の束縛を残す。bind が None なら削除。"__all__" は書き換えたことだけを見る。"""
+        """try・ループの途中の束縛を残す。bind が None なら削除。"__all__" は書き換えたことだけを見る。"""
         if not ns.journals:
             return
         entry = ns.journals[-1].setdefault(name, [bind, mixed])
@@ -357,8 +362,8 @@ class _Modules:
             elif isinstance(node, ast.With):
                 jumped = self._with(ns, node)
             elif isinstance(node, (ast.Break, ast.Continue)):
-                if ns.exits:
-                    self._leave(ns, type(node))
+                if ns.loops:
+                    ns.loops[-1] = ns.loops[-1] or isinstance(node, ast.Break)
                     return True
             elif isinstance(node, _DEF_TYPES):
                 self._bind(ns, node.name, _Bind("def", ns.path, node))
@@ -382,13 +387,8 @@ class _Modules:
                 return True
         return False
 
-    def _leave(self, ns: _NS, kind: type) -> None:
-        """break・continue の時点の名前表を、いま評価しているループに残す。"""
-        if not self._scan(ns, len(ns.names)):
-            ns.exits[-1].append((kind, (dict(ns.names), ns.all_list, ns.all_dynamic)))
-
     def _with(self, ns: _NS, node: ast.With) -> bool:
-        if not ns.exits:  # ループの外には break・continue がない
+        if not ns.loops:  # ループの外には break・continue がない
             return self._run(ns, node.body)
         before = self._state(ns)
         if not self._load(ns, before):
@@ -456,7 +456,7 @@ class _Modules:
             x, y = side_a.get(name), side_b.get(name)
             if x is None or y is None:
                 differ.append((name, "条件によって定義されないことがある"))
-            elif _same_bind(x, y):
+            elif _same_target(x, y):
                 merged[name] = y if x.origin == y.origin else replace(y, origin=None)
             else:
                 differ.append((name, "条件分岐で束縛が違う"))
@@ -497,39 +497,43 @@ class _Modules:
             self._load(ns, side_a)
         return jumped_a and jumped_b
 
+    def _close_journal(self, ns: _NS) -> dict:
+        """いちばん内側の記録を閉じて返す。中身は外側の記録にも残す。"""
+        journal = ns.journals.pop()
+        for name, (bind, mixed) in journal.items():
+            self._record(ns, name, bind, mixed)
+        return journal
+
     def _try(self, ns: _NS, node: ast.stmt) -> bool:
         """本体が通る道と、本体の途中で失敗して except に入る道を合わせる。raise で終わる except の道は残らない。"""
         before = self._state(ns)
         if not self._load(ns, before):
             return False
-        in_loop = bool(ns.exits)
-        if in_loop:  # この try の中から抜ける道は、finally を通してから外へ渡す
-            ns.exits.append([])
-        ns.journals.append({})
+        # 外側の try かループがあれば、raise で終わる except の束縛も、後で見える
+        observed = bool(ns.journals or ns.loops)
+        ns.journals.append({})  # finally より前の全部
+        ns.journals.append({})  # 本体だけ
         body_jumped = self._run(ns, node.body)
-        journal = ns.journals.pop()
-        for name, (bind, mixed) in journal.items():
-            self._record(ns, name, bind, mixed)
+        journal = self._close_journal(ns)
         after_body = self._state(ns)
         paths = []  # try の後ろへ進む道の名前表
         if not body_jumped and self._load(ns, after_body) and not self._run(ns, node.orelse):
             paths.append(self._state(ns))
         for handler in node.handlers:
             raises = bool(handler.body) and isinstance(handler.body[-1], ast.Raise)
-            if raises and not in_loop:
+            if raises and not observed:
                 continue
             self._handler_entry(ns, before, after_body, journal)
             if not self._run_handler(ns, handler) and not raises:
                 paths.append(self._state(ns))
-        exits = ns.exits.pop() if in_loop else []
+        whole = self._close_journal(ns)
         merged = None
         if paths and self._merge_states(ns, paths):
             merged = self._state(ns)
-        for kind, state in exits:
-            if not node.finalbody:
-                ns.exits[-1].append((kind, state))
-            elif self._load(ns, state) and not self._run(ns, node.finalbody):
-                self._leave(ns, kind)
+        # 例外が抜ける・break・continue で finally に入る道。束縛の記録と break の有無だけを使う
+        if node.finalbody and (whole or merged is None):
+            self._handler_entry(ns, before, after_body, whole)
+            self._run(ns, node.finalbody)
         if self._exhausted:
             self._drop(ns)
             return False
@@ -558,43 +562,64 @@ class _Modules:
             return self._run(ns, handler.body)
         existed = name in ns.names
         self._bind(ns, name, _Bind("unknown", reason="except の例外の変数"), record=False)
-        recorded = len(ns.exits[-1]) if ns.exits else 0
         jumped = self._run(ns, handler.body)
         ns.names.pop(name, None)
         if existed:
             self._record(ns, name, None)
-        if ns.exits:
-            for _, state in ns.exits[-1][recorded:]:
-                state[0].pop(name, None)
         return jumped
 
     def _loop(self, ns: _NS, node: ast.stmt) -> bool:
-        """for・while の本体は、0回のこともある。"""
+        """for・while の本体は、何回通るか分からない。
+
+        本体のどこかで入る前と違う束縛・削除が起きる名前は、本体の入口・else の入口・ループの後ろで不明にする。
+        不明にすると通る道が増えることがあるので、そういう名前が増えなくなるまで本体を評価し直す。
+        """
         if isinstance(node, ast.While) and self._truth(ns, node.test) is False:
             return self._run(ns, node.orelse)
         before = self._state(ns)
-        if not self._load(ns, before):
-            return False
-        if not isinstance(node, ast.While):
-            for target in ast.walk(node.target):
-                if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
-                    self._bind(ns, target.id, _Bind("unknown", reason="ループの変数"))
-        ns.exits.append([])
-        jumped = self._run(ns, node.body)
-        exits = ns.exits.pop()
-        ends = [before] if jumped else [before, self._state(ns)]
-        ends += [state for kind, state in exits if kind is ast.Continue]
-        breaks = [state for kind, state in exits if kind is ast.Break]
-        if not self._merge_states(ns, ends):
+        changed: set[str] = set()
+        all_changed = broke = False
+        while True:
+            if not self._load(ns, before):
+                return False
+            for name in sorted(changed):
+                self._bind(ns, name, _Bind("unknown", reason="ループの中で束縛が変わる"))
+            if all_changed:
+                ns.all_list, ns.all_dynamic = None, True
+                self._record(ns, "__all__", None)
+            entry = self._state(ns)
+            if not self._load(ns, entry):
+                return False
+            ns.journals.append({})
+            ns.loops.append(False)
+            if not isinstance(node, ast.While):
+                for target in ast.walk(node.target):
+                    if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
+                        self._bind(ns, target.id, _Bind("unknown", reason="ループの変数"))
+            self._run(ns, node.body)
+            broke = ns.loops.pop() or broke
+            journal = self._close_journal(ns)
+            if self._exhausted or self._scan(ns, len(journal)):
+                self._drop(ns)
+                return False
+            new = {name for name, (bind, mixed) in journal.items()
+                   if name != "__all__" and name not in changed
+                   and (mixed or not (bind is before[0].get(name) or _same_bind(bind, before[0].get(name))))}
+            new_all = "__all__" in journal and not all_changed
+            if not new and not new_all:
+                break
+            changed |= new
+            all_changed = all_changed or new_all
+        if not self._load(ns, entry):
             return False
         if not node.orelse:
-            if breaks:
-                self._merge_states(ns, [self._state(ns), *breaks])
             return False
-        if not breaks:
+        if not broke:
             return self._run(ns, node.orelse)
-        else_jumped = self._run(ns, node.orelse)  # break で抜けると else は通らない
-        self._merge_states(ns, breaks if else_jumped else [self._state(ns), *breaks])
+        if not self._run(ns, node.orelse):  # break で抜けると else は通らない
+            self._merge_states(ns, [self._state(ns), entry])
+        else:
+            self._load(ns, entry)
         return False
 
     def _taint(self, ns: _NS, reason: str) -> None:

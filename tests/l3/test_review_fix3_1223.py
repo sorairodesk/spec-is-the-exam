@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
-import time
 import unittest
+from unittest import mock
 
 from n1.specgate import intake, trace_matrix
 
@@ -89,10 +89,20 @@ class OptionalDefinitionTest(Base):
 
 class ScanBoundTest(unittest.TestCase):
     def bounded(self, entry: str, **extra: str):
-        start = time.process_time()  # 同じ機械のほかの処理に左右されないよう、CPU 時間で測る
-        code = scan(entry, **extra)
-        self.assertLess(time.process_time() - start, 2.0)
+        """時間ではなく、数えた評価の手数と走査量で合否を決める。上限を超えたあとに増え続けないことを見る。"""
+        made = []
+
+        class Recording(trace_matrix._Modules):  # noqa: SLF001
+            def __init__(self, *args):
+                super().__init__(*args)
+                made.append(self)
+
+        with mock.patch.object(trace_matrix, "_Modules", Recording):
+            code = scan(entry, **extra)
         self.assertIsNotNone(code.uncertain)
+        self.assertEqual(len(made), 1)
+        self.assertLessEqual(made[0]._steps, 2 * trace_matrix._MAX_STEPS)  # noqa: SLF001
+        self.assertLessEqual(made[0]._scanned, 2 * trace_matrix._MAX_SCAN)  # noqa: SLF001
 
     def test_many_branches_over_a_large_table(self):
         defs = "".join(f"def n{i}(): pass\n" for i in range(5000))
@@ -104,6 +114,11 @@ class ScanBoundTest(unittest.TestCase):
 
     def test_many_appends_to_all(self):
         self.bounded("__all__ = []\n" + '__all__.append("x")\n' * 15000)
+
+    def test_nested_loops_that_keep_changing_names(self):
+        body = "".join(f"{'    ' * d}for x{d} in items():\n" for d in range(18))
+        body += "".join(f"{'    ' * 18}def n{i}(): pass\n" for i in range(500))
+        self.bounded(body)
 
     def test_ordinary_submission_stays_under_the_limit(self):
         """40 ファイル × 関数 20 個と分岐 3 つ。入口が全部を取り込んでも上限に当たらない。"""
