@@ -14,7 +14,7 @@ import re
 
 from n1.web.display_en import student_text
 from n1.web.format import state_label
-from n1.web.ja_en_errors import internal_names, translate
+from n1.web.ja_en_errors import translate
 
 # ---------------------------------------------------------------- 変異クイズの設問
 
@@ -92,7 +92,6 @@ def m9_reason_text(original):
 # ---------------------------------------------------------------- 教授の画面に出る例外の文
 
 _STATE = r"(\w+)"
-_JAPANESE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
 _LISTED = (  # 「前置き: 項目、項目」の形。項目は未判定の理由と同じ形なので prof_reasons で訳す
     (re.compile(r"^READY へ進む採点が足りない: (.*)$", re.S), "Grading needed before READY is incomplete: "),
     (re.compile(r"^確定できない（未判定・欠測）: (.*)$", re.S), "Cannot finalize (undecided or missing): "),
@@ -146,7 +145,7 @@ _ERROR_WHOLE = (
 
 
 def error_text(original):
-    """例外の文を英語にする。知らない文は原文のまま（日本語の文に残った内部名だけは項目名にする）。"""
+    """例外の文を英語にする。知らない文は原文のまま（内部名の置き換えは、ひな形で決めた差し込み位置だけ）。"""
     from n1.web.pages.prof_reasons import reason_known, reason_text
 
     text = "" if original is None else str(original)
@@ -164,7 +163,5 @@ def error_text(original):
         if m:
             return build(m)
     shown = translate(text)
-    if shown is not None:
-        return shown
-    # 英語の文（画面が組み立てた文）にはファイル名や入力がそのまま入るので、書き換えない
-    return internal_names(text) if _JAPANESE.search(text) else text
+    # 知らない文にはファイル名や入力がそのまま入りうるので、書き換えない
+    return text if shown is None else shown
