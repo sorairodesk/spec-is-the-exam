@@ -152,3 +152,15 @@ podman を使うテストは L4 だけが回す。L7 は自己テストまでと
 | L7（Opus、実装とは別） | `layer/L7-review-fix5` | `acceptance/` |
 
 podman を使うテストは L4・L2 の担当だけが回す。L7 は自己テストまでとし、試運転は統合のあとに行う。
+
+## 10. 12/24 午後の回の割当（排他。§1・§5〜§9 より優先）
+
+#85・#86 に付いた自動レビューの指摘を直す（採否は `interfaces.md` §9.21）。あわせて、附表の「主張」（G6-T8）と提出に要る README の初稿を作る。各担当は最新の `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L3（Sonnet） | `layer/L3-review-fix6` | `src/n1/specgate/trace_matrix.py`、`tests/l3/` |
+| L7（Opus、実装とは別） | `layer/L7-review-fix6` | `acceptance/` |
+| README（Sonnet） | `docs/readme` | `README.md` |
+
+podman を使うテストは、統合のあとにアセンブラが回す。
