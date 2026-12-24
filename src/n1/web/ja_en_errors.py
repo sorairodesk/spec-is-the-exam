@@ -1,8 +1,9 @@
 """採点・変更・仕様の層が日本語で出す例外の文と、その英語。ja_en.error_text だけが使う（表示専用）。
 
 - 左が原文のひな形、右が英語。{} は差し込まれる値で、左から順に右の {} に入る。
-- 状態名と決まった名詞のほかは、差し込まれた値をそのまま出す（パスや利用者の入力を訳さない）。
-  内側の例外の文や指摘の並びが入るひな形（_MESSAGE_SLOTS・_LISTS）だけ、深さの上限つきで訳す。
+- 差し込まれた値はそのまま出す（パスや利用者の入力を書き換えない）。置き換えるのは _ROLES に挙げた位置の
+  状態名・フェーズ名・決まった名詞・内部名だけ。内側の例外の文や指摘の並びが入るひな形
+  （_MESSAGE_SLOTS・_LISTS）は、深さの上限つきで訳す。
 - API の項目名（new_acceptance など）は、本文を組み立てる人が直すのに要るので残す。
 """
 
@@ -324,6 +325,31 @@ _STATES = ("DRAFT", "AUTHORING", "FROZEN", "CHANGE_OPEN", "REVISING", "PREDICTIN
 _SLOT = re.compile(r"(\{\})")  # {num, den} のような波かっこは差し込みではない
 _MAX_DEPTH = 3  # 入れ子の文を訳す深さの上限
 _NOUNS = {"コミット": "the commit"}  # 値として差し込まれる日本語の名詞
+# 値を置き換える差し込み位置（ひな形 -> {位置: 種類}）。ここにない位置は原文のまま出す。
+# state=状態名、phase=フェーズ名、noun=決まった名詞、name=採点の内部名（p2_turn_decision など）を項目名にする
+_ROLES = {
+    **{source: {0: "state"} for source in (
+        "記述を書けるのは P1 の凍結より前だけ（現在 {}）", "{} では記述を判定しない",
+        "口頭を記録できるのは ORAL_PENDING の間だけ（現在 {}）", "Q4 を採点できるのは ORAL_PENDING の間だけ（現在 {}）",
+        "影響予測を出せる状態ではない（{}）", "変更票を出せる状態ではない（{}）",
+        "仕様を保存できるのは AUTHORING・REVISING だけ（今は {}）", "P1 を凍結できる状態ではない（{}）",
+        "P2 を凍結できる状態ではない（{}）", "P2 の凍結は REVISING でだけできる（今は {}）",
+        "この状態ではスライドを提出できない（{}）")},
+    "{} を凍結できる状態ではない（{}）": {0: "phase", 1: "state"},
+    **{source: {0: "phase"} for source in (
+        "途中で止まった凍結の {} snapshot があり、中身が違う（同じ仕様・コード・テストで凍結し直す）",
+        "{} snapshot に形式ゲートの記録がない", "{} の凍結した版がない")},
+    **{source: {0: "noun"} for source in (
+        "GitHub から{}を取得できない", "GitHub から{}を取得できない（リダイレクト先がない）",
+        "GitHub から{}を取得できない（HTTP {}）", "{}が大きすぎる（{} MiB まで）")},
+    **{source: {0: "name"} for source in (
+        "{} は数ではない", "{} は {num, den} で表す", "{} の num・den は整数で den は正", "{} を有理数にできない: {}",
+        "{} を有理数にできない（float は使わない）", "{} は {} のどれか", "{} の件数は整数", "{} の件数が範囲外（{}/{}）",
+        "{} は 0 か 1", "{} は 0 以上の整数", "{} が満点 {} の範囲外", "配点は項目 {} をそろえる",
+        "rubric v2 の {} が数でない", "rubric v2 の {} が整数か {num, den} でない", "rubric v2 の {} の項目が items にない: {}",
+        "rubric v2 に v1 の sub がある: {}", "rubric v2 に足りない sub: {}", "未判定の枠があるので確定点を書き換えない: {}")},
+    "rubric v2 の {} に未知の sub: {}": {0: "name", 1: "name"},
+}
 # 値が内側の例外の文になるひな形と、その値の位置（0 始まり）。ここにない値は入力値として扱い、訳さない
 _MESSAGE_SLOTS = {
     **{source: 0 for source in (
@@ -339,7 +365,7 @@ _LISTS = {
         "reason が仕様にない要件を参照している: {}", "reason が台帳にない要件を参照している: {}",
         "口頭の対象が P2 snapshot と一致しない: {}", "未判定の枠があるので確定点を書き換えない: {}")},
 }
-assert set(_MESSAGE_SLOTS) | set(_LISTS) <= set(_TABLE)  # ひな形の書き間違いを読み込み時に検出する
+assert set(_MESSAGE_SLOTS) | set(_LISTS) | set(_ROLES) <= set(_TABLE)  # ひな形の書き間違いを読み込み時に検出する
 
 
 def _compile(template: str):
@@ -360,20 +386,32 @@ def _inner(text: str, depth: int) -> str:
     return text if shown is None else shown
 
 
+def internal_names(text: str) -> str:
+    """文の中に残った内部名（p2_revision.spec_revision など）を、画面の項目名にする。"""
+    from n1.web.pages.prof_reasons import SUB_LABELS
+    from n1.web.strings import t
+
+    for key in sorted(SUB_LABELS, key=len, reverse=True):
+        if key in text:
+            text = text.replace(key, t(SUB_LABELS[key]))
+    return text
+
+
 def _value(source: str, index: int, text: str, depth: int) -> str:
-    """ひな形 source の index 番目に差し込まれた値。パスや利用者の入力は訳さずにそのまま返す。"""
-    if text in _STATES:
-        return state_label(text)
-    if text in _PHASES:
-        return _PHASES[text]
-    if text in _NOUNS:
-        return _NOUNS[text]
+    """ひな形 source の index 番目に差し込まれた値。置き換えは _ROLES などで決めた位置だけ。"""
+    role = _ROLES.get(source, {}).get(index)
+    if role == "state":
+        return state_label(text) if text in _STATES else text
+    if role == "phase":
+        return _PHASES.get(text, text)
+    if role == "noun":
+        return _NOUNS.get(text, text)
     if source in _LISTS:
         separator, joiner = _LISTS[source]
-        return joiner.join(_inner(part, depth) for part in text.split(separator))
-    if _MESSAGE_SLOTS.get(source) == index:
+        text = joiner.join(_inner(part, depth) for part in text.split(separator))
+    elif _MESSAGE_SLOTS.get(source) == index:
         return _inner(text, depth)
-    return text
+    return internal_names(text) if role == "name" else text
 
 
 def translate(text: str, depth: int = 0):
