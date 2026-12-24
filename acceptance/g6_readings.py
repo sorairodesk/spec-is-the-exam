@@ -46,12 +46,16 @@ CLOSES_IN_TABLE = {"td": _ROWS - {"tr"}, "th": _ROWS - {"tr"}, "tr": _ROWS,
 CLOSES_LAST = {"option": {"option"}, "optgroup": {"option", "optgroup"}, "rt": {"rt", "rp"}, "rp": {"rt", "rp"}}
 
 CSS_WIDE = {"inherit", "initial", "unset", "revert", "revert-layer"}
-DISPLAY = CSS_WIDE | set("""block inline flow flow-root flex grid table ruby list-item contents run-in math inline-block inline-flex
+# display は1語の値だけを有効と認める。2語の値（block flow など）は隠す指定になり得ないので、捨てても見える側には変わらない
+DISPLAY = CSS_WIDE | set("""none block inline flow flow-root flex grid table ruby list-item contents math inline-block inline-flex
     inline-grid inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column-group
-    table-column table-caption ruby-base ruby-text ruby-base-container ruby-text-container -webkit-box -webkit-inline-box""".split())
+    table-column table-caption ruby-text -webkit-box -webkit-inline-box""".split())
+UNKNOWN = "?"  # ここでは判断できない値。隠す側として扱う
+# 標準モードと言い切れる文書の先頭。これ以外は、互換モードかもしれない
+STANDARD_DOCTYPE = re.compile(r"\ufeff?[ \t\r\n\f]*<!doctype[ \t\r\n\f]+html[ \t\r\n\f]*>", re.I)
 _NUMBER = re.compile(r"([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)%?")
 VALID = {
-    "display": lambda v: v == "none" or bool(v) and set(v.split()) <= DISPLAY,
+    "display": lambda v: v in DISPLAY,
     "visibility": lambda v: v in CSS_WIDE | {"visible", "hidden", "collapse"},
     "opacity": lambda v: v in CSS_WIDE or _NUMBER.fullmatch(v) is not None,
     "content-visibility": lambda v: v in CSS_WIDE | {"visible", "auto", "hidden"},
@@ -61,7 +65,8 @@ VALID = {
 def _style(text: str) -> dict[str, str]:
     """style 属性のうち、表示に関わるプロパティの有効な値。!important が優先し、同じ優先度なら後の宣言が勝つ。
 
-    ブラウザは無効な値の宣言を捨てる。var() など、ここで分からない値も捨てる。
+    ブラウザは無効な値の宣言を捨てる。var() などの関数やエスケープを含む値は、捨てずに UNKNOWN にする。
+    名前にエスケープがある宣言は、どのプロパティか分からないので、UNKNOWN という名前で残す。
     """
     found: dict[str, tuple[bool, str]] = {}
     text = re.sub(r"/\*.*?(\*/|$)", " ", text, flags=re.S)
@@ -71,7 +76,11 @@ def _style(text: str) -> dict[str, str]:
         key = key.strip().lower()
         value, important = re.subn(r"!\s*important\s*$", "", value.lower())
         value = value.strip()
-        if key in VALID and VALID[key](value) and (important or not found.get(key, (False, ""))[0]):
+        if "\\" in key:
+            found[UNKNOWN] = (False, UNKNOWN)
+        if key in VALID and ("(" in value or "\\" in value):
+            value = UNKNOWN
+        if key in VALID and (value == UNKNOWN or VALID[key](value)) and (important or not found.get(key, (False, ""))[0]):
             found[key] = (bool(important), value)
     return {k: v for k, (_, v) in found.items()}
 
@@ -89,10 +98,11 @@ class _Element:
         opacity = _NUMBER.fullmatch(style.get("opacity", ""))
         self.tag = tag
         self.blocks = (bool({"hidden", "inert", "popover"} & set(a)) or tag == "template" or (tag == "dialog" and "open" not in a)
-                       or style.get("display") == "none" or style.get("content-visibility") == "hidden"
+                       or style.get("display") in ("none", UNKNOWN) or style.get("content-visibility") in ("hidden", UNKNOWN)
+                       or style.get("opacity") == UNKNOWN or UNKNOWN in style
                        or (opacity is not None and float(opacity[1]) <= 0))
         # visibility だけは、中の要素が visible に戻せる。None は親から受け継ぐ
-        self.visible = {"visible": True, "initial": True, "hidden": False, "collapse": False}.get(style.get("visibility"))
+        self.visible = {"visible": True, "initial": True, "hidden": False, "collapse": False, UNKNOWN: False}.get(style.get("visibility"))
         self.closed = tag == "details" and "open" not in a
         self.disabled = tag == "fieldset" and "disabled" in a
         self.legend = None  # 最初の legend。無効な fieldset でも、この中の欄だけは使える
@@ -106,8 +116,9 @@ class _Forms(HTMLParser):
 
     CDATA_CONTENT_ELEMENTS = RAW_TEXT  # 中のタグを通知させない
 
-    def __init__(self, action: str):
+    def __init__(self, action: str, standard: bool):
         super().__init__()
+        self.standard = standard  # 偽なら互換モードかもしれないので、table で p を閉じない
         self.action, self.forms, self.typed, self._open, self._stack = action, [], [], None, []
 
     def _find(self, tags, stop) -> int | None:
@@ -135,7 +146,7 @@ class _Forms(HTMLParser):
             i = self._find({"li"} if tag == "li" else {"dt", "dd"}, SPECIAL - {"address", "div", "p"})
             if i is not None:
                 self._close(i)
-        if tag in CLOSES_P:
+        if tag in CLOSES_P and (tag != "table" or self.standard):
             i = self._find({"p"}, SCOPE | {"button"})
             if i is not None:
                 self._close(i)
@@ -209,8 +220,9 @@ class _Forms(HTMLParser):
 
 
 def _parsed(page, att: str) -> _Forms:
-    p = _Forms(f"/ui/roster/{att}/reading")
-    p.feed(str(page))
+    text = str(page)
+    p = _Forms(f"/ui/roster/{att}/reading", STANDARD_DOCTYPE.match(text) is not None)
+    p.feed(text)
     return p
 
 

@@ -1458,6 +1458,44 @@ class G6Rules(unittest.TestCase):
         with unittest.mock.patch.object(g6_readings.HTMLParser, "RCDATA_CONTENT_ELEMENTS", (), create=True):
             self.assertFalse(editable(f"{head}<textarea>{field}</textarea></form>"))
 
+    def test_minutes_editable_when_unsure(self):
+        """無効・判断できない宣言と、互換モードかもしれない文書では、編集できると数えすぎない（§9.22）。"""
+        head = '<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
+        field = '<input type="number" name="minutes" value="5">'
+
+        def editable(wrap, doctype=""):
+            page = doctype + head + wrap.replace("{}", field) + "</form>"
+            return g6_readings.minutes_editable(page, "a") == ["prep"]
+
+        def style(css):
+            return f'<div style="{css}">{{}}</div>'
+
+        shown = ("display:var(--x);display:block", "display:block!important;display:var(--x)", "display:block flow",
+                 "display:flow-root", "display:none;display:block", "opacity:var(--x);opacity:1",
+                 "visibility:var(--v);visibility:visible")
+        hidden = ("display:none;display:block inline", "display:none;display:flex grid", "display:none;display:block flow",
+                  "display:none;display:block none", "display:none;display:run-in", "display:var(--x)",
+                  "display:block;display:var(--x)", "display:var(--x)!important;display:block", r"display:n\6f ne",
+                  r"d\69splay:none", r"d\69splay:none;display:block", "visibility:var(--v)",
+                  "visibility:visible;visibility:var(--v)", "opacity:var(--o)", "opacity:calc(0)",
+                  "content-visibility:var(--c)")
+        for css, want in [(x, True) for x in shown] + [(x, False) for x in hidden]:
+            with self.subTest(css=css):
+                self.assertEqual(editable(style(css)), want)
+
+        wrap = "<p hidden><table><tr><td>{}</table>"
+        standard = ("<!DOCTYPE html>", "<!doctype HTML>", " \n<!DocType \n html >", "\ufeff<!DOCTYPE html>")
+        unsure = ("", "<p></p><!DOCTYPE html>", "<!-- <!DOCTYPE html> -->", "<!DOCTYPE htm>",
+                  '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">',
+                  '<!DOCTYPE HTML PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">')
+        for doctype, want in [(d, True) for d in standard] + [(d, False) for d in unsure]:
+            with self.subTest(doctype=doctype):
+                self.assertEqual(editable(wrap, doctype), want)
+        # table 以外は、どの文書でも p を閉じる
+        for doctype in ("", "<!DOCTYPE html>"):
+            with self.subTest(doctype=doctype):
+                self.assertTrue(editable("<p hidden>x<div>{}</div>", doctype))
+
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
         log = "x\nデモの教材の検証に失敗（1 件）: sha_mismatch:rules/ruleset.json\n"
