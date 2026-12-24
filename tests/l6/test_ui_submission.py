@@ -137,6 +137,27 @@ class SubmissionFormTest(UiTest):
         self.assertEqual(self.freeze.calls, [])
         self.assertEqual(self.state(), "AUTHORING")
 
+    def test_repeated_single_value_fields_are_422(self):
+        cases = {
+            "code after empty": dict(use_stored_artifact="1", code=["", "print(1)"], test_body_1=""),
+            "code same value": dict(code=[CODE, CODE]),
+            "code with empty": dict(code=[CODE, ""]),
+            "test body": dict(use_stored_artifact="1", code="", test_body_1=["", TEST]),
+            "test name": dict(test_name_1=[views.DEFAULT_TEST_FILE, "test_other.py"]),
+            "unused test slot": dict(test_body_3=["", ""]),
+            "github url": dict(use_stored_artifact="1", code="", test_body_1="",
+                               github_url=["", "https://github.com/owner/repo"]),
+            "github ref": dict(github_ref=["main", "main"]),
+            "stored flag": dict(code="", test_body_1="", use_stored_artifact=["1", ""]),
+        }
+        for label, over in cases.items():
+            with self.subTest(label):
+                r = self.post(**over)
+                self.assertEqual(r.status, 422, r.text[:300])
+                self.assertIn("was sent more than once", r.text)
+        self.assertEqual(self.freeze.calls, [])
+        self.assertEqual(self.state(), "AUTHORING")
+
     def test_empty_stored_artifact_flag_counts_as_absent(self):
         r = self.post(use_stored_artifact="")
         self.assertEqual(r.status, 303, r.text[:300])

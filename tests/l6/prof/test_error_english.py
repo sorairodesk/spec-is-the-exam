@@ -120,6 +120,31 @@ class ErrorValueTest(unittest.TestCase):
         self.assertEqual(error_text("code_files と test_files が必要（提出するファイルがない）"),
                          "code_files and test_files are required (there are no files to submit)")
 
+    def test_paths_that_look_like_names_are_shown_as_they_are(self):
+        for path in ("P1", "P2", "READY", "FINAL", "コミット", "p2_turn_decision", "a/p2_revision.spec_revision.py"):
+            cases = {
+                f"同じパスが2回ある: {path}": f"The same path appears twice: {path}",
+                f"{path} はこの版にない": f"{path} is not in this version",
+                f"{path} に NUL がある（テキストのファイルではない）": f"{path} is not a text file (it contains a NUL character)",
+                f"{path} が大きすぎる（1ファイル 64 KiB まで）": f"{path} is too large (up to 64 KiB per file)",
+                f"ZIP のエントリを読めない: {path}": f"A file in the ZIP cannot be read: {path}",
+                f"ファイルのパスが不正: 同じパスが2回ある: {path}": f"Invalid file path: The same path appears twice: {path}",
+            }
+            for raw, expected in cases.items():
+                with self.subTest(raw):
+                    self.assertEqual(error_text(raw), expected)
+
+    def test_english_message_keeps_the_file_name(self):
+        raw = "test_p2_turn_decision.py contains a NUL character"
+        self.assertEqual(error_text(raw), raw)
+
+    def test_state_phase_and_name_slots_stay_translated(self):
+        self.assertNotIn("FINAL", error_text("P2 を凍結できる状態ではない（FINAL）"))
+        self.assertNotIn("READY", error_text("P1 を凍結できる状態ではない（READY）"))
+        self.assertIn("Part 1", error_text("P1 の凍結した版がない"))
+        self.assertNotIn("p2_turn_decision", error_text("p2_turn_decision は 0 か 1"))
+        self.assertNotIn("p2_turn_decision", error_text("未判定の枠があるので確定点を書き換えない: p2_turn_decision"))
+
     def test_fixed_nouns_stay_translated(self):
         self.assertEqual(error_text("GitHub からコミットを取得できない（HTTP 500）"),
                          "Could not get the commit from GitHub (HTTP 500)")
