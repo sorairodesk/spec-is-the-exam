@@ -34,10 +34,22 @@ TEST = "def test_days():\n    assert True\n"
 
 # ---------------------------------------------------------------- multipart の本文（送る側と、偽の L1 の読み取り）
 
+REPEATED_FIELDS = {
+    "code after empty": dict(use_stored_artifact="1", code=["", "print(1)"]),
+    "code same value": dict(code=[CODE, CODE], test_body_1=TEST),
+    "test body": dict(use_stored_artifact="1", test_body_1=["", TEST]),
+    "test name": dict(code=CODE, test_body_1=TEST, test_name_1=["test_a.py", ""]),
+    "github url": dict(use_stored_artifact="1", github_url=["", "https://github.com/owner/repo"]),
+    "github ref": dict(github_url="https://github.com/owner/repo", github_ref=["main", "v1"]),
+    "stored flag": dict(use_stored_artifact=["", "1"]),
+}
+
+
 def multipart_body(fields: dict, files: list[tuple[str, str, bytes]]) -> bytes:
-    """fields（name -> 文字列）と files（name, filename, data）を multipart/form-data の本文にする。"""
+    """fields（name -> 文字列。同じ欄を繰り返すときは文字列の一覧）と files（name, filename, data）を
+    multipart/form-data の本文にする。"""
     out = []
-    for name, value in fields.items():
+    for name, value in ((n, v) for n, vs in fields.items() for v in (vs if isinstance(vs, list) else [vs])):
         out.append(f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode() + value.encode("utf-8") + b"\r\n")
     for name, filename, data in files:
         out.append((f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
@@ -264,6 +276,17 @@ class P1IntakeTest(UiTest):
         self.assertEqual(self.intake.calls, [])
         self.assertEqual(self.freeze.calls, [])
 
+    def test_repeated_single_value_fields_are_422(self):
+        for send in (multipart_post, form_post):
+            for label, over in REPEATED_FIELDS.items():
+                with self.subTest(label, send=send.__name__):
+                    r = send(self.student, f"/ui/attempts/{self.aid}/freeze", self.base_fields(**over))
+                    self.assertEqual(r.status, 422, r.text[:300])
+                    self.assertIn("was sent more than once", r.text)
+        self.assertEqual(self.intake.calls, [])
+        self.assertEqual(self.freeze.calls, [])
+        self.assertEqual(self.state(), "AUTHORING")
+
     def test_two_methods_at_once_are_422(self):
         folder = ("folder", "proj/library_submission.py", CODE.encode())
         zipf = ("zip", "proj.zip", b"PK")
@@ -422,6 +445,16 @@ class P2IntakeTest(UiTest):
         r = form_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2", fields)
         self.assertEqual(r.status, 303, r.text[:300])
         self.assertEqual(self.freeze_p2.calls, [{"use_stored_artifact": True}])
+
+    def test_p2_repeated_single_value_fields_are_422(self):
+        for send in (multipart_post, form_post):
+            for label, over in REPEATED_FIELDS.items():
+                with self.subTest(label, send=send.__name__):
+                    r = send(self.student, f"/ui/attempts/{self.aid}/freeze_p2", self.fields(**over))
+                    self.assertEqual(r.status, 422, r.text[:300])
+                    self.assertIn("was sent more than once", r.text)
+        self.assertEqual(self.freeze_p2.calls, [])
+        self.assertEqual(self.student.get(f"/attempts/{self.aid}").json()["attempt"]["state"], "REVISING")
 
     def test_p2_two_methods_are_422(self):
         r = multipart_post(self.student, f"/ui/attempts/{self.aid}/freeze_p2",
