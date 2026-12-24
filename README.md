@@ -1,0 +1,107 @@
+# The Spec Is the Exam
+
+**The spec is the exam.**
+
+| Try it | Code | Demo video |
+| --- | --- | --- |
+| TBD | TBD | TBD |
+
+A web app for a programming-course project (Python, a small library-lending program). The student's own specification is the answer sheet. Midway, a rule changes, and the student has to direct the change. The goal is to assess that direction, not to detect who typed the code.
+
+The classes, names and data in the demo are synthetic.
+
+## How it works
+
+| Step | Student | What the app keeps |
+| --- | --- | --- |
+| 1 | Writes a short spec (requirements and acceptance criteria) and decisions | Format-check results and a requirement-to-code trace |
+| 2 | Submits code and tests (folder, ZIP or public GitHub URL), then freezes Part 1 | Exact version (commit SHA), contract-test results |
+| 3 | Sees one rule change, for example the loan period goes from 14 to 21 days while existing due dates stay | |
+| 4 | Predicts what changes and what stays, then revises spec, code and tests, and uploads slides | Tests for the new rule and for unchanged behavior |
+| 5 | Quick check: one line of the code is changed; what happens now? | Changed code is actually run |
+| 6 | Books a slot: 5 minutes of slides, 5 minutes of questions | Professor's record |
+
+The professor gets a one-row-per-student list, a page per student, a booking schedule and a points page, and makes the final decision.
+
+The format checks (F01 to F14) are deterministic. They check the form of a spec, not whether its meaning is right.
+
+## Grading (100 points: Part 1 is 40, Part 2 is 60)
+
+| Item | Points | Who decides |
+| --- | --- | --- |
+| Behavior: contract tests, new-rule tests, unchanged-behavior tests | 20 | Machine |
+| Spec: trace links (10), spec revision (5) | 15 | Machine (links), professor (revision) |
+| Written: stack rationale, design intent | 20 | Professor, with an AI proposal |
+| Change handling: prediction (10), decision at the change (5) | 15 | Machine (prediction), professor (decision) |
+| Quick check | 10 | Machine; the free-text question is scored by the professor |
+| Slides | 10 | Professor |
+| Oral | 10 | Professor |
+
+- An AI proposal comes with its reasoning and examples. It never becomes points by itself: the professor chooses Right, Partly or Wrong.
+- The app does not call an AI while grading. The demo proposals were created once and are replayed.
+- **Generated code in the demo is also a replay** of stored files (reference implementations). It is not newly generated.
+- The professor can change the seven item weights only before any student has frozen Part 1, and they must total 100.
+
+## Run it locally
+
+Requires Python 3.12 or later and a full git clone (the demo reads course materials from a pinned commit). There are no Python package dependencies.
+
+To look at the screens without podman (no student code is executed):
+
+```sh
+mkdir -m 700 -p /tmp/spec-exam-data
+PYTHONPATH=src python3 -m n1.api.serve --data /tmp/spec-exam-data --port 8765 --runner fake
+curl http://127.0.0.1:8765/healthz   # {"ok": true}
+```
+
+Open `http://127.0.0.1:8765/` and use the demo sign-in as a student or a professor.
+
+Real test runs need rootless podman (the default runner):
+
+```sh
+podman build -t localhost/n1-worker:d3 runner/
+```
+
+Current limitation: the demo pins one worker image ID (`DEMO_RUNNER` in `src/n1/api/demo.py`). An image built on another machine is expected to get a different ID, so you would need to put your ID there. We have not tried this on a second machine.
+
+Each test run uses a disposable rootless container with no network. The web process never imports or executes student code. Deployment notes are in [deploy/README.md](deploy/README.md). Google sign-in is implemented but has not been verified against real Google.
+
+Tests:
+
+```sh
+python3 tools/run_tests.py l1   # also l3, l5, l6; l2 and l4 need podman, and l3 uses it if the image exists
+```
+
+## Limits and known failures
+
+- **Load can change a score.** On a busy server, a correct answer once hit the 3-second case timeout (3001 ms) and lost points, and a run hit its 30-second CPU limit (`infra_error`). We added one rerun for timed-out cases. It has not been verified under load, and if load continues both attempts can fail.
+- **False warnings and misses** of the format checks have not been measured yet. An independent holdout set is still unopened.
+- **The trace** does not follow names bound through `with contextlib.suppress`, tuple assignment, `:=` or `match`. A link shows that names connect, not that the behavior is correct.
+- **Mutation questions** are made by four fixed code transforms. If they cannot be verified on a student's code, both questions fall back to an approved reference program, shown with the reason. If that also fails, the quiz is held.
+- **`just setup` / `just run`** are only checked statically. The app does not run them, and the screen says "Not checked".
+- No claim is made about detecting AI use or authorship, or about improving learning. Two-stage exams, requirement notations such as EARS, traceability and oral exams are prior work, not inventions of this project.
+
+## Evaluation status
+
+Four required gates were fixed in the design. **None has been judged yet.** Independent acceptance is planned for December 26.
+
+| Gate | What it checks | Result |
+| --- | --- | --- |
+| G1 | Format checks against an independent, unopened holdout | to be filled |
+| G2 | 57 fixed cases | to be filled |
+| G4 | 5 fixed mutation examples | to be filled |
+| G6 | One full draft-to-final loop with both roles | to be filled |
+
+A trial run by the implementation side (not a judgment) gave G2 57/57 and G4 5/5. G6 had 10 passes, 0 failures and 2 items not evaluated (claims in the presentation and README, and a real browser recording), so its overall result still reads FAIL.
+
+## Reuse and AI tools
+
+- Reused: UI colors and component values follow the author's separate project, ProjectDeck ([docs/plan/ui.md](docs/plan/ui.md)).
+- Whether anything else predates the competition period: TBD (provenance check not finished).
+- Design documents credit Dot and Astra, with Neon and Claude Opus reviews. Implementation, course materials and acceptance tooling were written by Claude agents (Opus and Sonnet). Pull requests got automated review with Codex CLI. The stored grading proposals were generated by Claude.
+
+Design: [docs/design/design-v1.2.1.md](docs/design/design-v1.2.1.md) (Japanese), with the scoring amendment in [docs/plan/amendment-2026-12-22.md](docs/plan/amendment-2026-12-22.md).
+
+## License
+
+[MIT](LICENSE)
