@@ -23,6 +23,10 @@ SUBMISSION_FILE_FIELDS = ("folder", "zip")
 MULTIPART = "multipart/form-data"
 TEST_FILE_NAME = re.compile(r"test_[A-Za-z0-9_]{1,59}\.py")
 
+# 提出方法に関わる欄のうち、値が 1 つだけのもの（ファイルの欄 folder・zip は含めない）
+SINGLE_VALUE_FIELDS = ("use_stored_artifact", "code", "github_url", "github_ref") + tuple(
+    f"test_{kind}_{i}" for i in range(1, views.SUBMISSION_TEST_SLOTS + 1) for kind in ("name", "body"))
+
 
 STEP_PAGES = {"runs": "runs", "again": "again"}  # 段階の画面から送った提出の戻り先（隠し欄 next）
 
@@ -107,13 +111,17 @@ def collect_submission(form: dict[str, list[str]], uploads: list[Any],
     """凍結に渡す引数（code_files・test_files・source、または use_stored_artifact）と、取り込みの結果
     （intake を使ったときだけ）を返す。
 
+    単一値の欄が 2 回以上届いたら、空や同じ値でも 422（判定は先頭の値しか見ないので、後ろの値を黙って捨てない）。
     使った方法が 2 つ以上でも 1 つもなくても 422（interfaces §9.19）。保存済みの生成物を使うのは、
     別のフォームの use_stored_artifact=1 だけで、ほかの方法とは併用できない。
     取り込みの拒否（IntakeError）は 422 にし、理由をそのまま見せる。学生コードは読み込みも実行もしない。
     """
     one = common.one
+    for name in SINGLE_VALUE_FIELDS:
+        if len(form.get(name, [])) > 1:
+            raise InvalidRequest(t("msg_field_repeated", name=name))
     stored_values = form.get("use_stored_artifact", [])
-    if len(stored_values) > 1 or (stored_values and stored_values[0] not in ("", "1")):
+    if stored_values and stored_values[0] not in ("", "1"):
         raise InvalidRequest(t("msg_stored_artifact_bad"))
     stored = stored_values == ["1"]
     chosen: dict[str, list[Any]] = {name: [] for name in SUBMISSION_FILE_FIELDS}
