@@ -20,7 +20,7 @@ U0 と並行して、ファイルが重ならない範囲で次を進める：L1
 
 ## 3. 見た目
 
-ProjectDeck の値と作りに合わせる。元は `/home/ubuntu/Projects/project-deck/crates/deck-web/` の `tokens.css`、`style/010-base.css`、`style/020-parts.css`。読むだけにし、要る行だけを写す。
+ProjectDeck の値と作りに合わせる。元は 同プロジェクトの `tokens.css`、`style/010-base.css`、`style/020-parts.css`。読むだけにし、要る行だけを写す。
 
 - ボタン：塗りの面（`--surface-control`）、角丸 6px、縁は透明。hover で `--surface-hover` にして縁を出す。スマホでは高さ 44px 以上。
 - 進むボタン：アクセントの薄い塗り、1px のアクセントの縁、太字。このボタンだけに使う。押せないときは薄くする。
