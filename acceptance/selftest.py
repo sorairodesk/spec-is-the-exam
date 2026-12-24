@@ -1392,7 +1392,7 @@ class G6Rules(unittest.TestCase):
             return g6_readings.minutes_editable(outer.replace("{}", form), "a") == ["prep"]
         good = ("{}", "<div><p>{}</p></div>", "<div hidden></div>{}", "<div hidden><p>x</div>{}", "<br hidden>{}",
                 '<div style="display: block; color: red">{}</div>', '<div style="opacity: 0.5">{}</div>',
-                '<div style="visibility:hidden"><p style="visibility:visible">{}</p></div>',
+                '<div style="visibility:hidden"><div style="visibility:visible">{}</div></div>',
                 "<fieldset>{}</fieldset>", "<fieldset disabled></fieldset>{}", "<fieldset disabled><legend>{}</legend></fieldset>",
                 "<template><p>x</p></template>{}", "<div inert></div>{}", "<dialog open>{}</dialog>",
                 "<details><summary>x</summary>{}</details>", "<details open>{}</details>")
@@ -1413,6 +1413,50 @@ class G6Rules(unittest.TestCase):
         for attrs in ("disabled", "readonly", "hidden", 'type="hidden"', 'style="display:none"'):
             with self.subTest(attrs=attrs):
                 self.assertFalse(editable(f'<input {attrs} name="minutes" value="5">'))
+
+    def test_minutes_editable_like_browser(self):
+        """style の宣言の優先と順、文字として扱う要素、暗黙の終了を、ブラウザと同じに読む（§9.21）。"""
+        def editable(page):
+            return g6_readings.minutes_editable(page, "a") == ["prep"]
+
+        head = '<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
+        field = '<input type="number" name="minutes" value="5">'
+        cases = {
+            "important の表記": ((), (
+                '<div style="display:none !IMPORTANT">{}</div>', '<div style="display:none ! important">{}</div>',
+                '<div style="visibility:hidden ! Important">{}</div>', '<div style="opacity:0 !/**/important">{}</div>')),
+            "宣言の順と優先": ((
+                '<div style="display:none;display:block">{}</div>', '<div style="visibility:hidden;visibility:visible">{}</div>',
+                '<div style="opacity:0;opacity:1">{}</div>', '<div style="display:block!important;display:none">{}</div>'), (
+                '<div style="display:block;display:none">{}</div>', '<div style="display:none!important;display:block">{}</div>',
+                '<div style="display:none;display:bogus">{}</div>', '<div style="display:none;display:block !x">{}</div>',
+                '<div style="visibility:hidden!important;visibility:visible">{}</div>', '<div style="opacity:1;opacity:0%">{}</div>',
+                """<div style="display:none;background:url('x;display:block')">{}</div>""")),
+            "文字として扱う要素": ((
+                "<textarea><div hidden></textarea>{}", "<title></form></title>{}", "<template></form><div hidden></template>{}"), (
+                "<textarea>{}</textarea>", "<textarea/>{}</textarea>", "<title>{}</title>", "<script>{}</script>", "<style>{}</style>",
+                "<noscript>{}</noscript>", "<template>{}</template>", "<div hidden><template></div></template>{}</div>")),
+            "暗黙の終了": ((
+                "<div><p hidden>x</div>{}", "<p hidden>x<div>{}</div>", "<ul><li hidden>x<li>{}</ul>", "<ul><li hidden>x</ul>{}",
+                "<dl><dt hidden>x<dd>{}</dl>", "<select><option hidden>x</select>{}", "<datalist><option hidden>x</datalist>{}",
+                "<table><tr hidden><td>x<tr><td>{}</table>", "<table><tr><td hidden>x<td>{}</table>",
+                "<table><thead hidden><tr><th>x<tbody><tr><td>{}</table>", "<table><tr><td hidden>x</table>{}"), (
+                "<p hidden><span>{}</span>", "<span><p hidden></span>{}", "<b><p hidden></b>{}", "<p hidden><button><div>{}</div></button>",
+                "<ul><li hidden>x<ul><li>{}</ul></ul>", "<table><tr><td hidden></div>{}</table>", "<p><b hidden>x<p>{}",
+                "<table hidden><tr><td>x<tr><td>{}</table>", "<div hidden><table><tr><td></div>{}</table></div>")),
+        }
+        for name, (good, bad) in cases.items():
+            for wrap, want in [(w, True) for w in good] + [(w, False) for w in bad]:
+                with self.subTest(name, wrap=wrap):
+                    self.assertEqual(editable(head + wrap.replace("{}", field) + "</form>"), want)
+        # 指摘の反例のとおり、フォームの前で閉じ忘れた p
+        self.assertTrue(editable("<div><p hidden>説明</div>" + head + field + "</form>"))
+        # 文字として扱う要素と template の中のフォームは、記録のフォームに数えない
+        for tag in ("textarea", "template"):
+            self.assertEqual(g6_readings.reading_forms(f"<{tag}>{head}{field}</form></{tag}>", "a"), {})
+        # Python の版によっては、標準の HTMLParser が textarea の中のタグも通知する。その版でも数えない
+        with unittest.mock.patch.object(g6_readings.HTMLParser, "RCDATA_CONTENT_ELEMENTS", (), create=True):
+            self.assertFalse(editable(f"{head}<textarea>{field}</textarea></form>"))
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
