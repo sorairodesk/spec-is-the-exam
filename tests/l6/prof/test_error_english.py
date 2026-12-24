@@ -80,8 +80,14 @@ class ErrorEnglishTest(unittest.TestCase):
         self.assertEqual(error_text("未知の文"), "未知の文")
         self.assertEqual(m9_reason_text("未知の理由"), "未知の理由")
 
-    def test_internal_name_in_unknown_sentence_is_relabelled(self):
-        self.assertNotIn("p2_revision.spec_revision", error_text("未知: p2_revision.spec_revision"))
+    def test_unknown_sentence_is_not_rewritten(self):
+        for raw in (
+            "test_日本語_p2_turn_decision.py contains a NUL character",
+            "Cannot read lib/設計/p2_revision.spec_revision.py",
+            "未知: p2_revision.spec_revision",
+        ):
+            with self.subTest(raw):
+                self.assertEqual(error_text(raw), raw)
 
 
 class ErrorValueTest(unittest.TestCase):
