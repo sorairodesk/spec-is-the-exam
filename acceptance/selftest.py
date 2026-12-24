@@ -725,7 +725,8 @@ class FakeReadings:
             "学生の画面に分数", "学生のJSONに分数", "学生のJSONに閲覧の時刻", "学生の画面に入口", "確定のあとだけ学生に分数", "学生の画面が開かない",
             "初めて開くと点が変わる", "初めて開くとrevisionが進む", "開き直すと点が変わる", "再送を500で返す", "再送を409で断る",
             "再送の応答が最初の分数", "学生のJSONに読了の有無", "学生の画面に閲覧の有無", "確定のあとの記録だけ学生に印",
-            "分数の欄がない", "分数の欄が隠し欄", "分数の欄が読み取り専用", "分数の欄が無効", "口頭だけ分数の欄がない")
+            "分数の欄がない", "分数の欄が隠し欄", "分数の欄が読み取り専用", "分数の欄が無効", "口頭だけ分数の欄がない",
+            "分数の欄が見えない要素の中", "初回閲覧の直後だけ学生に印")
 
     def __init__(self, bug=None):
         assert bug is None or bug in self.BUGS, bug
@@ -770,7 +771,9 @@ class FakeReadings:
         return 200, {"state": self.state, "first_viewed_at_utc": "2026-12-23T00:00:00Z", **({"x": [{"spent": shown}]} if self.bug == "学生のJSONに分数" else {}),
                      **({"seen": view[0]["first_viewed_at_utc"]} if self.bug == "学生のJSONに閲覧の時刻" and view else {}),
                      **({"professor_read": bool(self.q("SELECT * FROM professor_readings WHERE kind='read'"))}
-                        if self.bug == "学生のJSONに読了の有無" else {})}
+                        if self.bug == "学生のJSONに読了の有無" else {}),
+                     # 教授が開き直すと消える印
+                     **({"opened": True} if self.bug == "初回閲覧の直後だけ学生に印" and self.tick == 1 else {})}
 
     def minutes_field(self, kind, first=False):
         """分数の入力欄。first なら最後ではなく最初の分数を出す。"""
@@ -779,7 +782,8 @@ class FakeReadings:
         if kind == "read" or self.bug == "分数の欄がない" or (self.bug == "口頭だけ分数の欄がない" and kind == "oral"):
             return ""
         value = self.q("SELECT minutes FROM professor_readings WHERE kind=? ORDER BY rowid", kind)[0]["minutes"] if first else self.minutes(kind)
-        return f'<input {attrs} name="minutes" value="{value}">'
+        field = f'<input {attrs} name="minutes" value="{value}">'
+        return f"<div hidden>{field}</div>" if self.bug == "分数の欄が見えない要素の中" else field
 
     def staff_get(self, path, stale=False):
         self.tick += 1
@@ -994,6 +998,7 @@ class G6Rules(unittest.TestCase):
     def test_solve_compares_the_whole_line(self):
         """教材の変異を一部に含むだけの、別の変異を通さない。空白とコメントの違いは通す。"""
         known = g6.load_templates(SRC / "materials")
+        headed = 0  # if か elif の見出しを変える教材の数
         for path in self.TEMPLATES:
             t = json.loads(path.read_text("utf-8"))
             p = self.problem(t, "yes")
@@ -1016,6 +1021,11 @@ class G6Rules(unittest.TestCase):
                     ("sorted(rows", "sorted(rows[1:]"), ("sorted(rows", "sorted(other"), ("sorted(rows", "sorted(rows, None"),
                     ("sorted(rows", "sorted(*rows"), ("sorted(", "max("), ("sorted(", "self.sorted("), ("tuple(", "list("),
                     ("l.as_record()", "l"))]
+            if re.match(r"\s*(el)?if\b", m["before"]):
+                # 条件は同じで、if と elif だけが違う出題。前後の両方が違う場合と、片方だけが違う場合
+                headed += 1
+                other = {k: re.sub(r"\b(el)?if\b", lambda x: "if" if x[1] else "elif", m[k], count=1) for k in ("before", "after")}
+                bad += [other, {"before": other["before"]}, {"after": other["after"]}]
             passed = []
             for change in bad:
                 try:
@@ -1024,6 +1034,10 @@ class G6Rules(unittest.TestCase):
                 except g6.Stop:
                     pass
             self.assertEqual(passed, [], t["template_id"])
+        self.assertGreater(headed, 0)
+        line = ("elif a > 0:", "elif a > 1:")
+        self.assertTrue(g6.same_change(*line, "    elif a > 0:  # x", "    elif a > 1:"))
+        self.assertFalse(g6.same_change(*line, "if a > 0:", "if a > 1:"))
 
     def quiz_drive(self, change=None, swap=False):
         """鍵の一部を変えた製品の代わり。出した回答を sent に残す。"""
@@ -1368,6 +1382,37 @@ class G6Rules(unittest.TestCase):
         for text, want in (("437 min", True), ("<td>437</td>", True), ('value="437"', True), ("437min", True), ("437.", True),
                            ('{"m": 437}', True), ("a_437", False), ("1437", False), ("437.5", False), ("0.437", False), ("437ab", False)):
             self.assertEqual(g6_readings.shows(text, 437), want, text)
+
+    def test_minutes_editable(self):
+        """分数の欄は、祖先の要素のせいで見えない・操作できないときも、書き換えられる欄に数えない。"""
+        field = '<input type="number" name="minutes" value="5">'
+
+        def editable(inner, outer="{}"):
+            form = f'<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">{inner}</form>'
+            return g6_readings.minutes_editable(outer.replace("{}", form), "a") == ["prep"]
+        good = ("{}", "<div><p>{}</p></div>", "<div hidden></div>{}", "<div hidden><p>x</div>{}", "<br hidden>{}",
+                '<div style="display: block; color: red">{}</div>', '<div style="opacity: 0.5">{}</div>',
+                '<div style="visibility:hidden"><p style="visibility:visible">{}</p></div>',
+                "<fieldset>{}</fieldset>", "<fieldset disabled></fieldset>{}", "<fieldset disabled><legend>{}</legend></fieldset>",
+                "<template><p>x</p></template>{}", "<div inert></div>{}", "<dialog open>{}</dialog>",
+                "<details><summary>x</summary>{}</details>", "<details open>{}</details>")
+        bad = ("<div hidden>{}</div>", "<div hidden><p><b>x</b>{}</p></div>", "<div hidden><div></div>{}</div>", "<div hidden/>{}",
+               '<div hidden="until-found">{}</div>', "<span><div hidden></span>{}</div>",
+               '<div style="display:none">{}</div>', '<div style="color:red; DISPLAY : None !important">{}</div>',
+               '<div style="visibility:hidden"><p>{}</p></div>', '<div style="opacity:0">{}</div>',
+               '<div style="content-visibility:hidden">{}</div>', "<div inert>{}</div>", "<div popover>{}</div>", "<dialog>{}</dialog>",
+               "<template>{}</template>", "<fieldset disabled>{}</fieldset>",
+               "<fieldset disabled><legend>x</legend>{}</fieldset>", "<fieldset disabled><legend>x</legend><legend>{}</legend></fieldset>",
+               "<fieldset disabled><div><legend>{}</legend></div></fieldset>",
+               "<fieldset disabled><fieldset disabled><legend>{}</legend></fieldset></fieldset>",
+               "<div hidden><details open>{}</details></div>", "<details><summary hidden>x</summary>{}</details>")
+        # 欄だけを包む場合と、フォームごと包む場合の両方を調べる
+        for wrap, want in [(w, True) for w in good] + [(w, False) for w in bad]:
+            with self.subTest(wrap=wrap):
+                self.assertEqual((editable(wrap.replace("{}", field)), editable(field, wrap)), (want, want))
+        for attrs in ("disabled", "readonly", "hidden", 'type="hidden"', 'style="display:none"'):
+            with self.subTest(attrs=attrs):
+                self.assertFalse(editable(f'<input {attrs} name="minutes" value="5">'))
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
