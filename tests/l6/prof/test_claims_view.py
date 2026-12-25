@@ -63,7 +63,9 @@ class ClaimsViewBase(V2Base):
         def fake_view(conn, attempt_id, **kw):
             view = real(conn, attempt_id, **kw)
             view = copy.deepcopy(view)
-            if outer.mode is not None:
+            if outer.mode is None:
+                view.pop("claim_check_mode", None)  # 古い review_view の形（キーなし）を作る
+            else:
                 view["claim_check_mode"] = outer.mode
             for item in view["items"]:
                 if outer.check is not None and item["item_id"] == "stack_rationale":
@@ -135,7 +137,7 @@ class ClaimsRenderTest(ClaimsViewBase):
         attempt_id, item_id, body, kw = self.fake.calls[0]
         self.assertEqual((attempt_id, item_id, body), ("a1", "stack_rationale", {}))
         self.assertEqual(kw["actor_id"], "p1")
-        self.assertEqual(kw["mode"], "off")  # 今の Config には claim_checks がない（統合後は設定値）
+        self.assertEqual(kw["mode"], "replay")  # Config.claim_checks の既定値
         self.assertIsNone(kw["checker"])
 
     def test_decide_passes_sha_only_when_present(self):

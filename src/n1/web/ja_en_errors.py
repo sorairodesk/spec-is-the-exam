@@ -61,6 +61,18 @@ _TABLE: dict[str, str] = {
     "本文は {choice: right|partly|wrong}": "The request body must be {choice: right|partly|wrong}",
     "{} では記述を判定しない": "Written answers are not decided while the attempt is {}",
     "この状態では記述を判定しない": "Written answers cannot be decided at this stage",
+    "claim_check_sha256 は64桁の小文字16進": "claim_check_sha256 must be 64 lowercase hex characters",
+    "見た AI の判定が今の判定と違う（画面を読み直す）":
+        "The AI check you saw is not the current one. Reload the page and try again",
+    # ---- grading: 主張の確かめ
+    "主張を確かめられるのはコースの教授だけ": "Only the course professor can check claims",
+    "本文は {} だけ": "The request body must be {}",
+    "主張の確かめは止めてある": "Claim checking is turned off",
+    "{} では主張を確かめない": "Claims cannot be checked while the attempt is {}",
+    "答えがない": "There is no answer to check",
+    "この状態では主張を確かめない": "Claims cannot be checked at this stage",
+    "確かめている間に答えか P1 の snapshot が変わった":
+        "The answer or the frozen code changed during the check. Reload and try again",
     # ---- grading: M9
     "cutoff_jst は文字列": "The cutoff must be text",
     "cutoff_jst を読めない: {}": "The cutoff cannot be read: {}",
@@ -329,7 +341,7 @@ _NOUNS = {"コミット": "the commit"}  # 値として差し込まれる日本�
 # state=状態名、phase=フェーズ名、noun=決まった名詞、name=採点の内部名（p2_turn_decision など）を項目名にする
 _ROLES = {
     **{source: {0: "state"} for source in (
-        "記述を書けるのは P1 の凍結より前だけ（現在 {}）", "{} では記述を判定しない",
+        "記述を書けるのは P1 の凍結より前だけ（現在 {}）", "{} では記述を判定しない", "{} では主張を確かめない",
         "口頭を記録できるのは ORAL_PENDING の間だけ（現在 {}）", "Q4 を採点できるのは ORAL_PENDING の間だけ（現在 {}）",
         "影響予測を出せる状態ではない（{}）", "変更票を出せる状態ではない（{}）",
         "仕様を保存できるのは AUTHORING・REVISING だけ（今は {}）", "P1 を凍結できる状態ではない（{}）",

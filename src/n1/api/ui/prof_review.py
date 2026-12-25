@@ -94,7 +94,8 @@ def student(req: Request) -> Response:
         services = svc.for_ctx(req.ctx)
         review_view = svc.require(services.review.review_view, t("nc_review"))
         review = review_view(conn, att.attempt_id, resolver=common.resolver(req),
-                             machine_inputs=common.machine_inputs(req))
+                             machine_inputs=common.machine_inputs(req),
+                             claim_check_mode=getattr(req.ctx.config, "claim_checks", "off"))
         slide_levels = {}
         for field in prof_data.PRESENTATION:
             if rubric.sub(prof_data.PRESENTATION[field]) is not None:
