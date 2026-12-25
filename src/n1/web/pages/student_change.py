@@ -115,15 +115,20 @@ def change_card(card: Any) -> Raw:
     return join_raw([rule_headline(card), change_pair(card)])
 
 
-def id_with_text(cid: str, texts: Mapping[str, str] | None) -> str:
-    """決まりの番号に、保存済みの仕様の短い文を添える。文を主、番号を従にする。文がなければ番号だけ。"""
+def id_with_text(cid: str, texts: Mapping[str, str] | None, *, own: bool = True) -> str:
+    """決まりの番号（教員の台帳の番号。採点もこの番号）を主に出す。
+
+    学生が自分で振った Part 1 の仕様に同じ番号の文があれば、出どころを書いて従として添える。
+    番号の意味は台帳と学生の仕様で違うことがあるので、同じ意味だとは言わない。文がなければ番号だけ。
+    own は、見ているのが学生本人か（教授の画面では「学生の仕様の」と書く）。
+    """
+    number = f'<span class="mono rule-ref" data-rule-ref>{e(cid)}</span>'
     text = (texts or {}).get(cid)
     if not text:
-        if not texts:  # 仕様が読めないときは番号だけ（文がないと断る意味もない）
-            return f'<span class="mono">{e(cid)}</span>'
-        return (f'<span class="mono">{e(cid)}</span> '
-                f'<small class="rule-missing" data-rule-missing>{e(t("pred_text_missing"))}</small>')
-    return f'<span class="rule-text" data-rule-text>{e(text)}</span> <small class="mono rule-ref">{e(cid)}</small>'
+        return number
+    label = t("rule_from_own_spec" if own else "rule_from_student_spec", cid=cid)
+    return (f'{number} <small class="rule-own"><span class="rule-own-label">{e(label)}</span> '
+            f'<span class="rule-text" data-rule-text>{e(text)}</span></small>')
 
 
 def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connected: bool,
@@ -148,6 +153,7 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
         f'<form id="prediction" method="post" action="/ui/attempts/{e(att.attempt_id)}/prediction">'
         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
         f'{hint(t("pred_intro"))}'
+        f'{hint(t("pred_numbers_note"))}'
         f'<p class="hint"><strong>{e(t("pred_reason_head"))}</strong>{e(t("pred_reason_body", max=MAX_REASON_CHARS))}</p>'
         f'<table><tr><th>ID</th><th colspan="3">{e(t("pred_col_choice"))}</th><th>{e(t("pred_col_reason"))}</th></tr>'
         + "".join(rows) + "</table>"
@@ -159,22 +165,22 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
     )
 
 
-def _id_list(ids: list[str], texts: Mapping[str, str] | None) -> str:
-    """番号の並び。保存済みの文が引けるものは、番号のとなりに文を出す。"""
+def _id_list(ids: list[str], texts: Mapping[str, str] | None, own: bool = True) -> str:
+    """番号の並び。番号が主で、学生の仕様に同じ番号の文があればそれを従として添える。"""
     if not ids:
         return e(t("pred_empty"))
     if not texts:
         return f'<span class="mono">{e(", ".join(ids))}</span>'
-    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts)}</li>" for i in ids) + "</ul>"
+    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts, own=own)}</li>" for i in ids) + "</ul>"
 
 
-def prediction_summary(row: Any, texts: Mapping[str, str] | None = None) -> Raw:
+def prediction_summary(row: Any, texts: Mapping[str, str] | None = None, *, own: bool = True) -> Raw:
     change = json.loads(row["change_set_json"])
     keep = json.loads(row["keep_set_json"])
     return Raw(
         '<table data-prediction-summary>'
-        f'<tr><th>{e(t("pred_sum_change"))}</th><td data-pred-change>{_id_list(change, texts)}</td></tr>'
-        f'<tr><th>{e(t("pred_sum_keep"))}</th><td data-pred-keep>{_id_list(keep, texts)}</td></tr>'
+        f'<tr><th>{e(t("pred_sum_change"))}</th><td data-pred-change>{_id_list(change, texts, own)}</td></tr>'
+        f'<tr><th>{e(t("pred_sum_keep"))}</th><td data-pred-keep>{_id_list(keep, texts, own)}</td></tr>'
         f'<tr><th>{e(t("pred_sum_submitted"))}</th><td>{e(jst(row["submitted_at_utc"]))}</td></tr>'
         '</table>'
     )

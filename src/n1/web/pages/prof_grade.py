@@ -45,7 +45,7 @@ def p1_trace_items(trace: Any, texts: Mapping[str, str] | None = None) -> Raw:
     if not items:
         return Raw("")
     rows = "".join(
-        f'<tr><td>{id_with_text(str(i.get("r_id")), texts)}</td><td>{id_with_text(str(i.get("ac_id")), texts)}</td>'
+        f'<tr><td>{id_with_text(str(i.get("r_id")), texts, own=False)}</td><td>{id_with_text(str(i.get("ac_id")), texts, own=False)}</td>'
         f'<td>{e(t(P1_TRACE_STATUS[i.get("status")]) if i.get("status") in P1_TRACE_STATUS else i.get("status"))}</td></tr>'
         for i in items
     )

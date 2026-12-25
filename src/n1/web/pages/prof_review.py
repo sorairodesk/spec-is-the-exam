@@ -583,10 +583,10 @@ def _selected_options(options: list[tuple[str, str]], current: str | None, blank
 
 
 def _affected_html(ids: list[str], texts: Mapping[str, str] | None) -> str:
-    """学生が挙げた影響の番号。保存済みの仕様の文が引けるときは、番号のとなりに文を出す。"""
+    """学生が挙げた影響の番号（台帳の番号）。学生の Part 1 の仕様に同じ番号の文があれば、学生の仕様の文だと分かる形で添える。"""
     if not texts:
         return e(" ".join(ids))
-    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts)}</li>" for i in ids) + "</ul>"
+    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts, own=False)}</li>" for i in ids) + "</ul>"
 
 
 def ticket_rows(ticket: dict | None, texts: Mapping[str, str] | None = None) -> str:

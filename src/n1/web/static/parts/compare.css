@@ -28,9 +28,10 @@
 .full-versions { margin-top: var(--space-5); }
 .full-versions > summary { cursor: pointer; font-weight: var(--weight-strong); }
 .full-versions .side-by-side { margin-top: var(--space-5); }
-/* 影響予測の一覧：文を主、番号を従にする */
-.rule-text { color: var(--ink); }
-.rule-ref { color: var(--ink-subtle); font-size: var(--text-xs); white-space: nowrap; }
+/* 影響予測の一覧：番号（教員の台帳の番号）が主、学生の仕様の文は従 */
+.rule-ref { font-weight: var(--weight-strong); white-space: nowrap; }
+.rule-own { display: block; color: var(--ink-muted); font-size: var(--text-sm); }
+.rule-own-label { color: var(--ink-subtle); }
 ul.rule-id-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 @media (max-width: 800px) {
   .vc-change { padding: var(--space-4) var(--space-5); }
@@ -38,4 +39,3 @@ ul.rule-id-list { list-style: none; margin: 0; padding: 0; display: grid; gap: v
   .vc-text { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .vc-text dd { margin-bottom: var(--space-4); }
 }
-.rule-missing { color: var(--ink-subtle); font-size: var(--text-sm); }
