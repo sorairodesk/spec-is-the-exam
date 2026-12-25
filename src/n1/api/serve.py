@@ -6,6 +6,7 @@ threading の WSGI サーバー（標準ライブラリ）。公開デモでは�
 from __future__ import annotations
 
 import argparse
+import os
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
@@ -45,6 +46,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[argparse.Namespace, Confi
         demo_materials_repo=args.materials_repo,
         demo_materials_commit=args.materials_commit,
         runner_mode=args.runner,
+        claim_checks=os.environ.get("N1_CLAIM_CHECKS") or "replay",  # off｜replay。live は ValueError
         google=load_google_config(),  # 環境変数がなければ None（デモログインだけ）
     )
     return args, config

@@ -10,8 +10,9 @@
 | GET  /attempts/{attempt_id}/grade | 教授・本人 | 教授は今の成績の全体、本人は FINAL の後の確定点だけ |
 | GET・PUT /exam-versions/{id}/points（`/exam_versions/` も同じ） | 教授 | v2 の配点。PUT は {points:{項目:点}}、合計 100・公開前だけ。If-Match は保存の数 |
 | POST /attempts/{attempt_id}/written/{item_id} | 学生 | 記述（stack_rationale）の答え {body}。凍結前だけ |
-| POST /attempts/{attempt_id}/written/{item_id}/decision | 教授 | {choice: right・partly・wrong}。点になるのはこの判定だけ（提案は参考） |
+| POST /attempts/{attempt_id}/written/{item_id}/decision | 教授 | {choice: right・partly・wrong, claim_check_sha256（任意）}。点になるのはこの判定だけ（提案は参考） |
 | POST /attempts/{attempt_id}/presentation | 教授 | スライドの {craft, delivery} |
+| POST /attempts/{attempt_id}/written/{item_id}/claim-check | 教授 | 本文 {}。保存済みの AI の判定を再生する（点にならない）。失敗は outcome=unavailable で 201 |
 | GET  /attempts/{attempt_id}/review | 教授 | 記述ごとの答え・提案・判定・点、足りないもの、Finalize を押せるか |
 | GET  /exam-versions/{id}/m8-summary（`/exam_versions/` も同じ） | 教授 | M8 の source 別の参考集計（n と中央値。点・順位には使わない） |
 | POST /attempts/{attempt_id}/ready | 教授 | ORAL_PENDING → READY |
@@ -41,6 +42,7 @@ from n1.contracts import AttemptState, Forbidden, InvalidRequest
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
 from n1.grading import amend as amend_mod
+from n1.grading import claims as claims_mod
 from n1.grading import grade as grade_mod
 from n1.grading import m8 as m8_mod
 from n1.grading import m9 as m9_mod
@@ -332,6 +334,20 @@ def post_written_decision(req: Request) -> Response:
         return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
 
 
+@router.post("/attempts/{attempt_id}/written/{item_id}/claim-check")
+def post_claim_check(req: Request) -> Response:
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        request_id, revision = mutation_headers(req)
+        config = req.ctx.config
+        result, replayed = claims_mod.run_check(
+            conn, req.path_params["attempt_id"], req.path_params["item_id"], req.json(), actor_id=user.user_id,
+            request_id=request_id, expected_revision=revision, store=req.ctx.evidence,
+            checker=config.claim_checker, mode=config.claim_checks, resolver=_resolver(req),
+        )
+        return Response.json(result, status=200 if replayed else 201, headers=_headers(replayed, revision))
+
+
 @router.post("/attempts/{attempt_id}/presentation")
 def post_presentation(req: Request) -> Response:
     with open_db(req) as conn:
@@ -350,7 +366,10 @@ def get_review(req: Request) -> Response:
     with open_db(req) as conn:
         user = require_user(req, conn)
         att = _professor_attempt(conn, req, user.user_id)
-        view = review_mod.review_view(conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req))
+        view = review_mod.review_view(
+            conn, att.attempt_id, resolver=_resolver(req), machine_inputs=_machine_inputs(req),
+            claim_check_mode=req.ctx.config.claim_checks,
+        )
         return Response.json(view, headers=_headers(False, att.revision))
 
 

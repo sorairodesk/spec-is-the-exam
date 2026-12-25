@@ -54,10 +54,16 @@ class Config:
     google: "GoogleConfig | None" = None
     # トークン交換の関数 (GoogleConfig, code) -> 応答の dict。None なら本物の Google へ通信する。テストで差し替える。
     google_exchange: "Callable[[GoogleConfig, str], dict] | None" = None
+    # 記述の「主張の確かめ」（AI の判定）。off｜replay。live は未実装なので起動時に止める。
+    # claim_checker が None なら保存済みの結果の再生（n1.grading.claims.replay_checker）。テストで差し替える。
+    claim_checks: str = "replay"
+    claim_checker: "Callable[[dict], dict] | None" = None
 
     def __post_init__(self) -> None:
         if self.runner_mode not in RUNNER_MODES:
             raise ValueError(f"runner_mode は {RUNNER_MODES} のどれか: {self.runner_mode!r}")
+        if self.claim_checks not in ("off", "replay"):
+            raise ValueError(f"claim_checks は off か replay（live は未実装）: {self.claim_checks!r}")
         self.data_dir = Path(self.data_dir).expanduser()
         if self.demo_materials_repo is not None:
             self.demo_materials_repo = Path(self.demo_materials_repo).expanduser()

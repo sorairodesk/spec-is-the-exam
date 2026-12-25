@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from fractions import Fraction
 from typing import Any, Mapping
@@ -36,6 +37,7 @@ PROPOSAL_PREFIX = "grading/proposals/"
 ANSWER_MAX_CHARS = 4000
 ANSWER_OPERATION = "grading.written_answer"
 DECISION_OPERATION = "grading.written_decision"
+_SHA_HEX = re.compile(r"[0-9a-f]{64}")
 _ANSWER_STATES = (AttemptState.DRAFT, AttemptState.AUTHORING)
 _DECISION_FORBIDDEN = (AttemptState.DRAFT, AttemptState.AUTHORING, AttemptState.FINAL)
 
@@ -170,11 +172,14 @@ def proposal_sha(proposal: Mapping | None) -> str | None:
 
 def latest_decision(conn: sqlite3.Connection, attempt_id: str, item_id: str) -> dict | None:
     row = conn.execute(
-        "SELECT choice, actor_id, decided_at, proposal_sha256 FROM written_decisions WHERE attempt_id=? AND item_id=?"
-        " ORDER BY rowid DESC LIMIT 1",
+        "SELECT choice, actor_id, decided_at, proposal_sha256,"
+        " (SELECT c.claim_check_sha256 FROM written_decision_checks c WHERE c.attempt_id=d.attempt_id"
+        "  AND c.item_id=d.item_id AND c.decided_at=d.decided_at ORDER BY c.rowid DESC LIMIT 1) AS claim_check_sha256"
+        " FROM written_decisions d WHERE attempt_id=? AND item_id=? ORDER BY rowid DESC LIMIT 1",
         (attempt_id, item_id),
     ).fetchone()
-    return None if row is None else {k: row[k] for k in ("choice", "actor_id", "decided_at", "proposal_sha256")}
+    return None if row is None else {k: row[k] for k in
+                                     ("choice", "actor_id", "decided_at", "proposal_sha256", "claim_check_sha256")}
 
 
 def record_decision(
@@ -194,11 +199,17 @@ def record_decision(
         raise Forbidden("判定できるのはコースの教授だけ")
     if item_id not in WRITTEN_ITEMS:
         raise InvalidRequest(f"item_id は {', '.join(WRITTEN_ITEMS)} のどれか")
-    if not isinstance(body, Mapping) or set(body) != {"choice"} \
+    if not isinstance(body, Mapping) or not {"choice"} <= set(body) <= {"choice", "claim_check_sha256"} \
             or not isinstance(body["choice"], str) or body["choice"] not in CHOICES:
         raise InvalidRequest("本文は {choice: right|partly|wrong}")
     choice = body["choice"]
-    body_sha = request_body_sha({"operation": DECISION_OPERATION, "attempt_id": attempt_id, "item_id": item_id, "choice": choice})
+    check_sha = body.get("claim_check_sha256")
+    if "claim_check_sha256" in body and (not isinstance(check_sha, str) or not _SHA_HEX.fullmatch(check_sha)):
+        raise InvalidRequest("claim_check_sha256 は64桁の小文字16進")
+    keyed = {"operation": DECISION_OPERATION, "attempt_id": attempt_id, "item_id": item_id, "choice": choice}
+    if check_sha is not None:
+        keyed["claim_check_sha256"] = check_sha
+    body_sha = request_body_sha(keyed)
     replay = attempts.find_replay(conn, attempt_id, request_id, body_sha, actor_id=actor_id, operation=DECISION_OPERATION)
     if replay is not None:
         return replay["response"], True
@@ -210,17 +221,38 @@ def record_decision(
     answer = latest_answer(conn, attempt_id, item_id)
     proposal = find_proposal(ev.manifest, item_id, answer["sha256"] if answer else None, resolver)
 
+    def confirm_check() -> None:
+        # 教授が見た判定が、今の判定のままであること（古い判定を見て決めた扱いにしない）
+        if check_sha is None:
+            return
+        from n1.grading import claims as claims_mod  # claims は written を使うので、ここで読む
+
+        seen = claims_mod.latest_check(conn, attempt_id, item_id)
+        if seen is None or seen["result_sha256"] != check_sha:
+            raise StateConflict("見た AI の判定が今の判定と違う（画面を読み直す）")
+
+    confirm_check()
+
     def write() -> dict:
         if attempts.get_attempt(conn, attempt_id).state in _DECISION_FORBIDDEN:
             raise StateConflict("この状態では記述を判定しない")
+        confirm_check()
         now = utc_now()
         conn.execute(
             "INSERT INTO written_decisions(attempt_id, item_id, choice, actor_id, decided_at, proposal_sha256)"
             " VALUES (?,?,?,?,?,?)",
             (attempt_id, item_id, choice, actor_id, now, proposal_sha(proposal)),
         )
-        return {"attempt_id": attempt_id, "item_id": item_id, "choice": choice, "decided_at": now,
-                "proposal_sha256": proposal_sha(proposal)}
+        response = {"attempt_id": attempt_id, "item_id": item_id, "choice": choice, "decided_at": now,
+                    "proposal_sha256": proposal_sha(proposal)}
+        if check_sha is not None:
+            conn.execute(
+                "INSERT INTO written_decision_checks(attempt_id, item_id, choice, actor_id, decided_at, claim_check_sha256)"
+                " VALUES (?,?,?,?,?,?)",
+                (attempt_id, item_id, choice, actor_id, now, check_sha),
+            )
+            response["claim_check_sha256"] = check_sha
+        return response
 
     return idempotent_write(
         conn, attempt_id=attempt_id, request_id=request_id, body_sha=body_sha, actor_id=actor_id,

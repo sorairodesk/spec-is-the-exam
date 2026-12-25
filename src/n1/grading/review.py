@@ -12,6 +12,7 @@ from typing import Any
 from n1.change.materials import Resolver
 from n1.contracts import AttemptState
 from n1.core import attempts
+from n1.grading import claims as claims_mod
 from n1.grading import grade as grade_mod
 from n1.grading import m8 as m8_mod
 from n1.grading import written as written_mod
@@ -29,7 +30,8 @@ def _sub_points(grade: dict, sub_key: str):
 
 
 def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver | None = None,
-                machine_inputs: Any = None) -> dict:
+                machine_inputs: Any = None,
+                claim_check_mode: str = "replay") -> dict:
     att = attempts.get_attempt(conn, attempt_id)
     state = grade_mod.current_grade(conn, attempt_id, resolver=resolver, machine_inputs=machine_inputs)
     rubric = state["rubric"]
@@ -45,6 +47,7 @@ def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver
             "max": score_json(sub.points * factor),
             "answer": w["answer"],
             "proposal": w["proposal"],
+            "claim_check": None if claim_check_mode == "off" else claims_mod.latest_check(conn, attempt_id, item_id),
             "decision": decision,
             "points": score_json(earned),
         })
@@ -61,6 +64,7 @@ def review_view(conn: sqlite3.Connection, attempt_id: str, *, resolver: Resolver
         "state": att.state.value,
         "rubric_version": rubric.version,
         "items": items,
+        "claim_check_mode": claim_check_mode,
         "presentation": presentation,
         "missing": missing,
         "m8": m8_mod.m8_result(conn, attempt_id),
