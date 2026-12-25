@@ -1028,10 +1028,16 @@ def _call_writes(call: ast.Call, nested: bool) -> list:
         if func.id in ("setattr", "delattr") and len(args) > 1 and _is_sys_module(args[0]):
             return [_const_key(args[1])]
         if func.id in ("exec", "eval"):
-            scope = args[1] if len(args) > 1 else next((k.value for k in call.keywords if k.arg == "globals"), None)
-            if scope is None:
-                return [] if nested else [None]
-            return [] if isinstance(scope, ast.Dict) and not scope.keys else [None]
+            keywords = {k.arg: k.value for k in call.keywords}
+            scope = args[1] if len(args) > 1 else keywords.get("globals")
+            local = args[2] if len(args) > 2 else keywords.get("locals")
+            if isinstance(local, ast.Constant) and local.value is None:
+                local = None  # 省略と同じ
+            if nested and local is not None and _is_globals_call(local, ("vars", "locals")):
+                local = None  # クラス本体と lambda の中の名前空間
+            if any(n is not None and not (isinstance(n, ast.Dict) and not n.keys) for n in (scope, local)):
+                return [None]
+            return [] if scope is not None or nested else [None]
         return []
     if not isinstance(func, ast.Attribute):
         return []
@@ -1141,8 +1147,15 @@ def _stored_names(root: ast.AST) -> tuple:
             stack.extend((n, declared) for n in node.body)
             continue
         if isinstance(node, ast.Name):
-            if not isinstance(node.ctx, ast.Load) and (not nested or node.id in scope or node.id == "__all__"):
+            if not isinstance(node.ctx, ast.Load) and (not nested or node.id in scope):
                 stored = [node.id]
+        elif isinstance(node, ast.AugAssign):
+            # クラス本体の `__all__ += ...` は、モジュールのリストそのものを変える
+            if isinstance(node.target, ast.Name) and node.target.id == "__all__":
+                stored = ["__all__"]
+        elif isinstance(node, ast.ExceptHandler):  # name は ast.Name ではなく文字列
+            if nested and node.name in scope:
+                stored = [node.name]
         elif isinstance(node, ast.alias):
             bound = node.asname or node.name.split(".")[0]
             if nested and bound in scope:
