@@ -132,6 +132,7 @@ flowchart TD
 - **`just setup` / `just run`** are only checked statically. The app does not run them, and the screen says "Not checked".
 - **Weighting.** Part 1 is 40 points and Part 2 is 60. We found no precedent for a heavier second part. It is a deliberate choice: the response to the change is what we want to assess.
 - **The 30-point warnings are pilot values.** They appear when the Part 2 percentage is at least 30 points below Part 1, or when the format check rate is more than 30 points above the Quick check rate. No study we found supports this threshold. A warning only asks the professor to take a look and never deducts points.
+- **A flagged grade can become final without a recorded review.** The app marks students who need a closer look, but it does not require the professor to record that check before finalizing. After that, the class list still shows "Flagged".
 - **The oral check is short.** Five minutes of questions is not a precise measurement. It is one piece of evidence for the professor.
 - **The random sample is small.** In a class of 40, drawing 2 unflagged students can miss problems. It is not a quality guarantee.
 - No claim is made about detecting AI use or authorship, or about improving learning. Two-stage exams, requirement notations such as EARS, traceability and oral exams are prior work, not inventions of this project.
