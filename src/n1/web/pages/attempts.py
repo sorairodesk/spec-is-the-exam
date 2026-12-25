@@ -188,18 +188,25 @@ def _segment_html(seg: Any) -> str:
             f'<ins>{e(_field_value(seg.field, seg.after))}</ins></p>')
 
 
+def _before_after_html(c: Any) -> str:
+    return (f'<dl class="vc-text"><dt>{e(t("vc_before"))}</dt><dd data-vc-text-before>{_marked(c.before_parts, "del")}</dd>'
+            f'<dt>{e(t("vc_after"))}</dt><dd data-vc-text-after>{_marked(c.after_parts, "ins")}</dd></dl>')
+
+
 def _change_html(c: Any) -> str:
     kind = t("vc_kind_rule" if c.kind == spec_compare.RULE else "vc_kind_check")
     status = t(f"vc_status_{c.status}")
     head = (f'<p class="vc-head"><span class="vc-status" data-vc-status>{e(status)}</span> '
             f'<span class="vc-kind">{e(kind)}</span> <small class="vc-ref" data-vc-ref>{e(c.ref)}</small></p>')
     if c.status == spec_compare.CHANGED:
-        before_parts, after_parts = spec_compare.inline_parts(c.before_text, c.after_text)
         segments = sorted(c.segments, key=lambda s: s.kind != spec_compare.REPLACE)  # 前 → 後の対を先に出す
-        has_text_change = any(s.kind != spec_compare.FIELD for s in segments)
-        body = "".join(_segment_html(s) for s in segments if not (s.field == "details" and has_text_change))
-        body += (f'<dl class="vc-text"><dt>{e(t("vc_before"))}</dt><dd data-vc-text-before>{_marked(before_parts, "del")}</dd>'
-                 f'<dt>{e(t("vc_after"))}</dt><dd data-vc-text-after>{_marked(after_parts, "ins")}</dd></dl>')
+        if c.whole:  # 差を計算せずに文ぜんたいを並べたとき。大きい対は出さず、前後の文だけを出す
+            segments = [s for s in segments if s.kind != spec_compare.REPLACE]
+        body = "".join(_segment_html(s) for s in segments) + _before_after_html(c)
+    elif c.status == spec_compare.RENUMBERED:
+        body = (f'<p class="vc-field" data-vc-renumber><span class="vc-tag">{e(t("vc_renumber"))}</span> '
+                f'<del>{e(c.old_ref)}</del> <span aria-hidden="true">&rarr;</span> <ins>{e(c.ref)}</ins></p>'
+                f'<p class="vc-text-line">{e(c.after_text)}</p>' + "".join(_segment_html(s) for s in c.segments))
     elif c.status == spec_compare.ADDED:
         body = f'<p class="vc-text-line"><ins>{e(c.after_text)}</ins></p>'
     else:
@@ -225,16 +232,19 @@ def _unchanged_html(comparison: Any) -> str:
             f'{block(rules)}{block(checks)}</details>')
 
 
-def version_compare(comparison: Any | None, *, before: str = "", after: str = "", single: str | None = None,
-                    unreadable: bool = False) -> Raw:
+def version_compare(comparison: Any | None, *, before: str = "", after: str = "", missing: str | None = None,
+                    saved: str = "") -> Raw:
     """仕様の版の比較。いちばん上に、変わった決まりだけを前 → 後の形で大きく見せる。
 
-    comparison が None のときは、比べられない理由（single＝版が 1 つ、unreadable＝読めない版がある）を出す。
+    comparison が None のときは、比べられない理由（missing）を出す。none＝まだ版がない、single＝比べる 2 つがそろっていない
+    （saved に今ある版の名前）、unreadable＝読めない版がある。
     """
     attrs = "data-version-compare"
     if comparison is None:
-        message = t("vc_unreadable") if unreadable else t("vc_single", phase=single or "—")
-        return Raw(f'<div class="version-compare" {attrs} data-vc-state="{"unreadable" if unreadable else "single"}">'
+        state = missing if missing in ("none", "single") else "unreadable"
+        message = {"none": t("vc_nothing_saved"), "single": t("vc_single", phase=saved or "—"),
+                   "unreadable": t("vc_unreadable")}[state]
+        return Raw(f'<div class="version-compare" {attrs} data-vc-state="{state}">'
                    f'<p class="hint" data-vc-empty>{e(message)}</p></div>')
     if not comparison.changes:
         return Raw(f'<div class="version-compare" {attrs} data-vc-state="same">'

@@ -217,19 +217,22 @@ def latest_gate(conn, attempt_id: str) -> dict | None:
 
 
 def stored_rule_texts(req: Request, conn, attempt_id: str) -> dict[str, str]:
-    """保存済みの Part 1 の仕様から {決まりの番号: 短い文}。読めなければ空（画面は番号だけを出す）。"""
+    """保存済みの Part 1 の仕様から {決まりの番号: 短い文}。学生が自分で振った番号なので、台帳の番号と同じ意味とは限らない。読めなければ空（画面は番号だけを出す）。"""
     snap = conn.execute("SELECT git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
     spec = read_spec(req, snap["git_ref"]) if snap is not None else None
     return spec_compare.rule_texts(spec) if isinstance(spec, dict) else {}
 
 
 def version_compare_view(stored_specs: dict) -> Raw:
-    """保存済みの Part 1 と Part 2 の仕様を比べる。版が足りないとき、読めない版があるときの表示も返す。"""
+    """保存済みの Part 1 と Part 2 の仕様を比べる。2 つがそろっていないとき、読めない版があるときの表示も返す。"""
+    if not stored_specs:
+        return views.version_compare(None, missing="none")
     p1, p2 = stored_specs.get("P1"), stored_specs.get("P2")
-    if p2 is None:
-        return views.version_compare(None, single=views.phase_label("P1" if p1 is not None else next(iter(stored_specs), None)))
+    if p1 is None or p2 is None:  # 比べる 2 つがそろっていない。今ある版の名前を出す
+        return views.version_compare(None, missing="single",
+                                     saved=", ".join(views.phase_label(phase) for phase in stored_specs))
     if not isinstance(p1, dict) or not isinstance(p2, dict):
-        return views.version_compare(None, unreadable=True)
+        return views.version_compare(None, missing="unreadable")
     return views.version_compare(spec_compare.compare_specs(p1, p2),
                                  before=views.phase_label("P1"), after=views.phase_label("P2"))
 
@@ -340,7 +343,7 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
             (att.attempt_id,),
         ).fetchone()
         if pred is not None:
-            body += f"<h3>{e(t('detail_submitted_prediction'))}</h3>" + str(views.prediction_summary(pred, stored_rule_texts(req, conn, att.attempt_id)))
+            body += f"<h3>{e(t('detail_submitted_prediction'))}</h3>" + str(views.prediction_summary(pred, stored_rule_texts(req, conn, att.attempt_id), own=is_owner))
         elif state == AttemptState.CHANGE_OPEN:
             body += f'<p class="hint">{e(t("detail_prediction_hint"))}</p>'
         parts.append(views.panel(t("detail_card_and_prediction"), Raw(body)))

@@ -14,10 +14,10 @@ from typing import Any, Mapping
 RULE = "rule"            # requirements の項目
 CHECK = "check"          # acceptance_criteria の項目
 
-CHANGED, ADDED, REMOVED = "changed", "added", "removed"
+CHANGED, ADDED, REMOVED, RENUMBERED = "changed", "added", "removed", "renumbered"
 REPLACE, INSERT, DELETE, FIELD = "replace", "insert", "delete", "field"
 
-# 本文以外で、変わったら知らせる欄（requirements だけ）。値は欄の名前と、値の読み方に使う。
+# 本文以外で、名前を付けて知らせる欄（requirements だけ）。これ以外の欄が変わったときは「details」として知らせる
 RULE_FIELDS = ("ops", "stability")
 
 _TOKEN = re.compile(r"\d+(?:[.,]\d+)*|\w+|[^\w\s]", re.UNICODE)
@@ -26,6 +26,24 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)*$")
 # 変わった箇所がこれより多い、または本文の似かたがこれより低いときは、箇所ごとの差をやめて文ぜんたいを前後に並べる
 MAX_SEGMENTS = 4
 MIN_SIMILARITY = 0.45
+# 差の計算量の上限。GET のたびに計算するので、長い文や反復の多い文で画面のサーバーを止めないようにする。
+# 超えたら差を計算せず、前後の文をそのまま並べる（変わったことは示す）。
+MAX_CHARS = 3000            # 片側の文字数（語に分ける前）
+MAX_TOKENS = 400            # 片側の語の数
+MAX_CELLS = 400 * 400 * 6   # 画面1枚ぜんたいの（前の語数 × 後の語数）の合計
+
+
+class Budget:
+    """画面1枚ぶんの差の計算量の残り。"""
+
+    def __init__(self, cells: int = MAX_CELLS) -> None:
+        self.cells = cells
+
+    def take(self, cost: int) -> bool:
+        if cost > self.cells:
+            return False
+        self.cells -= cost
+        return True
 
 
 @dataclass(frozen=True)
@@ -38,14 +56,21 @@ class Segment:
     field: str = ""
 
 
+Parts = tuple[tuple[str, bool], ...]
+
+
 @dataclass(frozen=True)
 class Change:
     kind: str                # RULE | CHECK
-    ref: str                 # 決まりの番号（R3・A2 など）。画面では従の表示
-    status: str              # CHANGED | ADDED | REMOVED
+    ref: str                 # 決まりの番号（R3・A2 など）。画面では従の表示。RENUMBERED では付け替えたあとの番号
+    status: str              # CHANGED | ADDED | REMOVED | RENUMBERED
     before_text: str
     after_text: str
     segments: tuple[Segment, ...]
+    before_parts: Parts = ()   # 前の文を (文字列, 変わった箇所か) に分けたもの。CHANGED と RENUMBERED で入る
+    after_parts: Parts = ()
+    old_ref: str = ""          # RENUMBERED のとき、付け替える前の番号
+    whole: bool = False        # 上限を超えて、差を計算せずに前後の文をそのまま並べた
 
 
 @dataclass(frozen=True)
@@ -67,14 +92,11 @@ class Comparison:
         return tuple(c for c in self.changes if c.kind == kind)
 
 
-def _items(spec: Any, key: str) -> dict[str, Mapping[str, Any]]:
-    """spec[key] から {ID: 項目} を作る。ID のない項目と読めない値は捨てる。"""
+def _items(spec: Any, key: str) -> list[tuple[str, Mapping[str, Any]]]:
+    """spec[key] から [(ID, 項目)] を並びのまま作る。ID のない項目と読めない値は捨てる。同じ ID は何度でも残す。"""
     rows = spec.get(key) if isinstance(spec, Mapping) else None
-    found: dict[str, Mapping[str, Any]] = {}
-    for row in rows if isinstance(rows, (list, tuple)) else []:
-        if isinstance(row, Mapping) and isinstance(row.get("id"), str) and row["id"]:
-            found.setdefault(row["id"], row)
-    return found
+    return [(row["id"], row) for row in rows if isinstance(row, Mapping) and isinstance(row.get("id"), str) and row["id"]
+            ] if isinstance(rows, (list, tuple)) else []
 
 
 def _text(row: Mapping[str, Any]) -> str:
@@ -83,10 +105,14 @@ def _text(row: Mapping[str, Any]) -> str:
 
 
 def rule_texts(spec: Any) -> dict[str, str]:
-    """{決まりの番号: 短い文}。要件と受け入れの確認の両方（R3・A2 など）を引けるようにする。"""
+    """{決まりの番号: 短い文}。要件と受け入れの確認の両方（R3・A2 など）を引けるようにする。同じ番号は先のものを使う。"""
     texts: dict[str, str] = {}
     for key in ("requirements", "acceptance_criteria"):
-        texts.update({ref: _text(row) for ref, row in _items(spec, key).items() if _text(row)})
+        found: dict[str, str] = {}
+        for ref, row in _items(spec, key):
+            if _text(row):
+                found.setdefault(ref, _text(row))
+        texts.update(found)
     return texts
 
 
@@ -98,32 +124,94 @@ def _slice(text: str, spans: list[tuple[int, int]], lo: int, hi: int) -> str:
     return text[spans[lo][0]:spans[hi - 1][1]] if hi > lo else ""
 
 
-def text_segments(before: str, after: str) -> tuple[Segment, ...]:
-    """本文の差を、前 → 後の形の箇所に切る。差がなければ空。"""
-    if before == after:
-        return ()
+@dataclass(frozen=True)
+class _Diff:
+    before: str
+    after: str
+    a: list[str]
+    b: list[str]
+    a_spans: list[tuple[int, int]]
+    b_spans: list[tuple[int, int]]
+    ops: list[tuple[str, int, int, int, int]]   # equal を除く
+    ratio: float
+
+
+def _diff(before: str, after: str, budget: Budget) -> _Diff | None:
+    """語の単位の差を 1 回だけ計算する。上限を超えるときは計算せず None を返す。"""
+    if len(before) > MAX_CHARS or len(after) > MAX_CHARS:
+        return None
     a_spans, b_spans = _tokens(before), _tokens(after)
+    if len(a_spans) > MAX_TOKENS or len(b_spans) > MAX_TOKENS or not budget.take(len(a_spans) * len(b_spans)):
+        return None
     a = [before[s:e] for s, e in a_spans]
     b = [after[s:e] for s, e in b_spans]
     matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
     ops = [op for op in matcher.get_opcodes() if op[0] != "equal"]
-    if not ops:  # 空白だけの差
+    return _Diff(before, after, a, b, a_spans, b_spans, ops, matcher.ratio())
+
+
+def _cut(text: str, spans: list[tuple[int, int]], marked: list[tuple[int, int]]) -> Parts:
+    parts, pos = [], 0
+    for lo, hi in marked:
+        start, end = spans[lo][0], spans[hi - 1][1]
+        if start > pos:
+            parts.append((text[pos:start], False))
+        parts.append((text[start:end], True))
+        pos = end
+    if pos < len(text):
+        parts.append((text[pos:], False))
+    return tuple(parts)
+
+
+def _parts(d: _Diff) -> tuple[Parts, Parts]:
+    return (_cut(d.before, d.a_spans, [(i1, i2) for _, i1, i2, _, _ in d.ops if i2 > i1]),
+            _cut(d.after, d.b_spans, [(j1, j2) for _, _, _, j1, j2 in d.ops if j2 > j1]))
+
+
+def _segments(d: _Diff) -> tuple[Segment, ...]:
+    if not d.ops:  # 空白だけの差
         return ()
-    if len(ops) > MAX_SEGMENTS or matcher.ratio() < MIN_SIMILARITY:
-        return (Segment(REPLACE, before, after),)
-    segments = []
-    for tag, i1, i2, j1, j2 in ops:
+    if len(d.ops) > MAX_SEGMENTS or d.ratio < MIN_SIMILARITY:
+        return (Segment(REPLACE, d.before, d.after),)
+    a, b, segments = d.a, d.b, []
+    for tag, i1, i2, j1, j2 in d.ops:
         if tag == "replace" and all(_NUMBER.match(x) for x in a[i1:i2] + b[j1:j2]):
             # 数字だけが変わったときは、あとに続く同じ単位の語（days など）も添える
             if i2 < len(a) and j2 < len(b) and a[i2] == b[j2] and _WORD.fullmatch(a[i2]):
                 i2, j2 = i2 + 1, j2 + 1
         if tag == "replace":
-            segments.append(Segment(REPLACE, _slice(before, a_spans, i1, i2), _slice(after, b_spans, j1, j2)))
+            segments.append(Segment(REPLACE, _slice(d.before, d.a_spans, i1, i2), _slice(d.after, d.b_spans, j1, j2)))
         elif tag == "insert":
-            segments.append(Segment(INSERT, after=_slice(after, b_spans, j1, j2)))
+            segments.append(Segment(INSERT, after=_slice(d.after, d.b_spans, j1, j2)))
         else:
-            segments.append(Segment(DELETE, before=_slice(before, a_spans, i1, i2)))
+            segments.append(Segment(DELETE, before=_slice(d.before, d.a_spans, i1, i2)))
     return tuple(segments)
+
+
+def text_segments(before: str, after: str, budget: Budget | None = None) -> tuple[Segment, ...]:
+    """本文の差を、前 → 後の形の箇所に切る。差がなければ空。上限を超えたら文ぜんたいを 1 か所の置き換えにする。"""
+    if before == after or before.split() == after.split():
+        return ()
+    d = _diff(before, after, budget or Budget())
+    return (Segment(REPLACE, before, after),) if d is None else _segments(d)
+
+
+def _text_change(before: str, after: str, budget: Budget) -> tuple[tuple[Segment, ...], Parts, Parts, bool]:
+    """本文の差の箇所、前後の文の分け方、上限を超えて計算しなかったか。差の計算は 1 回だけにする。"""
+    if before == after or before.split() == after.split():
+        return (), ((before, False),) if before else (), ((after, False),) if after else (), False
+    d = _diff(before, after, budget)
+    if d is None:
+        return (Segment(REPLACE, before, after),), ((before, True),) if before else (), ((after, True),) if after else (), True
+    segments = _segments(d)
+    before_parts, after_parts = _parts(d)
+    return segments, before_parts, after_parts, False
+
+
+def inline_parts(before: str, after: str, budget: Budget | None = None) -> tuple[Parts, Parts]:
+    """前の文と後の文を、(文字列, 変わった箇所か) の並びにする。画面で <del>・<ins> を付けるために使う。"""
+    _, before_parts, after_parts, _ = _text_change(before, after, budget or Budget())
+    return before_parts, after_parts
 
 
 def _field_text(value: Any) -> str:
@@ -132,55 +220,71 @@ def _field_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def _same_field(field: str, old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    a, b = old.get(field), new.get(field)
+    if field == "ops" and isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return sorted(map(str, a)) == sorted(map(str, b))   # 並べ替えだけは変更にしない
+    return a == b
+
+
 def _field_segments(kind: str, old: Mapping[str, Any], new: Mapping[str, Any]) -> tuple[Segment, ...]:
-    if kind == RULE:
-        return tuple(Segment(FIELD, _field_text(old.get(f)), _field_text(new.get(f)), field=f)
-                     for f in RULE_FIELDS if old.get(f) != new.get(f))
-    # 確認の項目は、本文以外が変わったことだけを知らせる（中身は折りたたみの全文で読む）
-    rest_old = {k: v for k, v in old.items() if k != "text"}
-    rest_new = {k: v for k, v in new.items() if k != "text"}
-    return (Segment(FIELD, field="details"),) if rest_old != rest_new else ()
+    named = RULE_FIELDS if kind == RULE else ()
+    segments = [Segment(FIELD, _field_text(old.get(f)), _field_text(new.get(f)), field=f)
+                for f in named if not _same_field(f, old, new)]
+    # 名前を付けた欄と本文、番号のほかの欄が変わったことは、中身を出さずに知らせる（中身は折りたたみの全文で読む）
+    skip = {"id", "text", *named}
+    if {k: v for k, v in old.items() if k not in skip} != {k: v for k, v in new.items() if k not in skip}:
+        segments.append(Segment(FIELD, field="details"))
+    return tuple(segments)
 
 
-def compare_specs(before: Any, after: Any) -> Comparison:
+def _match(old: list[tuple[str, Mapping[str, Any]]], new: list[tuple[str, Mapping[str, Any]]]
+           ) -> tuple[dict[int, tuple[int, bool]], list[int]]:
+    """前と後の項目の対応づけ。{前の位置: (後の位置, 番号の付け替えか)} と、対応のない後の位置の並び。
+
+    先に、番号も本文も同じもの、次に、番号だけ違って本文が完全に同じもの（付け替え）、
+    最後に、本文が違っても番号が同じもの（本文の変更）を結ぶ。残りが消えた項目と足された項目になる。
+    """
+    pairs: dict[int, tuple[int, bool]] = {}
+    free_new = set(range(len(new)))
+    # (付け替えか, 番号が同じか, 本文が同じことを求めるか) の順に結ぶ
+    for renumber, same_id, same_text in ((False, True, True), (True, False, True), (False, True, False)):
+        for i, (ref, row) in enumerate(old):
+            text = _text(row)
+            if i in pairs or (same_text and not text):
+                continue
+            for j in sorted(free_new):
+                if (new[j][0] == ref) == same_id and (not same_text or _text(new[j][1]) == text):
+                    pairs[i] = (j, renumber)
+                    free_new.discard(j)
+                    break
+    return pairs, sorted(free_new)
+
+
+def compare_specs(before: Any, after: Any, budget: Budget | None = None) -> Comparison:
     """前の版と後の版の仕様を比べる。どちらかが辞書でなければ、中身がないものとして扱う。"""
+    budget = budget or Budget()
     changes: list[Change] = []
     unchanged: list[Item] = []
     for kind, key in ((RULE, "requirements"), (CHECK, "acceptance_criteria")):
         old, new = _items(before, key), _items(after, key)
-        for ref in [*old, *(r for r in new if r not in old)]:
-            o, n = old.get(ref), new.get(ref)
-            if o is None:
-                changes.append(Change(kind, ref, ADDED, "", _text(n), ()))
-            elif n is None:
+        pairs, added = _match(old, new)
+        for i, (ref, o) in enumerate(old):
+            if i not in pairs:
                 changes.append(Change(kind, ref, REMOVED, _text(o), "", ()))
+                continue
+            j, renumbered = pairs[i]
+            new_ref, n = new[j]
+            segments, before_parts, after_parts, whole = _text_change(_text(o), _text(n), budget)
+            fields = _field_segments(kind, o, n)
+            if renumbered:
+                changes.append(Change(kind, new_ref, RENUMBERED, _text(o), _text(n), fields,
+                                      before_parts, after_parts, old_ref=ref))
+            elif segments or fields:
+                changes.append(Change(kind, new_ref, CHANGED, _text(o), _text(n), segments + fields,
+                                      before_parts, after_parts, whole=whole))
             else:
-                segments = text_segments(_text(o), _text(n)) + _field_segments(kind, o, n)
-                if segments:
-                    changes.append(Change(kind, ref, CHANGED, _text(o), _text(n), segments))
-                else:
-                    unchanged.append(Item(kind, ref, _text(n)))
+                unchanged.append(Item(kind, new_ref, _text(n)))
+        for j in added:
+            changes.append(Change(kind, new[j][0], ADDED, "", _text(new[j][1]), ()))
     return Comparison(tuple(changes), tuple(unchanged))
-
-
-def inline_parts(before: str, after: str) -> tuple[tuple[tuple[str, bool], ...], tuple[tuple[str, bool], ...]]:
-    """前の文と後の文を、(文字列, 変わった箇所か) の並びにする。画面で <del>・<ins> を付けるために使う。"""
-    a_spans, b_spans = _tokens(before), _tokens(after)
-    a = [before[s:e] for s, e in a_spans]
-    b = [after[s:e] for s, e in b_spans]
-
-    def cut(text: str, spans: list[tuple[int, int]], marked: list[tuple[int, int]]) -> tuple[tuple[str, bool], ...]:
-        parts, pos = [], 0
-        for lo, hi in marked:
-            start, end = spans[lo][0], spans[hi - 1][1]
-            if start > pos:
-                parts.append((text[pos:start], False))
-            parts.append((text[start:end], True))
-            pos = end
-        if pos < len(text):
-            parts.append((text[pos:], False))
-        return tuple(parts)
-
-    ops = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op[0] != "equal"]
-    return (cut(before, a_spans, [(i1, i2) for _, i1, i2, _, _ in ops if i2 > i1]),
-            cut(after, b_spans, [(j1, j2) for _, _, _, j1, j2 in ops if j2 > j1]))
