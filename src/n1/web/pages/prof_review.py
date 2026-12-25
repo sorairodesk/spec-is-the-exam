@@ -1,6 +1,6 @@
-"""教授の 1 人分の画面。点・記述の答え・AI の提案（参考）・Right/Partly/Wrong・Oral・Finalize。
+"""教授の 1 人分の画面。点・記述の答え・AI の主張の確かめ（参考）・Right/Partly/Wrong・Oral・Finalize。
 
-AI の提案は表示するだけで、点にならない。点になるのは教授が選んだ判定だけ（L5 が決める）。
+AI の確かめは保存済みの結果の再生を表示するだけで、点にならない。点になるのは教授が選んだ判定だけ（L5 が決める）。
 """
 
 from __future__ import annotations
@@ -64,25 +64,77 @@ def items_table(grade: dict) -> Raw:
     return Raw('<table class="prof-items">' + "".join(rows) + "</table>")
 
 
+VERDICTS = {"supported": "prof_claim_supported", "contradicted": "prof_claim_contradicted", "unverifiable": "prof_claim_unverifiable"}
+
+
+def _evidence_html(ev: Any) -> str:
+    if not isinstance(ev, dict):
+        return ""
+    return (f'<div class="claim-evidence"><div class="claim-evidence-ref">{e(ev.get("file"))}:{e(ev.get("line"))}</div>'
+            f'<code>{e(ev.get("quote"))}</code></div>')
+
+
+def _claim_html(c: Any) -> str:
+    """主張 1 件。主張・理由・根拠の文字列はすべて信用できない入力なので、e() を通す。"""
+    c = c if isinstance(c, dict) else {}
+    verdict = c.get("verdict") if c.get("verdict") in VERDICTS else "unverifiable"
+    downgraded = bool(c.get("downgrade_reasons"))
+    evidence = c.get("evidence") if isinstance(c.get("evidence"), list) else []
+    left = [f'<div class="claim-head"><span class="claim-verdict">{e(t(VERDICTS[verdict]))}</span></div>',
+            f'<p class="claim-text">{e(c.get("claim"))}</p>']
+    if downgraded:
+        left.append(f'<p class="claim-downgraded">{e(t("prof_claim_downgraded"))}</p>')
+    elif c.get("reason"):
+        left.append(f'<p class="claim-reason">{e(c.get("reason"))}</p>')
+    dropped = c.get("dropped_evidence")
+    if isinstance(dropped, int) and dropped > 0 and not downgraded:
+        left.append(f'<p class="claim-dropped hint">{e(t("prof_claim_dropped", n=dropped))}</p>')
+    right = "".join(_evidence_html(ev) for ev in evidence)
+    return (f'<div class="claim claim-{verdict}"><div class="claim-main">{"".join(left)}</div>'
+            f'<div class="claim-proof">{right}</div></div>')
+
+
+def claim_check_block(att: Any, item_id: str, check: Any, request_id: str, *, mode: str, has_answer: bool) -> str:
+    """AI が分けた主張ごとの確かめ。保存済みの結果の再生で、点にならない。判定が見た目で先に選ばれることもない。"""
+    out = [f'<div class="claim-check" data-item="{e(item_id)}"><h4>{e(t("prof_claim_head"))}</h4>']
+    if mode != "off" and has_answer:
+        action = f"/ui/roster/{att.attempt_id}/claim-check/{item_id}"
+        enabled = att.state.value in DECIDE_STATES
+        out.append(f'<form method="post" action="{e(action)}" class="claim-form">{hidden("request_id", request_id)}'
+                   f'{hidden("revision", att.revision)}<button type="submit" class="btn claim-check-run"'
+                   f'{"" if enabled else " disabled"}>{e(t("prof_claim_run"))}</button></form>')
+    if not isinstance(check, dict):
+        out.append(f'<p class="claim-none hint">{e(t("prof_claim_off") if mode == "off" else t("prof_claim_none"))}</p>')
+    elif check.get("outcome") != "ok":
+        out.append(f'<p class="claim-none hint">{e(t("prof_claim_unavailable"))}</p>')
+    else:
+        live = check.get("mode") == "live"
+        out.append(f'<p class="{"claim-live" if live else "claim-replayed"}">{e(t("prof_claim_live" if live else "prof_claim_replayed"))}</p>')
+        out.append(f'<p class="claim-meta hint">{e(t("prof_claim_meta", model=check.get("model") or "?", when=check.get("generated_at_utc") or "?"))}</p>')
+        claims = check.get("claims") if isinstance(check.get("claims"), list) else []
+        if claims:
+            out.append("".join(_claim_html(c) for c in claims))
+        else:
+            out.append(f'<p class="claim-none hint">{e(t("prof_claim_empty"))}</p>')
+    out.append(f'<p class="claim-note hint">{e(t("prof_claim_note"))}</p></div>')
+    return "".join(out)
+
+
 def written_section(att: Any, review: dict, request_id: str) -> str:
     parts = []
     for item in review["items"]:
         item_id = item["item_id"]
-        answer, proposal, decision = item["answer"], item["proposal"], item["decision"]
+        answer, decision = item["answer"], item["decision"]
         current = decision.get("choice") if isinstance(decision, dict) else None
         body = [f'<h3>{e(t(WRITTEN_LABELS[item_id]))} <span class="hint">{e(score_text(item["points"]))} / {e(score_text(item["max"]))}</span></h3>']
         body.append(f'<div class="prof-answer">{e(answer["body"])}</div>' if answer else hint(t("prof_no_answer")))
-        if proposal:
-            body.append(f'<h4>{e(t("prof_proposal_head"))}</h4>')
-            if proposal.get("suggestion"):
-                body.append(hint(t("prof_suggested", choice=proposal["suggestion"])))
-            body.append(f'<p><strong>{e(t("prof_rationale"))}</strong> {e(proposal.get("rationale"))}</p>')
-            body.append(f'<div class="prof-example right"><strong>{e(t("prof_correct_example"))}</strong><br>{e(proposal.get("correct_example"))}</div>')
-            body.append(f'<div class="prof-example wrong"><strong>{e(t("prof_wrong_example"))}</strong><br>{e(proposal.get("wrong_example"))}</div>')
-        else:
-            body.append(hint(t("prof_proposal_none")))
+        check = item.get("claim_check")
+        shown_ok = isinstance(check, dict) and check.get("outcome") == "ok"
+        body.append(claim_check_block(att, item_id, check, request_id, mode=review.get("claim_check_mode") or "off",
+                                      has_answer=bool(answer)))
         action = f"/ui/roster/{att.attempt_id}/decision/{item_id}"
-        body.append(_decide_buttons(action, att, request_id, {}, current))
+        extra = {"claim_check_sha256": str(check["result_sha256"])} if shown_ok and check.get("result_sha256") else {}
+        body.append(_decide_buttons(action, att, request_id, extra, current))
         parts.append("".join(body))
     return panel(t("prof_written_head"), "".join(parts))
 

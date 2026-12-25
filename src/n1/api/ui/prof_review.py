@@ -139,9 +139,29 @@ def decide(req: Request) -> Response:
         if choice not in prof_data.CHOICES:
             raise InvalidRequest(t("prof_bad_choice"))
         record = svc.require(svc.for_ctx(req.ctx).written.record_decision, t("nc_written"))
-        record(conn, att.attempt_id, req.path_params["item_id"], {"choice": choice},
+        body = {"choice": choice}
+        if common.one(form, "claim_check_sha256"):  # 教授が見ていた AI の確かめ。値があるときだけ渡す
+            body["claim_check_sha256"] = common.one(form, "claim_check_sha256")
+        record(conn, att.attempt_id, req.path_params["item_id"], body,
                actor_id=user.user_id, request_id=request_id, expected_revision=revision,
                resolver=common.resolver(req))
+    return _back(att)
+
+
+@router.post("/ui/roster/{attempt_id}/claim-check/{item_id}")
+@common.page
+def claim_check(req: Request) -> Response:
+    """保存済みの結果を引く（replay）。AI は呼ばない。点・判定には影響しない。"""
+    with open_db(req) as conn:
+        user = require_user(req, conn)
+        att = common.professor_attempt(req, conn, user)
+        form = common.read_form(req)
+        request_id, revision = common.mutation(form)
+        run = svc.require(svc.for_ctx(req.ctx).claims.run_check, t("nc_claims"))
+        config = req.ctx.config
+        run(conn, att.attempt_id, req.path_params["item_id"], {}, actor_id=user.user_id, request_id=request_id,
+            expected_revision=revision, store=req.ctx.evidence, checker=getattr(config, "claim_checker", None),
+            mode=getattr(config, "claim_checks", "off"), resolver=common.resolver(req))
     return _back(att)
 
 
