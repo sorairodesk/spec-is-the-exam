@@ -1,6 +1,6 @@
 """資源上限の版固定。実測は docs/reports/isolation-poc-2026-12-22.md。
 
-L-2026.12.22-1（Day 1）：実測（thinkpad-server、podman 4.9.3、rootless）で、空の Python の VmHWM は
+L-2026.12.22-1（Day 1）：実測（配備先サーバー、podman 4.9.3、rootless）で、空の Python の VmHWM は
 約 14 MiB、通常 1 ケースは約 0.15〜0.25 秒。目安（3 秒・128 MiB・64 KiB）のまま固定した。
 
 L-2026.12.22-2（Day 2 改訂）：値は -1 と同じ。意味を次のとおり改めた。

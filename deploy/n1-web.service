@@ -1,4 +1,4 @@
-# ユーザー systemd の unit 雛形（thinkpad-server）。
+# ユーザー systemd の unit 雛形（配備先サーバー）。
 # 配置: ~/.config/systemd/user/n1-web.service
 # 有効化の手順は deploy/README.md。契約 Run は別の unit（n1-runner.service）が動かす。
 [Unit]

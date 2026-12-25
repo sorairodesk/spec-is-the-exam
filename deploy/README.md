@@ -1,4 +1,4 @@
-# 配備（thinkpad-server）
+# 配備（配備先サーバー）
 
 標準ライブラリだけで動く WSGI アプリ（`n1-web`）と、契約 Run の実行器（`n1-runner`）を、ユーザー systemd で常駐させる。
 
@@ -60,3 +60,7 @@
 ## 契約 Run の実行方式
 
 `serve.py` の既定は `--runner podman` で、学生コードを Podman の隔離コンテナで動かす。環境変数 `N1_RUNNER_SOCKET` があれば、podman をそのプロセスでは呼ばず、ソケットの先の実行器（`python3 -m n1.runner.remote --socket <path>`）に頼む。なければ同じプロセスから podman を呼ぶ（手で起動する場合）。Podman のない環境で画面の流れだけを確かめるときは `--runner fake` を付ける。fake の Run は結果に `"runner":"fake"` が入り、画面に偽の実行と表示される。Config（`runner_mode`）の既定はテスト用に `fake` なので、本番を Config から直接組むときは `podman` を明示する。
+
+## 記述の答えの主張の確かめ
+
+環境変数 `N1_CLAIM_CHECKS` で切り替える。未設定なら `replay`（`materials/grading/claim-checks/` の保存済みの結果を再生する）、`off` なら教授の画面に出さない。どちらでも AI は呼ばず、認証情報も要らない。それ以外の値では起動しない。

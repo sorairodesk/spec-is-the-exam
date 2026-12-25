@@ -53,7 +53,7 @@ ProjectDeck の値と作りに合わせる。元は 同プロジェクトの `to
 | 名前 | 中身 | 担当（U1） |
 |---|---|---|
 | 一覧 | 1人1行の表。列は No.、Name、ID、Before、After、Total と要確認の印。見出しで並べ替え、行を押すと1人分へ。右上に Schedule と Points | 教授 |
-| 1人分 | 変更前と変更後の点。Spec／Code／Slides／Quick check／Oral の行。記述の回答、AI の提案と根拠、正しい例と誤りの例、Right／Partly／Wrong のボタン。教授が全部を選ぶまで Finalize は押せない | 教授 |
+| 1人分 | 変更前と変更後の点。Spec／Code／Slides／Quick check／Oral の行。記述の回答、答えの主張ごとの判定（正しい／誤り／確認できない）と根拠のファイル・行（保存済みの結果の再生と表示する）、AI の提案と根拠、正しい例と誤りの例、Right／Partly／Wrong のボタン。教授が全部を選ぶまで Finalize は押せない | 教授 |
 | Schedule | 予約の一覧（旧名の Oral exams は使わない） | 予約 |
 | Points | 7項目の配点を変える。公開前で合計が100のときだけ保存できる | 教授 |
 

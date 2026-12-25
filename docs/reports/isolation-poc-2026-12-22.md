@@ -1,6 +1,6 @@
 # 隔離 PoC 報告（L2、2026-12-22 Day 1）
 
-配備先：thinkpad-server（Ubuntu、podman 4.9.3、rootless、cgroup v2）。実行時刻は 2026-12-22 09:10〜09:11 JST（00:10〜00:11 UTC）。教材は使わず、採点対象外のダミー（`tests/l2/dummy/`）だけを使った。学生コード（ダミーを含む）はホストで import も exec もしていない。
+配備先：専用のサーバー（Ubuntu、podman 4.9.3、rootless、cgroup v2）。実行時刻は 2026-12-22 09:10〜09:11 JST（00:10〜00:11 UTC）。教材は使わず、採点対象外のダミー（`tests/l2/dummy/`）だけを使った。学生コード（ダミーを含む）はホストで import も exec もしていない。
 
 ## 判定の要約
 

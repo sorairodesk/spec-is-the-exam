@@ -1,4 +1,4 @@
-# ユーザー systemd の unit 雛形（thinkpad-server）。契約 Run の実行器。
+# ユーザー systemd の unit 雛形（配備先サーバー）。契約 Run の実行器。
 # 配置: ~/.config/systemd/user/n1-runner.service
 # web（n1-web）からデータディレクトリの Unix ソケットで Run を受け、rootless podman で動かす。
 # rootless podman は newuidmap（setuid）とホストのユーザー名前空間を使うため、この unit には
