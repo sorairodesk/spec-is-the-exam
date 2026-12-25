@@ -31,6 +31,7 @@ import g4  # noqa: E402
 import g6  # noqa: E402
 import g6_class  # noqa: E402
 import g6_readings  # noqa: E402
+import preflight  # noqa: E402
 import serve_shifted  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -802,7 +803,7 @@ class FakeReadings:
             or (not self.classified() and self.bug == "分類の前に読了のフォームがある"))
         if self.bug == "分類のあともフォームがない":
             kinds = []
-        return 200, "".join(
+        return 200, "<!doctype html>" + "".join(
             f'<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="request_id" value="p{self.tick}-{k}">'
             f'<input type="hidden" name="kind" value="{k}">'
             + self.minutes_field(k, stale and k == "prep") + "<button>Go</button></form>"
@@ -1389,7 +1390,7 @@ class G6Rules(unittest.TestCase):
 
         def editable(inner, outer="{}"):
             form = f'<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">{inner}</form>'
-            return g6_readings.minutes_editable(outer.replace("{}", form), "a") == ["prep"]
+            return g6_readings.minutes_editable("<!DOCTYPE html>" + outer.replace("{}", form), "a") == ["prep"]
         good = ("{}", "<div><p>{}</p></div>", "<div hidden></div>{}", "<div hidden><p>x</div>{}", "<br hidden>{}",
                 '<div style="display: block; color: red">{}</div>', '<div style="opacity: 0.5">{}</div>',
                 '<div style="visibility:hidden"><div style="visibility:visible">{}</div></div>',
@@ -1417,9 +1418,9 @@ class G6Rules(unittest.TestCase):
     def test_minutes_editable_like_browser(self):
         """style の宣言の優先と順、文字として扱う要素、暗黙の終了を、ブラウザと同じに読む（§9.21）。"""
         def editable(page):
-            return g6_readings.minutes_editable(page, "a") == ["prep"]
+            return g6_readings.minutes_editable("<!DOCTYPE html>" + page, "a") == ["prep"]
 
-        head = '<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
+        head ='<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
         field = '<input type="number" name="minutes" value="5">'
         cases = {
             "important の表記": ((), (
@@ -1463,7 +1464,7 @@ class G6Rules(unittest.TestCase):
         head = '<form method="post" action="/ui/roster/a/reading"><input type="hidden" name="kind" value="prep">'
         field = '<input type="number" name="minutes" value="5">'
 
-        def editable(wrap, doctype=""):
+        def editable(wrap, doctype="<!DOCTYPE html>"):
             page = doctype + head + wrap.replace("{}", field) + "</form>"
             return g6_readings.minutes_editable(page, "a") == ["prep"]
 
@@ -1491,10 +1492,13 @@ class G6Rules(unittest.TestCase):
         for doctype, want in [(d, True) for d in standard] + [(d, False) for d in unsure]:
             with self.subTest(doctype=doctype):
                 self.assertEqual(editable(wrap, doctype), want)
-        # table 以外は、どの文書でも p を閉じる
-        for doctype in ("", "<!DOCTYPE html>"):
-            with self.subTest(doctype=doctype):
-                self.assertTrue(editable("<p hidden>x<div>{}</div>", doctype))
+        # 言い切れない文書では、どんな構造でも1つも数えない（§9.23）。フォームの値は読める
+        for doctype in ("", "<!--x--><!DOCTYPE html>"):
+            for wrap in ("{}", "<p hidden>x<div>{}</div>",
+                         '<div style="visibility:hidden"><p style="visibility:visible"><table><tr><td>{}</table></div>'):
+                with self.subTest(doctype=doctype, wrap=wrap):
+                    self.assertFalse(editable(wrap, doctype))
+        self.assertEqual(g6_readings.reading_forms(head + field + "</form>", "a"), {"prep": {"kind": "prep", "minutes": "5"}})
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
@@ -1755,6 +1759,32 @@ class G6Rules(unittest.TestCase):
                 k = c.Checks()
                 g6.check_points(k, argparse.Namespace(name=name), plan, doc)
                 self.assertEqual(k.status(), want, (name, change))
+
+
+class Preflight(unittest.TestCase):
+    """検収の前の CPU の確認（§9.23）の判定。podman は使わない。"""
+
+    def judge(self, cpu, timeouts=0, infra=0):
+        return preflight.judge(cpu, timeouts, infra, runs=5, max_median=15)
+
+    def test_judge(self):
+        s = [v * 1_000_000 for v in (7, 8, 9, 29, 6)]
+        self.assertEqual(self.judge(s), ({"min": 6.0, "median": 8.0, "max": 29.0}, []))
+        self.assertEqual(self.judge([15_000_000] * 5)[1], [])  # ちょうどは超えていない
+        for cpu, timeouts, infra in (([15_000_001] * 5, 0, 0), (s, 1, 0), (s, 0, 1), (s[:4], 0, 0), (s[:4] + [None], 0, 0),
+                                     ([None] * 5, 0, 0), ([], 0, 0)):
+            with self.subTest(cpu=cpu, timeouts=timeouts, infra=infra):
+                self.assertTrue(self.judge(cpu, timeouts, infra)[1])
+
+    def test_cpu_usec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "supervisor.json"
+            self.assertIsNone(preflight.cpu_usec(path, "r1"))
+            for doc, want in (({"run_id": "r1", "cgroup_cpu_usage_usec": 7}, 7), ({"run_id": "r2", "cgroup_cpu_usage_usec": 7}, None),
+                              ({"run_id": "r1", "cgroup_cpu_usage_usec": None}, None), ({"run_id": "r1"}, None), ([], None)):
+                with self.subTest(doc=doc):
+                    path.write_text(json.dumps(doc), "utf-8")
+                    self.assertEqual(preflight.cpu_usec(path, "r1"), want)
 
 
 if __name__ == "__main__":
