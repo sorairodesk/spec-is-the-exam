@@ -215,10 +215,14 @@ form.inline { display: inline; }
 .stat-value { margin-top: var(--space-2); font-size: var(--text-2xl); font-weight: var(--weight-strong); line-height: var(--leading-tight); }
 
 /* ---------------------------------------------------------------- 構造のあるデータ（JSON を読みやすく見せる） */
-dl.readable { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: var(--space-3) var(--space-6); margin: 0; }
-dl.readable dt { color: var(--ink-subtle); font-size: var(--text-sm); }
+dl.readable { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--space-3) var(--space-6); margin: 0; }
+dl.readable dt { color: var(--ink-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; }
 dl.readable dd { margin: 0; overflow-wrap: anywhere; }
 ul.readable { margin: 0; padding-left: 1.2em; }
+/* 仕様の版の比較：版を横に並べ、欄の見出しは中身の上に置く（入れ子でも値の列の幅を残す） */
+.side-by-side:has(> div > .spec) { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.side-by-side > div > .spec > dl.readable { grid-template-columns: minmax(0, 1fr); }
+.side-by-side > div > .spec > dl.readable > dt { margin-top: var(--space-4); font-weight: var(--weight-strong); }
 @media (max-width: 800px) { dl.readable { grid-template-columns: minmax(0, 1fr); } dl.readable dd { margin-bottom: var(--space-4); } }
 
 /* ---------------------------------------------------------------- コードの行につくコメント（GitHub のインラインレビューの形） */
