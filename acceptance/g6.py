@@ -742,7 +742,8 @@ def linkage(c: Checks, d: Drive, image: str) -> None:
 # ---- P1 側の Run の表示と D3（interfaces §9.16・§9.17）
 
 D3_LABEL = "Fixed P2P passed in P1 and still passing in P2"  # 画面の行の見出し（strings_readings.py）
-P2_CONTRACT_LABEL = "P2 contract"  # 旧詳細画面の Run の一覧の目的（strings.py）
+P2_CONTRACT_LABEL = "Part 2 required checks"  # 旧詳細画面の Run の一覧の目的（strings.py）
+PHASE_LABELS = {"Part 1 (frozen)": "P1", "Part 2 (frozen)": "P2"}  # 同じ一覧の段階の表示（strings.py）→ 段階
 STUDENT_PAGES = ("", "/submit", "/runs", "/stack", "/change", "/ticket", "/again", "/quick", "/booking", "/day")
 STUDENT_JSON = ("", "/spec", "/change", "/prediction", "/change-ticket", "/quizzes", "/quiz_scores", "/grade", "/amendments",
                 "/gate_runs", "/gate.html", "/decisions", "/generations", "/matrix?phase=P1", "/matrix?phase=P2", "/traceability.md")
@@ -808,8 +809,9 @@ def freeze_hides_p1_side(c: Checks, label: str, out, runs: list[dict], snaps: di
 
 
 def run_rows(page) -> list[tuple]:
-    """旧詳細画面の Run の一覧を (目的, 段階) にする。"""
-    return re.findall(r"<tr><td>([^<]*)</td><td>(P1|P2|—)</td>", str(page))
+    """旧詳細画面の Run の一覧を (目的, 段階) にする。知らない段階の表示も捨てず、書かれたまま返す。"""
+    return [(purpose, PHASE_LABELS.get(phase, phase))
+            for purpose, phase in re.findall(r"<tr><td>([^<]*)</td><td>([^<]*)</td>", str(page))]
 
 
 def leaks(body, side: list[str], p2_runs: int, p1_snapshot: str | None = None) -> bool:

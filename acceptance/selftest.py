@@ -1215,7 +1215,8 @@ class G6Rules(unittest.TestCase):
     def test_screens_hide_p1_side(self):
         """学生の画面か JSON のどれか1つに P1 側の Run が出れば外れる。教授の一覧に無くても外れる。"""
         def table(*phases):
-            return "<table>" + "".join(f"<tr><td>P2 contract</td><td>{p}</td><td>ok</td></tr>" for p in phases) + "</table>"
+            shown = {"P1": "Part 1 (frozen)", "P2": "Part 2 (frozen)"}
+            return "<table>" + "".join(f"<tr><td>Part 2 required checks</td><td>{shown.get(p, p)}</td><td>ok</td></tr>" for p in phases) + "</table>"
 
         def judge(pages=None, side=True):
             page = {"/ui/attempts/a": (200, table("P2")), **(pages or {})}
@@ -1235,9 +1236,10 @@ class G6Rules(unittest.TestCase):
         for body in ({"runs": [{**run, "phase": "P1"}]}, {"runs": [{**run, "snapshot_id": "P1"}]}, {"phase": "P1", "runs": [run]},
                      {"a": [{"b": {"P1": {"runs": [run]}}}]}, {"p1": {"p2_contract": {"status": "ok"}}}, {"P1": {"p2_contract": "ok"}},
                      {"phase": "P1", "p2_contract": False}, {"runs": [run, run]}, [{**run, "phase": "P1"}],
-                     {"runs": [{**run, "purpose": "P2 contract", "phase": "P1"}]}):
+                     {"runs": [{**run, "purpose": "Part 2 required checks", "phase": "P1"}]}):
             self.assertEqual(judge({"/attempts/a/grade": (200, body)}), c.FAIL, body)
         for path, answer in (("/ui/attempts/a", (200, table("P1", "P2"))), ("/ui/attempts/a", (200, table("—", "P2"))),
+                             ("/ui/attempts/a", (200, table("P1"))), ("/ui/attempts/a", (200, table("Unknown", "P2"))),
                              ("/ui/attempts/a", (200, table("P2", "P2"))), ("/ui/attempts/a", (403, "")), ("/attempts/a", (500, {})),
                              ("/ui/attempts/a/runs", (500, "")), ("/ui/attempts/a/runs", (200, "<p>run_s1</p>")),
                              ("/attempts/a/grade", (200, {"runs": [{"run_id": "run_s1"}]}))):
@@ -1247,6 +1249,14 @@ class G6Rules(unittest.TestCase):
             k = c.Checks()
             g6.staff_sees_p1_side(k, argparse.Namespace(name="合成", att="a", prof=argparse.Namespace(get=lambda path, r=answer: r)))
             self.assertEqual(k.status(), want, answer)
+
+    def test_run_rows_reads_the_product_page(self):
+        """製品が今出す Run の一覧から、目的と段階を読める。表示の語が変わって読めなくなると、ここで外れる。"""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from n1.web.pages.attempts import runs_table\n"
+                "print(runs_table([{'purpose': 'p2_contract', 'phase': p, 'status': 'ok', 'result_json': '{}',\n"
+                "                   'created_at_utc': '2026-12-25T00:00:00Z'} for p in ('P1', 'P2', None)]))")
+        page = subprocess.run([sys.executable, "-B", "-c", code, str(SRC / "src")], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(g6.run_rows(page), [(g6.P2_CONTRACT_LABEL, p) for p in ("P1", "P2", "—")])
 
     def test_probe_p1_side(self):
         """無限ループの答案でも、P1 側の Run が無いか失敗していれば外れる。"""
