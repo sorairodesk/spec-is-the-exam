@@ -14,7 +14,11 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
   - ローカルの引き継ぎ 1：完了、2：未完了、3 (a)：完了、3 (b)：未完了。
   - 次：作り直しが `integration` に入り、新しい候補が書かれたら、手順書の §1 から始める。書かれるまで検収と開封は始めない。
 - **検収の候補を取り直す（12/25 12:08 の利用者の決定）。** 下の「12/26 の検収の候補を `4bde863…` に固定した」と「次（12/26）」より、この項目を優先する。新しい候補をこのファイルに書くまで、12/26 の独立検収と G1 の初開封を始めない。12/27 正午の凍結は変えない。
-- **採点の根拠を確かめる AI の作り直しを、定時の回とは別の担当が実装中。** アセンブラと各層の担当は、終わったとここに書かれるまで、次のファイルに触らない。同じ機能を重ねて作らない。
+- **採点の根拠を確かめる AI の作り直しは `integration` に入った（12/25 16:21、`2f04aab`）。画面の作り直しが続いているので、検収の候補はまだ固定していない。**（利用者の決定、12/25 15:48）
+  - 常駐デモも `2f04aab` に更新した。
+  - 画面の作り直しは、定時の回とは別の担当が進めている。終わったとここに書かれるまで、アセンブラと各層の担当は `src/n1/web/`、`src/n1/api/ui/`、`src/n1/grading/claims*.py`、`tests/l6/` を変えない。採点・状態遷移・隔離の処理は、画面の作り直しでは変えない。
+  - 新しい候補の SHA と worker の Image ID は、画面の作り直しを統合し、全層のテストと試運転を終えてからここに書く。書かれるまで、独立検収と G1 の初開封を始めない。起動プロンプトの日程より、この項目を優先する。12/27 正午の凍結は変えない。
+- **採点の根拠を確かめる AI の作り直しで触らないファイル（候補を固定するまで有効）。** アセンブラと各層の担当は、終わったとここに書かれるまで、次のファイルに触らない。同じ機能を重ねて作らない。
   - `src/n1/grading/`、`src/n1/core/schema.d/80-claim-checks.sql`、`src/n1/api/routes_grading.py`・`deps.py`・`serve.py`
   - `src/n1/api/ui/prof_review.py`、`src/n1/web/pages/prof_review.py`、`src/n1/web/services.py`・`strings.py`・`strings_prof.py`・`ja_en.py`・`ja_en_errors.py`、`src/n1/web/static/parts/prof.css`
   - `materials/grading/`、`materials/fixtures/demo/claims/`、`materials/tools/build_claim_checks.py`、`tests/l5/` と `tests/l6/prof/` の `test_claim*`・`test_prof_screens.py`
