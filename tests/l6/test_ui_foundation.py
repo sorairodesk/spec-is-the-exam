@@ -6,7 +6,7 @@ import re
 import unittest
 from pathlib import Path
 
-from n1.web import layout
+from n1.web import components, layout
 from n1.web.strings import CATALOGS, DEFAULT_LANG, EN, t
 
 WEB = Path(layout.__file__).resolve().parent
@@ -56,7 +56,7 @@ class StringsTest(unittest.TestCase):
 class CssTest(unittest.TestCase):
     def blocks(self):
         css = (STATIC / "tokens.css").read_text(encoding="utf-8")
-        light_part, dark_part = css.split("@media (prefers-color-scheme: dark)", 1)
+        dark_part, light_part = css.split(':root[data-theme="light"]', 1)
         return light_part, dark_part
 
     def names(self, text):
@@ -69,9 +69,9 @@ class CssTest(unittest.TestCase):
             missing = required - self.names(text)
             self.assertEqual(missing, set(), label)
 
-    def test_dark_overrides_only_defined_variables(self):
+    def test_light_overrides_only_defined_variables(self):
         light, dark = self.blocks()
-        self.assertEqual(self.names(dark) - self.names(light), set())
+        self.assertEqual(self.names(light) - self.names(dark), set())
 
     def test_components_use_variables_for_color(self):
         css = (STATIC / "app.css").read_text(encoding="utf-8")
@@ -94,6 +94,47 @@ class LayoutTest(unittest.TestCase):
 
         page = layout.layout("Title", Raw("<p>x</p>"))
         self.assertNotIn('class="stage-bar"', page)
+
+
+class CodeFileTest(unittest.TestCase):
+    SOURCE = "\n".join(f"line {i} <b>" for i in range(1, 21)) + "\n"
+
+    def html(self, marks, comments):
+        return str(components.code_file("code/a<b>.py", self.SOURCE, marks, comments, anchor="c1"))
+
+    def test_comment_sits_right_under_its_line(self):
+        html = self.html({10: "bad"}, {10: ["<p>COMMENT</p>"]})
+        self.assertRegex(html, r'mark-bad" id="c1-L10">.*?</div><p>COMMENT</p><div class="code-line" id="c1-L11"')
+
+    def test_far_lines_are_folded_and_no_line_is_lost(self):
+        html = self.html({10: "ok"}, {})
+        self.assertEqual(re.findall(r'id="c1-L(\d+)"', html), [str(i) for i in range(1, 21)])
+        self.assertEqual(re.findall(r"Show (\d+) more lines", html), ["6", "7"])
+
+    def test_source_and_path_are_escaped_and_missing_lines_are_ignored(self):
+        html = self.html({99: "ok"}, {99: ["<p>LOST</p>"]})
+        self.assertNotIn("<b>", html)
+        self.assertNotIn("LOST", html)
+
+
+class SideNavTest(unittest.TestCase):
+    def nav(self, role, path, stage=None, links=None):
+        from types import SimpleNamespace
+
+        return str(layout.side_nav(SimpleNamespace(role=role), path, stage, links))
+
+    def test_professor_current_page(self):
+        for path, label in (("/ui/", "Exams"), ("/ui/points/x", "Students"), ("/ui/roster/a", "Students"), ("/ui/schedule", "Schedule")):
+            current = re.findall(r'aria-current="page"><span>([^<]+)<', self.nav("professor", path))
+            self.assertEqual(current, [label], path)
+
+    def test_closed_steps_are_not_links(self):
+        nav = self.nav("student", "/ui/attempts/a/runs", 2, {1: "/one", 2: "/two"})
+        self.assertEqual(re.findall(r'href="(/(?:one|two))"', nav), ["/one", "/two"])
+        self.assertEqual(nav.count("locked"), 6)
+
+    def test_no_navigation_before_login(self):
+        self.assertEqual(str(layout.side_nav(None, "/ui/", None, None)), "")
 
 
 class RegistrationTest(unittest.TestCase):

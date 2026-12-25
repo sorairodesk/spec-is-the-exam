@@ -14,7 +14,6 @@ from n1.web import services as svc
 from n1.web.pages import prof_m8 as m8_page
 from n1.web.pages import prof_m9 as m9_page
 from n1.web.pages import prof_review as page
-from n1.web.format import state_label
 from n1.web.ja_en import error_text
 from n1.web.strings import t
 
@@ -55,6 +54,24 @@ def _m9_section(conn, services, att, request_id: str) -> tuple[str, bool | None]
     return html, isinstance(classification, dict) and classification.get("category") in M9_FINALIZABLE
 
 
+def _checked_code(req: Request, conn, att, review: dict) -> dict[str, dict[str, str]]:
+    """確かめの結果が出ている項目の、根拠になったコード全体（読むだけ）。読めない項目は入れず、画面は引用だけを出す。"""
+    read = svc.for_ctx(req.ctx).claims.read_code
+    if read is None:
+        return {}
+    out = {}
+    for item in review["items"]:
+        check = item.get("claim_check")
+        if isinstance(check, dict) and check.get("outcome") == "ok":
+            try:
+                files = read(conn, att.attempt_id, item["item_id"], req.ctx.evidence)
+            except Exception:  # noqa: BLE001 - コードが読めなくても画面は出す
+                files = None
+            if isinstance(files, dict) and files:
+                out[item["item_id"]] = files
+    return out
+
+
 def _v1_m8(req: Request, conn, att) -> dict | None:
     """v1 の試験にも M8 の欄を出す。L5 の review_view の m8 だけを使い、読めなければ None（まだない扱い）。"""
     review_view = svc.for_ctx(req.ctx).review.review_view
@@ -80,16 +97,15 @@ def student(req: Request) -> Response:
         att = common.professor_attempt(req, conn, user)
         name = conn.execute("SELECT display_name FROM users WHERE user_id=?", (att.student_id,)).fetchone()
         title = (name["display_name"] if name else None) or att.student_id
-        back = f'<p><a class="btn" href="/ui/roster">{t("prof_back")}</a></p>'
-        head = f'<p class="hint">{t("prof_state")}: {escape(state_label(att.state.value))}</p>'
+        head = page.top_row(att)
         if att.state not in common.GRADING_STATES:
-            return common.html_response(title, back + head, user=user)
+            return common.html_response(title, head, user=user)
         readings.try_record_view(req, conn, att, user)
         grade = prof_data.student_grade(req, conn, att.attempt_id)
         rubric = grade["rubric"]
         if not rubric.has_items:
             m8 = m8_page.m8_section(_v1_m8(req, conn, att), prof_data.m8_evidence(conn, att.attempt_id))
-            return common.html_response(title, back + head + page.v1_body(grade, att) + m8, user=user)
+            return common.html_response(title, head + page.v1_body(grade, att) + m8, user=user)
         request_id = common.new_request_id()
         services = svc.for_ctx(req.ctx)
         review_view = svc.require(services.review.review_view, t("nc_review"))
@@ -104,26 +120,32 @@ def student(req: Request) -> Response:
         grading = services.grading
         get_ticket = services.change.get_ticket
         ticket = get_ticket(conn, att.attempt_id) if get_ticket is not None else None
-        main = [back, head, page.scores_block(grade), str(page.items_table(grade)),
-                page.written_section(att, review, request_id),
+        m9_classified = None
+        m9_html = ""
+        if att.state in M9_STATES:
+            m9_html, m9_classified = _m9_section(conn, services, att, request_id)
+        oral_html = None
+        oral_shown = False
+        if att.state in common.ORAL_STATES and grading.oral_card_view is not None:
+            try:
+                card_data = grading.oral_card_view(conn, att.attempt_id, common.resolver(req))
+                oral_html = page.oral_section(att, card_data, dict(rubric.oral_parts), request_id)
+                oral_shown = True
+            except N1Error as exc:
+                oral_html = f'<p class="not-connected">{escape(error_text(exc.message))}</p>'
+        main = [head, page.summary_card(att, grade, review, request_id, m9_classified, oral_shown=oral_shown),
+                page.written_section(att, review, request_id, _checked_code(req, conn, att, review)),
                 page.slides_section(att, review, request_id, slide_levels),
                 page.inputs_section(att, prof_data.input_fields(rubric, grade["state"]["professor_inputs"]), request_id,
                                     ticket),
                 page.quick_check_section(att, prof_data.quick_check_rows(conn, att.attempt_id, grade["state"]["quiz"]),
                                          prof_data.Q4_OPTIONS, request_id)]
-        if att.state in common.ORAL_STATES and grading.oral_card_view is not None:
-            try:
-                card_data = grading.oral_card_view(conn, att.attempt_id, common.resolver(req))
-                main.append(page.oral_section(att, card_data, dict(rubric.oral_parts), request_id))
-            except N1Error as exc:
-                main.append(f'<p class="not-connected">{escape(error_text(exc.message))}</p>')
-        main.append(m8_page.m8_section(review.get("m8"), prof_data.m8_evidence(conn, att.attempt_id)))
-        m9_classified = None
-        if att.state in M9_STATES:
-            m9_html, m9_classified = _m9_section(conn, services, att, request_id)
-            main.append(m9_html)
-        main.append(readings.section_for(req, conn, att, user, grade["state"], request_id))
-        main.append(page.action_section(att, review, request_id, m9_classified))
+        if oral_html is not None:
+            main.append(oral_html)
+        # 補助の記録は、判定のじゃまにならないよう下に畳む
+        more = [page.items_table_section(grade), m8_page.m8_section(review.get("m8"), prof_data.m8_evidence(conn, att.attempt_id)),
+                m9_html, readings.section_for(req, conn, att, user, grade["state"], request_id)]
+        main.append(page.more_details("".join(str(x) for x in more)))
         main.append(f'<p><a class="btn" href="/ui/attempts/{att.attempt_id}">{t("prof_open_record")}</a></p>')
         return common.html_response(title, "".join(main), user=user)
 

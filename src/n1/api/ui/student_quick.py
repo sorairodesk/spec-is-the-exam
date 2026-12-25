@@ -47,7 +47,7 @@ def quick_view(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state in _AFTER_QUIZ or att.state in (AttemptState.READY, AttemptState.FINAL):
-            return _page(title, quick_done(), user)
+            return _page(title, quick_done(att.attempt_id, att.state.value), user)
         if att.state != AttemptState.PREDICTING:
             return _page(title, quick_not_ready(), user)
         if svc.for_ctx(req.ctx).quiz.student_quiz is None:

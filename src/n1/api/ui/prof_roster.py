@@ -25,9 +25,10 @@ def _m8_summary(req: Request, conn, exam_versions: list[str]) -> str:
     if summary is None:
         return ""
     parts = []
+    labels = prof_data.exam_labels(conn, exam_versions)
     for exam_version_id in exam_versions:
         try:
-            parts.append(m8_page.summary_section(summary(conn, exam_version_id), exam_version_id))
+            parts.append(m8_page.summary_section(summary(conn, exam_version_id), labels.get(exam_version_id, {}).get("label")))
         except N1Error:
             continue
     return "".join(parts)
@@ -52,8 +53,12 @@ def roster(req: Request) -> Response:
         for number, row in enumerate(rows, 1):  # No. は並べ替えの前に固定する
             row["no"] = number
         rows = prof_data.sort_rows(rows, sort, descending)
+        if sort == "no" and not descending:  # 既定の並びでは、確認が要る学生を先頭に（同じ並びの中の順は保つ）
+            rows.sort(key=lambda r: not r["flagged"])
         shown = [exam] if exam else versions
         main = (page.nav(exam_version_id=exam or (versions[0] if versions else None))
+                + page.intro([lab["label"] for lab in prof_data.exam_labels(conn, shown).values()])
+                + page.summary_stats(rows)
                 + str(page.roster_table(rows, sort=sort, descending=descending, exam=exam))
                 + _m8_summary(req, conn, shown)
                 + readings.summary_for(req, conn, shown))

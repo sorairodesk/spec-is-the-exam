@@ -518,7 +518,7 @@ class RealL4L5UiTest(L5.TempDirTest):
         # 学生：FINAL の後は合計だけ
         student_page = self.page("s1")
         self.assertIn("81.59", student_page)
-        for word in ("Oral exam", "C2-Q1", "P1 judgment", "Grade (professor)", "Pending slots", "1795", "M9"):
+        for word in ("Oral exam", "C2-Q1", "P1 judgment", "Cost and responsibility", "Grade (professor)", "Pending slots", "1795", "M9"):
             self.assertNotIn(word, student_page)
         # FINAL の後も、教授には M9 の区分を出す（取り直しのボタンは出さない）
         page = self.page("p1")

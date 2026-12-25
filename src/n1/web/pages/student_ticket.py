@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from n1.api.render import Raw, escape as e, join_raw
-from n1.web.components import advance_button, choice, hidden, not_connected, panel, text_input, textarea
+from n1.web.components import advance_button, card, choice, chip, hidden, not_connected, text_input, textarea
+from n1.web.pages import common_stages
 from n1.web.strings import t
 
 MAX_CHARS = 4000  # L4 の上限と同じ
@@ -52,10 +53,15 @@ def ticket_summary(ticket: dict) -> Raw:
         rows.append((t("student_ticket_option", n=n) + mark, f'{option["title"]} / {option["cost"]}'))
     rows += [(t("student_ticket_reason"), ticket["reason"]), (t("student_ticket_cost"), ticket["cost"])]
     body = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
-    return Raw(panel(t("student_ticket_view_head"), f"<table>{body}</table>"))
+    return Raw(card(f"<table>{body}</table>"))
 
 
 def ticket_page(att: Any, request_id: str, *, connected: bool, ticket: dict | None) -> Raw:
     if ticket is not None:
-        return ticket_summary(ticket)
-    return join_raw([Raw(panel(t("student_ticket_title"), str(ticket_form(att, request_id, connected=connected))))])
+        button = common_stages.next_button(att.attempt_id, att.state.value, TICKET_STAGE - 1, to_stage=5)
+        strip = common_stages.done_strip(chip("ok", t("student_ticket_chip_done")), button)
+        waiting = att.state.value in ("CHANGE_OPEN", "REVISING")  # 修正を出したあとは「次に修正を出す」と書かない
+        lead_key = "student_ticket_lead_next" if waiting else "student_ticket_lead_done"
+        return join_raw([Raw(common_stages.lead(t(lead_key))), Raw(strip), ticket_summary(ticket)])
+    return join_raw([Raw(common_stages.lead(t("student_ticket_lead"))),
+                     Raw(card(str(ticket_form(att, request_id, connected=connected))))])

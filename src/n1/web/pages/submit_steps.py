@@ -9,8 +9,9 @@ import json
 from typing import Any
 
 from n1.api.render import escape as e
-from n1.web.components import (advance_button, button, card, card_rows, field_label, hidden, kv_table, link_button,
-                               not_connected, status_badge, text_input, textarea)
+from n1.web.components import (advance_button, button, card, card_rows, chip, field_label, hidden, kv_table,
+                               link_button, not_connected, readable, status_badge, text_input, textarea)
+from n1.web.pages import common_stages
 from n1.web.pages.student_spec import SPEC_FIELDS, _spec_text, _table_text
 from n1.web.pages.submit_form import stored_artifact_form
 from n1.web.format import jst, short
@@ -23,9 +24,21 @@ BADGE_KIND = {CHECKED: "ok", NOT_CHECKED: "na", FAILED: "bad"}
 BADGE_TEXT = {CHECKED: "submit_runs_ok", NOT_CHECKED: "submit_runs_not_checked", FAILED: "submit_runs_failed"}
 
 
+def _state(att: Any) -> str:
+    return getattr(att.state, "value", att.state)
+
+
 def deadline_line(att: Any) -> str:
     text = jst(att.deadline_utc) if att.deadline_utc else t("submit_no_deadline")
     return f'<p class="submit-deadline"><span>{e(t("submit_deadline"))}</span> <strong>{e(text)}</strong></p>'
+
+
+def summary_card(att: Any, what: str, status_chip: str, lead_key: str = "submit_lead_repo") -> str:
+    """提出するもの、期限、状態を 1 枚にまとめる。"""
+    deadline = jst(att.deadline_utc) if att.deadline_utc else t("submit_no_deadline")
+    items = [(t("submit_what"), e(what)), (t("submit_deadline"), e(deadline)), (t("submit_status"), status_chip)]
+    cells = "".join(f'<div class="submit-sum-item"><dt>{e(k)}</dt><dd>{v}</dd></div>' for k, v in items)
+    return common_stages.lead(t(lead_key)) + card(f'<dl class="submit-summary">{cells}</dl>')
 
 
 def _file_input(name: str, label: str, extra: str = "") -> str:
@@ -59,13 +72,13 @@ def prereq_card(att: Any, request_id: str, prereq: dict) -> str:
     prereq は {"stack_done": 選定理由を書いたか, "decisions": P1 の判断の件数}。
     """
     attempt = e(att.attempt_id)
-    stack_badge = (status_badge("ok", t("submit_prereq_written")) if prereq.get("stack_done")
-                   else status_badge("na", t("submit_prereq_not_written")))
-    stack = (f'<h2>{e(t("submit_prereq_stack"))}</h2><p>{stack_badge}</p>'
+    stack_chip = (chip("ok", t("submit_prereq_written")) if prereq.get("stack_done")
+                  else chip("na", t("submit_prereq_not_written")))
+    stack = (f'<p class="card-title">{e(t("submit_prereq_stack"))}</p><p>{stack_chip}</p>'
              + link_button(t("submit_prereq_stack_link"), f"/ui/attempts/{attempt}/stack"))
     count = int(prereq.get("decisions") or 0)
-    decision_badge = (status_badge("ok", t("submit_prereq_decisions_n", n=count)) if count
-                      else status_badge("na", t("submit_prereq_decisions_none")))
+    decision_chip = (chip("ok", t("submit_prereq_decisions_n", n=count)) if count
+                     else chip("na", t("submit_prereq_decisions_none")))
     form = (f'<form method="post" action="/ui/attempts/{attempt}/decision">'
             f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
             f'<label class="field" for="decision-reason">{e(t("submit_decision_reason"))}</label>'
@@ -75,23 +88,24 @@ def prereq_card(att: Any, request_id: str, prereq: dict) -> str:
             + f'<label class="field" for="decision-cost">{e(t("submit_decision_cost"))}</label>'
             + textarea("cost", rows=2, field_id="decision-cost", maxlength=4000)
             + f'<p>{button(t("submit_decision_save"))}</p></form>')
-    decisions = f'<h2>{e(t("submit_prereq_decisions"))}</h2><p>{decision_badge}</p>{form}'
-    return card(stack) + card(decisions)
+    open_attr = "" if count else " open"
+    decisions = (f'<p class="card-title">{e(t("submit_prereq_decisions"))}</p><p>{decision_chip}</p>'
+                 f'<details{open_attr}><summary>{e(t("submit_decision_save"))}</summary>{form}</details>')
+    return f'<div class="side-by-side">{card(stack)}{card(decisions)}</div>'
 
 
 def repo_page(att: Any, request_id: str, *, demo_request_id: str, can_submit: bool, connected: bool,
               upload_connected: bool, github_connected: bool, submitted: bool, prereq: dict | None = None) -> str:
     """1 段階目。提出できるときはフォーム、済んでいるときは結果への道。"""
-    head = f'<h1>{e(t("submit_repo_title"))}</h1>{deadline_line(att)}'
     attempt = e(att.attempt_id)
+    what = t("submit_what_repo")
     if submitted:
-        body = card(f'<p>{status_badge("ok", t("submit_repo_done"))}</p>'
-                    + link_button(t("submit_repo_see_runs"), f"/ui/attempts/{attempt}/runs"))
-        return head + body
+        strip = common_stages.done_strip("", common_stages.next_button(att.attempt_id, _state(att), 1))
+        return summary_card(att, what, chip("ok", t("submit_repo_done"))) + strip
     if not can_submit:
-        body = card(f'<p>{status_badge("na", t("submit_repo_not_open"))}</p>'
-                    + link_button(t("submit_repo_back"), f"/ui/attempts/{attempt}"))
-        return head + body
+        return (summary_card(att, what, chip("na", t("submit_repo_not_open")))
+                + card(link_button(t("submit_repo_back"), f"/ui/attempts/{attempt}")))
+    head = summary_card(att, what, chip("warn", t("submit_status_open")))
     if not connected:
         return head + card(str(not_connected(t("submit_repo_what"))))
     enctype = ' enctype="multipart/form-data"' if upload_connected else ""
@@ -101,15 +115,16 @@ def repo_page(att: Any, request_id: str, *, demo_request_id: str, can_submit: bo
             + f'<p>{advance_button(t("submit_repo_button"))}</p></form>')
     demo = stored_artifact_form(att, demo_request_id, action=f"/ui/attempts/{att.attempt_id}/freeze",
                                 next_page="runs")
-    out = head + (prereq_card(att, request_id, prereq) if prereq is not None else "")
-    return out + card(form) + card(demo)
+    before = (f'<p class="card-title submit-before">{e(t("submit_before"))}</p>' + prereq_card(att, request_id, prereq)
+              if prereq is not None else "")
+    return head + before + card(form) + card(demo)
 
 
 def run_row(label: str, status: str, detail: str = "") -> str:
     """1 行：項目名、状態の札、補足。status は CHECKED・NOT_CHECKED・FAILED。"""
-    badge = status_badge(BADGE_KIND[status], t(BADGE_TEXT[status]))
-    extra = f' <span class="submit-detail">{e(detail)}</span>' if detail else ""
-    return f'<span class="submit-run-name">{e(label)}</span> {badge}{extra}'
+    badge = chip(BADGE_KIND[status], t(BADGE_TEXT[status]))
+    extra = f'<span class="submit-detail">{e(detail)}</span>' if detail else ""
+    return f'<span class="submit-run-name">{e(label)}</span>{badge}{extra}'
 
 
 def static_row(label: str, found: bool | None, yes_key: str, no_key: str) -> str:
@@ -117,31 +132,60 @@ def static_row(label: str, found: bool | None, yes_key: str, no_key: str) -> str
     if found is None:
         return run_row(label, NOT_CHECKED)
     kind, text = ("ok", t(yes_key)) if found else ("bad", t(no_key))
-    return f'<span class="submit-run-name">{e(label)}</span> {status_badge(kind, text)}'
+    return f'<span class="submit-run-name">{e(label)}</span>{chip(kind, text)}'
+
+
+def _count_chips(statuses: list[str]) -> str:
+    """確かめた結果の件数（Checked・Failed・Not checked）を札で並べる。0 件の札は出さない。"""
+    out = []
+    for kind, key, status in (("ok", "submit_runs_count_ok", CHECKED), ("bad", "submit_runs_count_failed", FAILED),
+                              ("na", "submit_runs_count_na", NOT_CHECKED)):
+        n = statuses.count(status)
+        if n:
+            out.append(chip(kind, t(key, n=n)))
+    return '<p class="submit-counts">' + "".join(out) + "</p>"
 
 
 def runs_page(att: Any, facts: dict | None) -> str:
     """2 段階目。facts は runs_facts() の結果。None は P1 をまだ提出していない。"""
-    head = f'<h1>{e(t("submit_runs_title"))}</h1>'
     if facts is None:
-        body = card(f'<p>{status_badge("na", t("submit_runs_not_submitted"))}</p>'
-                    + link_button(t("submit_runs_go_submit"), f"/ui/attempts/{e(att.attempt_id)}/submit"))
-        return head + body
-    rows = [
+        return (summary_card(att, t("submit_what_repo"), chip("warn", t("submit_runs_not_submitted")), "submit_lead_runs_wait")
+                + card(link_button(t("submit_runs_go_submit"), f"/ui/attempts/{e(att.attempt_id)}/submit")))
+
+    def flag(found: bool | None, yes: str, no: str) -> str:
+        return NOT_CHECKED if found is None else (yes if found else no)
+
+    # 確かめた項目（just setup・just run は実行する仕組みがないので、別の欄に置く）
+    shown = [
         run_row(t("submit_runs_branch"), facts["branch"], facts["branch_detail"]),
         static_row(t("submit_runs_justfile"), facts.get("justfile"), "submit_runs_found", "submit_runs_not_found"),
         static_row(t("submit_runs_recipe_setup"), facts.get("recipe_setup"),
                    "submit_runs_defined_static", "submit_runs_missing"),
         static_row(t("submit_runs_recipe_run"), facts.get("recipe_run"),
                    "submit_runs_defined_static", "submit_runs_missing"),
-        run_row(t("submit_runs_setup"), NOT_CHECKED),
-        run_row(t("submit_runs_run"), NOT_CHECKED),
         run_row(t("submit_runs_contract"), facts["contract"], facts["contract_detail"]),
     ]
-    out = head + card(card_rows(rows))
+    hidden_rows = [run_row(t("submit_runs_setup"), NOT_CHECKED), run_row(t("submit_runs_run"), NOT_CHECKED)]
+    statuses = [facts["branch"], facts["contract"],
+                flag(facts.get("justfile"), CHECKED, FAILED),
+                flag(facts.get("recipe_setup"), CHECKED, FAILED), flag(facts.get("recipe_run"), CHECKED, FAILED),
+                NOT_CHECKED, NOT_CHECKED]
+    intro = f'<p class="hint">{e(t("submit_runs_intro"))}</p>'
+    if any(x != NOT_CHECKED for x in statuses[:5]):
+        out = card(intro + _count_chips(statuses) + card_rows(shown), cls="submit-runs")
+        more_rows = hidden_rows
+    else:  # 何も確かめていないときは、札の羅列を出さず、1 文と折りたたみだけにする
+        out = card(intro + f'<p>{chip("na", t("submit_runs_none_checked"))}</p>', cls="submit-runs")
+        more_rows = shown + hidden_rows
+    more = f'<details class="card submit-runs"><summary>{e(t("submit_runs_more"))}</summary>{card_rows(more_rows)}</details>'
     if facts["commit"]:
-        out += card(str(kv_table([(t("submit_runs_commit"), f'<span class="mono">{e(facts["commit"])}</span>')])))
-    return out
+        more = (str(kv_table([(t("submit_runs_commit"), f'<span class="mono">{e(facts["commit"])}</span>')])) + more)
+        more = f'<div class="submit-secondary">{more}</div>'
+    state = _state(att)
+    nxt = common_stages.next_button(att.attempt_id, state, 2)
+    strip = common_stages.done_strip(chip("ok", t("submit_repo_done")), nxt, t("submit_runs_waiting"))
+    lead_key = "submit_lead_runs_next" if state == "FROZEN" else "submit_lead_runs"
+    return common_stages.lead(t(lead_key)) + strip + out + more
 
 
 def runs_facts(source: dict | None, contract_run: Any) -> dict:
@@ -164,7 +208,7 @@ def runs_facts(source: dict | None, contract_run: Any) -> dict:
         if runner == "fake":
             contract, contract_detail = NOT_CHECKED, t("submit_runs_fake")
         elif status == "ok":
-            contract, contract_detail = CHECKED, runner or ""
+            contract, contract_detail = CHECKED, t("submit_runs_isolated_ok") if runner else ""
         elif status == "infra_error":
             contract, contract_detail = FAILED, t("submit_runs_infra")
         else:
@@ -195,10 +239,15 @@ def _runner_of(result_json: Any) -> str:
 def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: bool) -> str:
     """P2 の仕様の保存（REVISING）。5 欄と欄の中の表を、保存済みの値で埋めて送る（表を空で送ると消えるため）。"""
     attempt = e(att.attempt_id)
+    title = f'<p class="card-title">{e(t("submit_again_spec"))}</p>'
     if not save_connected:
-        return card(f'<h2>{e(t("submit_again_spec"))}</h2>{not_connected(t("submit_again_spec"))}')
-    parts = [f'<h2>{e(t("submit_again_spec"))}</h2>',
-             f'<form method="post" action="/ui/attempts/{attempt}/spec">',
+        return card(title + str(not_connected(t("submit_again_spec"))))
+    saved = (spec or {}).get("fields")
+    shown = ""
+    if isinstance(saved, dict) and any(saved.values()):
+        shown = (f'<details class="submit-saved-spec"><summary>{e(t("submit_spec_view"))}</summary>'
+                 f'{readable({k: v for k, v in saved.items() if v})}</details>')
+    parts = [f'<form method="post" action="/ui/attempts/{attempt}/spec">',
              hidden("request_id", request_id), hidden("revision", att.revision), hidden("next", "again")]
     for key, label_key, tables in SPEC_FIELDS:
         label = t(label_key)
@@ -212,7 +261,8 @@ def spec_card(att: Any, request_id: str, spec: dict | None, *, save_connected: b
     parts.append(field_label(t("spec_revision_note"), "again-note"))
     parts.append(textarea("revision_note", value=str(revision.get("note") or ""), rows=2, field_id="again-note"))
     parts.append(f'<p>{button(t("submit_again_spec_button"))}</p></form>')
-    return card("".join(parts))
+    form = f'<details open><summary>{e(t("submit_spec_edit"))}</summary>{"".join(parts)}</details>'
+    return card(title + shown + form)
 
 
 def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bool, code_connected: bool, slides_open: bool,
@@ -221,24 +271,26 @@ def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bo
                ticket_missing: bool = False, code_done: bool = False) -> str:
     """5 段階目。code_done は P2 のコードを提出（凍結）済みであること。P2 の仕様、main の再提出（P2）、発表用スライドの PDF。変更票が先（interfaces §9.10）。"""
     attempt = e(att.attempt_id)
-    head = f'<h1>{e(t("submit_again_title"))}</h1>{deadline_line(att)}'
+    status = chip("ok", t("submit_repo_done")) if code_done else chip("warn", t("submit_status_open"))
+    head = summary_card(att, t("submit_what_again"), status, "submit_lead_again")
     spec_block = spec_card(att, request_id, spec, save_connected=spec_connected) if spec_open else ""
+    title = lambda key: f'<p class="card-title">{e(t(key))}</p>'  # noqa: E731
 
     # コード
     if code_open and ticket_missing:
-        code = (f'<h2>{e(t("submit_again_code"))}</h2>'
-                f'<p><a class="btn btn-advance" href="/ui/attempts/{attempt}/ticket">{e(t("student_ticket_link"))}</a></p>')
+        code = (title("submit_again_code")
+                + f'<p><a class="btn btn-advance" href="/ui/attempts/{attempt}/ticket">{e(t("student_ticket_link"))}</a></p>')
     elif not code_open and code_done:
-        code = f'<h2>{e(t("submit_again_code"))}</h2><p>{status_badge("ok", t("submit_repo_done"))}</p>'
+        code = title("submit_again_code") + f'<p class="hint">{e(t("submit_again_code_locked"))}</p>'
     elif not code_open:
-        code = f'<h2>{e(t("submit_again_code"))}</h2><p>{status_badge("na", t("submit_repo_not_open"))}</p>' \
-               f'<p class="hint">{e(t("submit_again_code_state"))}</p>'
+        code = (title("submit_again_code") + f'<p>{chip("na", t("submit_repo_not_open"))}</p>'
+                f'<p class="hint">{e(t("submit_again_code_state"))}</p>')
     elif not code_connected:
-        code = f'<h2>{e(t("submit_again_code"))}</h2>{not_connected(t("submit_again_code"))}'
+        code = title("submit_again_code") + str(not_connected(t("submit_again_code")))
     else:
         enctype = ' enctype="multipart/form-data"' if upload_connected else ""
-        code = (f'<h2>{e(t("submit_again_code"))}</h2>'
-                f'<form method="post" action="/ui/attempts/{attempt}/freeze_p2"{enctype}>'
+        code = (title("submit_again_code")
+                + f'<form method="post" action="/ui/attempts/{attempt}/freeze_p2"{enctype}>'
                 f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}{hidden("next", "again")}'
                 + source_fields(upload_connected=upload_connected, github_connected=github_connected)
                 + f'<p>{advance_button(t("submit_again_code_button"))}</p></form>'
@@ -246,16 +298,19 @@ def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bo
                                        next_page="again"))
 
     # スライド
-    slides_body = f'<h2>{e(t("submit_again_slides"))}</h2>'
+    slides_body = title("submit_again_slides")
     if slides is not None:
-        slides_body += (f'<p>{status_badge("ok", t("submit_repo_done"))} '
-                        f'{e(t("submit_again_slides_done", when=jst(slides.get("uploaded_at")), size=slides.get("size")))}</p>'
+        slides_body += (f'<p>{chip("ok", t("submit_again_slides_uploaded"))}</p>'
+                        f'<details><summary>{e(t("submit_again_slides_details"))}</summary>'
+                        f'<p>{e(t("submit_again_slides_done", when=jst(slides.get("uploaded_at")), size=slides.get("size")))}</p>'
                         + str(kv_table([(t("submit_again_slides_sha"),
-                                         f'<span class="mono">{e(slides.get("sha256"))}</span>')])))
+                                         f'<span class="mono">{e(slides.get("sha256"))}</span>')])) + '</details>')
     else:
         slides_body += f'<p class="hint">{e(t("submit_again_slides_none"))}</p>'
     if not slides_open:
-        slides_body += f'<p>{status_badge("na", t("submit_again_slides_closed"))}</p>'
+        if slides is None:
+            reason = t("submit_again_slides_closed_after") if code_done else t("submit_again_slides_closed_before")
+            slides_body += f'<p>{chip("na", t("submit_repo_not_open"))} <span class="hint">{e(reason)}</span></p>'
     elif not slides_connected:
         slides_body += str(not_connected(t("submit_again_slides_what")))
     else:
@@ -263,5 +318,8 @@ def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bo
                         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
                         + _file_input("slides", t("submit_again_slides_file"), ' accept=".pdf,application/pdf"')
                         + f'<p>{advance_button(t("submit_again_slides_button"))}</p></form>')
-    return head + spec_block + card(code) + card(slides_body)
-
+    strip = ""
+    if code_done:
+        strip = common_stages.done_strip("", common_stages.next_button(att.attempt_id, _state(att), 5),
+                                         t("submit_again_waiting"))
+    return head + strip + card(code) + card(slides_body) + spec_block

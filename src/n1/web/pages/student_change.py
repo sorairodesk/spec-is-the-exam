@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from n1.api.render import Raw, escape as e, join_raw
-from n1.web.components import advance_button, hidden, hint, not_connected
+from n1.web.components import button, chip, hidden, hint, not_connected
 from n1.web.display_en import student_text as en
 from n1.web.format import jst
 from n1.web.services import get
@@ -39,45 +39,80 @@ def change_numbers(variant: Any) -> tuple[str, str] | None:
     return next(iter(pairs)) if len(pairs) == 1 else None
 
 
+UNIT_IN_TEXT = re.compile(r"\bfrom\s+[\d,.]+\s+([A-Za-z]+)\s+to\s+[\d,.]+", re.IGNORECASE)
+
+
+def _unit(card: Any) -> str:
+    """英語の文から単位（days など）を取る。取れなければ空。"""
+    found = UNIT_IN_TEXT.search(en(get(card, "variant")) or "")
+    return found.group(1) if found else ""
+
+
 def rule_headline(card: Any) -> Raw:
-    """3→4 画面目の主役。数字の変化を 72px で出し、その下に変更の文を置く。数字が取れなければ文だけ。"""
+    """4 段階目の主役。数字の変化を 72px で出し、その下に短い題か変更の文を置く。数字が取れなければ文だけ。"""
     variant = get(card, "variant")
     numbers = change_numbers(variant)
-    big = ""
-    if numbers:
-        before, after = numbers
-        big = (f'<p class="rule-numbers" aria-label="{e(t("student_rule_before"))} {e(before)}, '
-               f'{e(t("student_rule_after"))} {e(after)}">'
-               f'<span class="rule-before">{e(before)}</span><span class="rule-arrow" aria-hidden="true">→</span>'
-               f'<span class="rule-after">{e(after)}</span></p>')
-    return Raw(f'<div class="rule-headline">{big}<p class="rule-variant">{e(en(variant))}</p></div>')
+    if not numbers:
+        return Raw(f'<div class="rule-headline"><p class="rule-variant">{e(en(variant))}</p></div>')
+    before, after = numbers
+    caption = en(get(card, "title")) or en(variant)
+    u = _unit(card)
+    unit = f'<small class="rule-unit">{e(u)}</small>' if u else ""
+    big = (f'<p class="rule-numbers" aria-label="{e(t("student_rule_before"))} {e(before)}, '
+           f'{e(t("student_rule_after"))} {e(after)}">'
+           f'<span class="rule-before">{e(before)}{unit}</span><span class="rule-arrow" aria-hidden="true">→</span>'
+           f'<span class="rule-after">{e(after)}{unit}</span></p>')
+    # カード ID は画面に出さない。確かめ用に title 属性（ホバーのときだけ）に残す
+    tip = f' title="{e(get(card, "card_id"))}"' if get(card, "card_id") else ""
+    return Raw(f'<div class="rule-headline"><div{tip}>{big}</div><p class="rule-variant">{e(caption)}</p></div>')
+
+
+def _sentences(text: Any) -> str:
+    """文ごとの箇条書き。1 文だけなら普通の段落にする。"""
+    parts = [p for p in re.split(r"(?<=[.!?])\s+", str(en(text) or "").strip()) if p]
+    if len(parts) <= 1:
+        return f"<p>{e(parts[0] if parts else '')}</p>"
+    return "<ul>" + "".join(f"<li>{e(p)}</li>" for p in parts) + "</ul>"
+
+
+def change_pair(card: Any) -> Raw:
+    """何が変わり、何は変えてはいけないかを並べた 2 枚のカード。"""
+    return Raw(
+        '<div class="side-by-side rule-pair">'
+        f'<section class="card rule-change"><h2>{e(t("change_variant"))}</h2>{_sentences(get(card, "variant"))}</section>'
+        f'<section class="card rule-keep"><h2>{e(t("change_invariant"))}</h2>{_sentences(get(card, "invariant"))}</section>'
+        '</div>')
+
+
+def change_examples(card: Any) -> Raw:
+    examples = get(card, "examples") or []
+    if not (isinstance(examples, (list, tuple)) and examples):
+        return Raw("")
+    rows = "".join(
+        f'<tr><td>{e(en(get(ex, "input")))}</td><td class="rule-before-cell">{e(en(get(ex, "before")))}</td>'
+        f'<td class="rule-after-cell">{e(en(get(ex, "after")))}</td></tr>' for ex in examples)
+    return Raw(f'<section class="card rule-examples"><h2>{e(t("change_examples"))}</h2><table><tr><th>{e(t("change_col_input"))}</th>'
+               f'<th>{e(t("change_col_before"))}</th><th>{e(t("change_col_after"))}</th></tr>{rows}</table></section>')
+
+
+def change_options(card: Any) -> Raw:
+    """変更票の案の表。予測を出したあとだけ値が入り、画面の下で畳んでおく。"""
+    options = get(card, "options")
+    if not (isinstance(options, (list, tuple)) and options):  # L4 は変更票の確定後だけ options を入れる
+        return Raw("")
+    recommended = e(t("change_recommended"))
+    rows = "".join(
+        f'<tr><td class="mono">{e(get(o, "id"))}</td><td>{e(en(get(o, "title")))}</td>'
+        f'<td>{recommended if get(o, "recommended") is True else "—"}</td><td>{e(en(get(o, "cost")))}</td></tr>'
+        for o in options)
+    return Raw(f'<details class="card rule-options"><summary>{e(t("student_rule_options_head"))}</summary>'
+               f'<table><tr><th>{e(t("change_col_option"))}</th><th>{e(t("change_col_content"))}</th>'
+               f'<th>{e(t("change_col_recommended"))}</th><th>{e(t("change_col_cost"))}</th></tr>{rows}</table></details>')
 
 
 def change_card(card: Any) -> Raw:
-    parts = [str(rule_headline(card)),
-             f'<h3><span class="mono">{e(get(card, "card_id") or "")}</span> {e(en(get(card, "title")))}</h3>', "<table>"]
-    for key, label_key in (("variant", "change_variant"), ("invariant", "change_invariant")):
-        parts.append(f'<tr><th>{e(t(label_key))}</th><td>{e(en(get(card, key)))}</td></tr>')
-    parts.append("</table>")
-    examples = get(card, "examples") or []
-    if isinstance(examples, (list, tuple)) and examples:
-        rows = "".join(
-            "<tr>" + "".join(f"<td>{e(en(get(ex, k)))}</td>" for k in EXAMPLE_PUBLIC_KEYS) + "</tr>" for ex in examples
-        )
-        parts.append(f'<h3>{e(t("change_examples"))}</h3><table><tr><th>{e(t("change_col_input"))}</th>'
-                     f'<th>{e(t("change_col_before"))}</th><th>{e(t("change_col_after"))}</th></tr>' + rows + "</table>")
-    options = get(card, "options")
-    if isinstance(options, (list, tuple)) and options:  # L4 は変更票の確定後だけ options を入れる
-        recommended = e(t("change_recommended"))
-        rows = "".join(
-            f'<tr><td class="mono">{e(get(o, "id"))}</td><td>{e(en(get(o, "title")))}</td>'
-            f'<td>{recommended if get(o, "recommended") is True else "—"}</td><td>{e(en(get(o, "cost")))}</td></tr>'
-            for o in options
-        )
-        parts.append(f'<h3>{e(t("change_options_head"))}</h3>'
-                     f'<table><tr><th>{e(t("change_col_option"))}</th><th>{e(t("change_col_content"))}</th>'
-                     f'<th>{e(t("change_col_recommended"))}</th><th>{e(t("change_col_cost"))}</th></tr>' + rows + "</table>")
-    return join_raw(parts)
+    """変更カードの本体。数字の見出しと 2 枚のカード。次にすることのボタンと例は呼び出し側が続ける。"""
+    return join_raw([rule_headline(card), change_pair(card)])
 
 
 def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connected: bool) -> Raw:
@@ -98,7 +133,7 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
             + f'<td><input type="text" name="reason_{e(cid)}" maxlength="{MAX_REASON_CHARS}" aria-label="{e(t("pred_reason_aria", cid=cid))}"></td></tr>'
         )
     return Raw(
-        f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/prediction">'
+        f'<form id="prediction" method="post" action="/ui/attempts/{e(att.attempt_id)}/prediction">'
         f'{hidden("request_id", request_id)}{hidden("revision", att.revision)}'
         f'{hint(t("pred_intro"))}'
         f'<p class="hint"><strong>{e(t("pred_reason_head"))}</strong>{e(t("pred_reason_body", max=MAX_REASON_CHARS))}</p>'
@@ -108,7 +143,7 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
         f'<label><input type="checkbox" name="none_keep" value="1"> {e(t("pred_none_keep"))}</label></p>'
         f'<p><label>{e(t("pred_reason_change"))}<br><textarea class="input" name="reason_change" rows="2" maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
         f'<p><label>{e(t("pred_reason_keep"))}<br><textarea class="input" name="reason_keep" rows="2" maxlength="{MAX_REASON_CHARS}"></textarea></label></p>'
-        f'<p>{advance_button(t("pred_submit"))}</p></form>'
+        f'<p>{button(t("pred_submit"))}</p></form>'
     )
 
 

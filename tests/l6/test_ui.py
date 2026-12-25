@@ -47,7 +47,7 @@ class LoginAndListTest(UiTest):
         self.assertIn("<h1>Student</h1>", page.text)
         aid = self.student_attempt(student)
         self.assertIn(f'href="/ui/attempts/{aid}"', page.text)
-        self.assertIn("before first draft", page.text)
+        self.assertIn("Before first draft", page.text)
 
     def test_professor_login_lists_course_attempts_and_release_slot(self):
         prof = self.login("professor")

@@ -9,7 +9,7 @@ from typing import Any
 
 from n1.api.render import escape as e
 from n1.web.components import advance_button, card, hidden, hint, kv_table, panel, status_badge, text_input
-from n1.web.pages.prof_m8 import SOURCES
+from n1.web.pages.prof_m8 import SOURCES, fold
 from n1.web.strings import t
 
 
@@ -121,7 +121,7 @@ def _valid_text(m8_summary: Any) -> str:
     return ", ".join(parts)
 
 
-def summary_section(summary: dict | None, exam_version_id: str, m8_summary: Any = None) -> str:
+def summary_section(summary: dict | None, exam_label: str | None, m8_summary: Any = None) -> str:
     if not isinstance(summary, dict):
         return ""
     pool = f'{summary["sample_pool"]} ({t("readings_sum_selected")}: {summary["sample_selected"]})'
@@ -141,5 +141,4 @@ def summary_section(summary: dict | None, exam_version_id: str, m8_summary: Any 
         (t("readings_sum_prep"), e(minutes(summary["prep_minutes_total"], summary["prep_attempts"]))),
         (t("readings_sum_oral"), e(minutes(summary["oral_minutes_total"], summary["oral_attempts"]))),
     ]
-    exam = f'<p class="hint">{e(t("m8_summary_exam", exam=exam_version_id))}</p>'
-    return card(f'<h2>{e(t("readings_summary_head"))}</h2>{exam}{kv_table(rows)}', cls="readings-card")
+    return fold(t("readings_summary_head"), exam_label, str(kv_table(rows)), "readings-card")

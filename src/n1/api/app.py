@@ -97,7 +97,7 @@ def _create_demo_course(conn, demo: DemoMaterials) -> str:
     exam_version_id = new_id("ev_")
 
     def register() -> tuple[str, str]:
-        conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES (?,?,?)", (course_id, "合成デモコース", 1))
+        conn.execute("INSERT INTO courses(course_id, title, class_size_frozen) VALUES (?,?,?)", (course_id, "Demo course (synthetic data)", 1))
         professor = _new_user(conn, "professor", "Demo Professor")
         student = _new_user(conn, "student", "Demo Student")
         conn.execute("INSERT INTO enrollments(course_id, user_id, role) VALUES (?,?, 'professor')", (course_id, professor))

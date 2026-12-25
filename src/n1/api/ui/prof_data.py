@@ -43,9 +43,25 @@ def _num(score: Any) -> Fraction | None:
     return None
 
 
+def _undecided_count(req, conn, attempt_id: str, fallback: int) -> int:
+    """「to decide」の件数。1 人分の画面の「Still to decide」と同じ数え方（review_view の missing）にそろえる。
+
+    点の枠だけを数えると、判定していない記述の項目などが漏れて少なく出る。読めないときだけ枠の数に戻す。
+    """
+    review_view = svc.for_ctx(req.ctx).review.review_view
+    if review_view is None:
+        return fallback
+    try:
+        review = review_view(conn, attempt_id, resolver=common.resolver(req),
+                             machine_inputs=common.machine_inputs(req), claim_check_mode="off")
+    except (N1Error, RuntimeError, ValueError):
+        return fallback
+    return len(review.get("missing") or [])
+
+
 def summarize(req, conn, row: dict) -> dict:
     """一覧の 1 行分。FROZEN 以降だけ成績を読み、読めなければ空欄にする。"""
-    out = {**row, "before": None, "after": None, "total": None, "flagged": False}
+    out = {**row, "before": None, "after": None, "total": None, "flagged": False, "pending_count": 0}
     if AttemptState(row["state"]) not in common.GRADING_STATES:
         return out
     grading = svc.for_ctx(req.ctx).grading
@@ -56,12 +72,34 @@ def summarize(req, conn, row: dict) -> dict:
     except (N1Error, RuntimeError, ValueError):
         return out
     out["before"], out["after"], out["total"] = view.get("p1"), view.get("p2"), view.get("total")
+    out["pending_count"] = _undecided_count(req, conn, row["attempt_id"], len(view.get("pending") or []))
     pending = bool(view.get("pending")) and row["state"] in FLAG_STATES
     try:
         cls = svc.require(grading.classification, t("nc_m9"))(conn, row["attempt_id"])
     except Exception:  # M9 の表がない環境でも一覧は出す
         cls = None
     out["flagged"] = pending or bool(cls and cls.get("category") == M9_FLAG)
+    return out
+
+
+def exam_labels(conn, exam_version_ids: list[str]) -> dict[str, dict]:
+    """試験版ごとの、画面に出す題名（コースの題名）と版の番号（同じコースの中で作った順に 1 から）。
+
+    ID は画面に出さない。同じコースの版が 1 つだけでも番号は付ける。
+    """
+    out: dict[str, dict] = {}
+    for exam_version_id in exam_version_ids:
+        row = conn.execute(
+            "SELECT v.course_id, c.title FROM exam_versions v JOIN courses c ON c.course_id=v.course_id"
+            " WHERE v.exam_version_id=?", (exam_version_id,)).fetchone()
+        if row is None:
+            continue
+        ids = [r["exam_version_id"] for r in conn.execute(
+            "SELECT exam_version_id FROM exam_versions WHERE course_id=? ORDER BY created_at_utc, exam_version_id",
+            (row["course_id"],))]
+        number = ids.index(exam_version_id) + 1
+        out[exam_version_id] = {"title": row["title"], "number": number,
+                                "label": t("prof_exam_label_version", title=row["title"], number=number)}
     return out
 
 

@@ -21,7 +21,8 @@ from prof.test_m8_view import M8Base, _metric
 
 
 def _row_pairs(html: str) -> list[tuple[str, str]]:
-    return re.findall(r'<a class="row-anchor" href="/ui/roster/(\w+)">(\d+)</a>', html)
+    return [(a, no) for no, a in re.findall(
+        r'<td class="c-no"[^>]*>(\d+)</td><td class="c-name"[^>]*><a class="row-anchor" href="/ui/roster/(\w+)"', html)]
 
 
 class CrossCourseRosterTest(V1ExamTest):
@@ -64,15 +65,15 @@ class CrossCourseRosterTest(V1ExamTest):
         self.add_m8()
         r = self.get("p1", "/ui/roster?exam=ev1")
         self.assertEqual(r.status, 200, r.text)
-        self.assertIn("Exam version ev1", r.text)
+        self.assertIn("C, version 1", r.text)
         self.assertIn('data-source="student_revision" data-metric="format_gap" data-n="1"', r.text)
 
     def test_without_exam_each_version_has_its_own_summary(self):
         body = manifest.build(entries=L5.asset_entries(), rules=L5.RULES, m9=L5.M9, grading=L5.GRADING, runner=L5.RUNNER)
         manifest.register(self.conn, exam_version_id="ev1b", course_id="c1", manifest=body, selected_card="C2")
         text = self.get("p1", "/ui/roster").text
-        self.assertIn("Exam version ev1<", text)
-        self.assertIn("Exam version ev1b<", text)
+        self.assertIn("C, version 1<", text)
+        self.assertIn("C, version 2<", text)
         self.assertEqual(text.count('<table class="m8-summary">'), 2)
 
 

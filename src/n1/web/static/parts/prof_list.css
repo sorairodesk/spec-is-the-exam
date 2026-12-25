@@ -1,0 +1,103 @@
+/* 教授の一覧系の画面（Exams・Students・Schedule・Points・Readings・M8）。色は tokens.css の変数だけを使う */
+main:has(> .list-tools) { position: relative; }
+.list-tools { position: absolute; top: calc(var(--space-6) + 0.35em); right: var(--space-7); display: flex; gap: var(--space-4); margin: 0; }
+.page-intro { margin: calc(-0.4em) 0 var(--space-5); color: var(--ink-muted); }
+.roster-card { padding: var(--space-4) var(--space-5); margin-bottom: var(--space-5); }
+@media (max-width: 800px) { .list-tools { right: var(--space-5); } .roster-card { padding: 0; } }
+.btn.btn-small, a.btn.btn-small { min-height: var(--size-control); padding: 0 var(--space-5); font-size: var(--text-sm); }
+
+/* 要約の数字 */
+.stats.compact, .list-stats .stats { margin: var(--space-4) 0 var(--space-5); }
+.stats .stat { padding: var(--space-4) var(--space-6); }
+.stats .stat-value { font-size: var(--text-xl); margin-top: 0; }
+
+/* 学生の表 */
+.roster-table td, .roster-table th { vertical-align: middle; }
+.roster-table td.c-no { width: 1%; color: var(--ink-subtle); }
+.roster-table td.c-before, .roster-table td.c-after, .roster-table td.c-total { white-space: nowrap; }
+.roster-table td.c-total { font-weight: var(--weight-strong); }
+.roster-table td.c-next { color: var(--ink-muted); }
+.roster-table .chip { white-space: nowrap; }
+@media (max-width: 800px) {
+  .roster-table, .roster-table tbody { display: block; }
+  .roster-table tr:first-child { display: none; }
+  .roster-table tr.row-link { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: var(--space-2) var(--space-5);
+    padding: var(--space-5) var(--space-5); border-bottom: var(--border-hair) solid var(--line); }
+  .roster-table tr.row-link td { display: block; padding: 0; border: 0; background: none; }
+  .roster-table tr.row-link:hover td { background: none; }
+  .roster-table tr.row-link.flagged td:first-child { box-shadow: none; }
+  .roster-table tr.row-link.flagged { box-shadow: inset 4px 0 0 var(--danger); }
+  .roster-table tr.row-link td.c-no, .roster-table tr.row-link td.c-before, .roster-table tr.row-link td.c-after { display: none; }
+  .roster-table td.c-name { grid-column: 1; grid-row: 1; }
+  .roster-table td.c-total { grid-column: 2; grid-row: 1; text-align: right; }
+  .roster-table td.c-status { grid-column: 1; grid-row: 2; }
+  .roster-table td.c-next { grid-column: 1; grid-row: 3; font-size: var(--text-sm); }
+  table.link-table.roster-table tr.row-link td.chev { grid-column: 2; grid-row: 2 / span 2; align-self: center; text-align: right; width: auto; }
+}
+
+/* 畳んでおく補助の集計 */
+details.fold { margin-top: var(--space-5); }
+details.fold > summary { cursor: pointer; list-style: none; display: block; }
+details.fold > summary .hint { margin-left: var(--space-4); }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; display: inline-block; width: 1.2em; color: var(--accent-line); font-weight: var(--weight-strong); }
+details.fold[open] > summary::before { content: "\2212"; }
+details.fold > summary .fold-title { font-weight: var(--weight-strong); font-size: var(--text-md); }
+details.fold[open] > summary { margin-bottom: var(--space-5); }
+details.fold table { overflow-wrap: anywhere; }
+@media (max-width: 800px) { details.fold { overflow-x: auto; } }
+
+/* Exams のカード */
+.exam-card { margin-bottom: var(--space-5); }
+.exam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-2); }
+.exam-head h2 { margin: 0; }
+.exam-version { color: var(--ink-subtle); font-size: var(--text-sm); }
+.exam-card > p.hint { margin: 0 0 var(--space-5); }
+.exam-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); }
+.exam-actions form { margin: 0; }
+.exam-actions form .hint { margin: var(--space-3) 0 0; }
+.exam-links { display: flex; gap: var(--space-4); margin-left: auto; }
+@media (max-width: 800px) { .exam-links { margin-left: 0; } }
+
+/* Schedule */
+.booking-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-6); max-width: 720px; }
+.booking-form .booking-field:first-child:not(:has(label)) { display: none; }
+.booking-form .input, .booking-form select, .booking-form input { width: 100%; box-sizing: border-box; }
+.booking-form .booking-field:last-of-type { grid-column: 1 / -1; }
+.booking-form .btn-primary, .booking-form button[type=submit] { justify-self: start; }
+.schedule-table td, .schedule-table th { vertical-align: middle; }
+@media (max-width: 800px) {
+  .booking-form { grid-template-columns: minmax(0, 1fr); }
+  .schedule-table, .schedule-table tbody { display: block; }
+  .schedule-table tr:first-child { display: none; }
+  .schedule-table tr { display: grid; gap: var(--space-3); padding: var(--space-5) 0; border-bottom: var(--border-hair) solid var(--line); }
+  .schedule-table td { display: block; padding: 0; border: 0; }
+  .schedule-table td:empty { display: none; }
+  .schedule-table td[data-label]::before { content: attr(data-label); display: block; color: var(--ink-subtle); font-size: var(--text-xs); }
+  .schedule-table form.inline { flex-wrap: wrap; }
+  .schedule-table .input { min-width: 0; width: 100%; }
+}
+
+/* Points */
+.points-card { max-width: 720px; }
+.points-card .prof-points-grid { width: 100%; }
+.points-card .prof-points-grid th { text-align: left; vertical-align: middle; font-weight: var(--weight-normal); }
+.points-card .prof-points-grid td { vertical-align: middle; }
+.points-card .prof-points-grid td.num { font-weight: var(--weight-strong); }
+.points-card .advance, .points-card form > .hint { margin-top: var(--space-5); display: block; }
+.booking-form .booking-field:has(#booking-format), .booking-form .booking-field:has(#booking-course) { grid-column: 1 / -1; }
+.booking-form .booking-field:has(#booking-format) select { max-width: 360px; }
+.schedule-table td .mono { white-space: nowrap; }
+.schedule-table .btn, .schedule-table button { white-space: nowrap; }
+.schedule-table .input { min-width: 18ch; }
+.schedule-table td { padding-right: var(--space-5); }
+.points-card .prof-points-grid td input.input[type=number] { width: 7em; max-width: 100%; }
+.points-card .prof-points-grid td:nth-child(2) { width: 1%; white-space: nowrap; }
+
+/* 一覧: 試験名の行、要確認の札、点がないときの「—」 */
+.page-exam { margin: calc(-0.4em) 0 var(--space-2); font-weight: 600; }
+.page-exam + .page-intro { margin-top: 0; }
+.roster-table .c-name .check-mark { display: inline-block; margin-left: var(--space-3); font-size: 13px; font-weight: 600; color: var(--danger); white-space: nowrap; }
+.stat-alert { color: var(--danger); }
+.stat-calm { color: var(--ink-muted); }
+.no-score { color: var(--ink-muted); }

@@ -207,10 +207,13 @@ class ClaimsSlot:
 
     run_check: Callable[..., Any] | None = None
     latest_check: Callable[..., Any] | None = None
+    read_code: Callable[..., Any] | None = None  # 結果の根拠になったコード全体（読むだけ）
 
     @classmethod
     def detect(cls) -> "ClaimsSlot":
-        return cls(**_slot_from("n1.grading.claims", ("run_check", "latest_check")))
+        found = _slot_from("n1.grading.claims", ("run_check", "latest_check", "read_checked_code"))
+        return cls(run_check=found["run_check"], latest_check=found["latest_check"],
+                   read_code=found["read_checked_code"])
 
 
 @dataclass

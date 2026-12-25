@@ -6,7 +6,7 @@ import json
 from typing import Any, Iterable
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import kv_table, link_button, link_table, state_steps, table
+from n1.web.components import card, chip, kv_table, link_button, link_table, state_steps, table
 from n1.web.pages import common_stages
 from n1.web.format import jst, pretty_json, short, state_label
 from n1.web.strings import t
@@ -27,6 +27,28 @@ def attempt_rows(rows: Iterable[Any], *, show_student: bool) -> Raw:
     if not body:
         return Raw(f"<p>{e(t('attempts_none'))}</p>")
     return link_table(headers, body)
+
+
+def _sentence_case(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def student_attempts(rows: Iterable[Any]) -> Raw:
+    """学生の一覧。内部の ID は出さず、状態・期限・次へ進むボタンだけを 1 枚のカードに置く。"""
+    rows = list(rows)
+    if not rows:
+        return Raw(common_stages.lead(t("student_home_none_lead")) + card(f"<p>{e(t('attempts_none'))}</p>"))
+    out = [common_stages.lead(t("student_home_lead"))]
+    for r in rows:
+        stage = common_stages.entry_stage(r["state"])
+        main = (f'<a class="btn btn-advance" href="{e(common_stages.stage_url(r["attempt_id"], stage))}">'
+                f'{e(t("stage_continue", name=common_stages.stage_name(stage)))}</a>') if stage else ""
+        side = f'<a class="side-link" href="/ui/attempts/{e(r["attempt_id"])}">{e(t("student_back_attempt"))}</a>'
+        out.append(card(
+            f'<p class="home-attempt">{chip("info", _sentence_case(state_label(r["state"])))} '
+            f'<span class="hint">{e(t("student_home_due", when=jst(r["deadline_utc"])))}</span></p>'
+            f'<p class="stage-next">{main}{side}</p>', cls="home-card"))
+    return Raw("".join(out))
 
 
 # ---------------------------------------------------------------- 学生の入口（今の状態に合う段階へ）
@@ -50,7 +72,6 @@ def attempt_summary(att: Any, *, viewer_role: str) -> Raw:
         '<section class="panel card">'
         f'{state_steps(att.state.value)}'
         + str(kv_table([
-            (t("attempts_col_attempt"), f'<span class="mono">{e(att.attempt_id)}</span>'),
             (t("attempts_col_state"), e(state_label(att.state.value))),
             (t("attempts_revision_long"), e(att.revision)),
             (t("attempts_col_deadline"), e(jst(att.deadline_utc))),

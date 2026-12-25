@@ -92,9 +92,10 @@ def choice_static(label: str, *, selected: bool) -> str:
 
 # ---------------------------------------------------------------- カードと見出し
 
-def panel(heading: str, body: Any) -> str:
-    """見出しつきのカード（角丸 8px）。"""
-    return f'<section class="panel card"><h2>{e(heading)}</h2>{body}</section>'
+def panel(heading: str | None, body: Any) -> str:
+    """見出しつきのカード（角丸 8px）。画面の h1 と同じ見出しになるときは None を渡して省く。"""
+    head = f"<h2>{e(heading)}</h2>" if heading else ""
+    return f'<section class="panel card">{head}{body}</section>'
 
 
 def card(body: Any, *, cls: str = "") -> str:
@@ -132,6 +133,40 @@ def status_badge(kind: str, label: str) -> str:
     return f'<span class="badge {css}">{e(label)}</span>'
 
 
+CHIP_KINDS = ("ok", "warn", "bad", "info", "violet", "na")
+
+
+def chip(kind: str, label: str, *, title: str = "") -> str:
+    """小さな札。kind は ok・warn・bad・info・violet・na。長い説明は title か、本文の別の行に置く。"""
+    css = kind if kind in CHIP_KINDS else "na"
+    tip = f' title="{e(title)}"' if title else ""
+    return f'<span class="chip chip-{css}"{tip}>{e(label)}</span>'
+
+
+def pending_chip(reason: str = "") -> str:
+    """まだ決まっていない値。表や見出しではこの札だけを出し、理由は詳細に書く。"""
+    return chip("na", t("common_pending"), title=reason)
+
+
+def stats(items: Iterable[tuple[str, Any]]) -> str:
+    """数字の見出し。items は (名前, 値)。値は呼び出し側で escape 済みにする。"""
+    return '<div class="stats">' + "".join(
+        f'<div class="stat"><div class="stat-label">{e(k)}</div><div class="stat-value">{v}</div></div>'
+        for k, v in items) + "</div>"
+
+
+def readable(value: Any) -> str:
+    """JSON の値を、波かっこを使わずに見せる。dict は見出しと値、list は箇条書き。"""
+    if isinstance(value, Mapping):
+        return '<dl class="readable">' + "".join(
+            f'<dt>{e(str(k).replace("_", " ").capitalize())}</dt><dd>{readable(v)}</dd>' for k, v in value.items()) + "</dl>"
+    if isinstance(value, (list, tuple)):
+        return '<ul class="readable">' + "".join(f"<li>{readable(v)}</li>" for v in value) + "</ul>"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return "&ndash;" if value is None or value == "" else e(value)
+
+
 def check_mark() -> str:
     """表で確認が要る行に付ける小さな印。"""
     return f'<span class="check-mark">{e(t("common_check"))}</span>'
@@ -152,7 +187,7 @@ def state_steps(state: str) -> Raw:
 
 
 def stage_bar(current: int, total: int = STUDENT_STAGES, links: Mapping[int, str] | None = None) -> Raw:
-    """学生の画面の上に置く、段階を示す細い線。current 番目（1 始まり）まで色を付ける。
+    """学生の画面の上に置く、段階を示す細い線と「Step 4 of 8」。左の欄に段階が並ぶ PC の幅では CSS で隠す。current 番目（1 始まり）まで色を付ける。
 
     links は {段階の番号: URL}（開ける段階だけ。判定はサーバー側）。あれば、その段の線を URL へのリンクにする。
     """
@@ -168,7 +203,8 @@ def stage_bar(current: int, total: int = STUDENT_STAGES, links: Mapping[int, str
             bars.append(f'<li class="{css}"></li>')
     label = t("student_stage_label", current=current, total=total)
     role = "" if links else ' role="img"'
-    return Raw(f'<ol class="stage-bar"{role} aria-label="{e(label)}">' + "".join(bars) + "</ol>")
+    return Raw(f'<div class="stage-line"><ol class="stage-bar"{role} aria-label="{e(label)}">' + "".join(bars)
+               + f'</ol><span class="stage-note" aria-hidden="true">{e(label)}</span></div>')
 
 
 # ---------------------------------------------------------------- 表
@@ -209,6 +245,55 @@ def link_table(headers: Sequence[str], rows: Iterable[tuple[str, Sequence[Any], 
         css = "row-link flagged" if flagged else "row-link"
         body.append(f'<tr class="{css}">{"".join(tds)}<td class="chev">{mark}<span aria-hidden="true">&gt;</span></td></tr>')
     return Raw(f'<table class="link-table"><tr>{head}</tr>{"".join(body)}</table>')
+
+
+# ---------------------------------------------------------------- コードの行につくコメント
+
+CODE_CONTEXT = 3  # 印のある行の前後に、たたまずに見せる行数
+MARK_KINDS = ("ok", "bad", "na", "mix")  # mix は、1 行に別々の判定が付いているとき
+
+
+def code_file(path: str, source: str, marks: Mapping[int, str], comments: Mapping[int, Sequence[Any]], *,
+              anchor: str, head_extra: Any = "", context: int = CODE_CONTEXT) -> Raw:
+    """1 つのファイルを行番号つきで見せ、印のある行のすぐ下にコメントを置く。
+
+    marks は {行番号（1 始まり）: ok・bad・na・mix}、comments は {行番号: [escape 済みの HTML]}。
+    印もコメントもない行は、前後 context 行を残して折りたたむ。各行の id は「{anchor}-L{行番号}」。
+    実在しない行番号は捨てるので、呼び出し側で先に確かめて別に見せる。
+    """
+    lines = source.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    keep = {n for m in {*marks, *comments} if 1 <= m <= len(lines)
+            for n in range(max(1, m - context), min(len(lines), m + context) + 1)}
+
+    def row(n: int) -> str:
+        kind = marks.get(n)
+        css = f"code-line mark mark-{kind if kind in MARK_KINDS else 'na'}" if kind else "code-line"
+        body = "".join(str(c) for c in comments.get(n, ()))
+        return f'<div class="{css}" id="{e(anchor)}-L{n}"><span class="ln">{n}</span><code>{e(lines[n - 1])}</code></div>{body}'
+
+    out: list[str] = []
+    n = 1
+    while n <= len(lines):
+        if n in keep:
+            out.append(row(n))
+            n += 1
+            continue
+        end = n
+        while end < len(lines) and end + 1 not in keep:
+            end += 1
+        inner = "".join(row(i) for i in range(n, end + 1))
+        out.append(f'<details class="code-fold"><summary>{e(t("common_show_lines", count=end - n + 1))}</summary>{inner}</details>')
+        n = end + 1
+    return Raw(f'<div class="code-file"><div class="code-file-head"><span>{e(path)}</span>{head_extra}</div>'
+               f'<div class="code-scroll"><div class="code-rows">{"".join(out)}</div></div></div>')
+
+
+def review_comment(kind: str, label: str, body: Any, *, head_extra: Any = "", anchor: str = "") -> Raw:
+    """コードの行の下に置くコメントの枠。kind と label は判定の札。body は escape 済みにする。"""
+    ident = f' id="{e(anchor)}"' if anchor else ""
+    return Raw(f'<div class="review-comment"{ident}><div class="review-comment-head">{chip(kind, label)}{head_extra}</div>{body}</div>')
 
 
 def join(parts: list[str]) -> Raw:

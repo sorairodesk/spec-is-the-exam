@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import advance_button, hidden, hint
+from n1.web.components import advance_button, card, hidden, hint
 from n1.web.format import jst
 from n1.web.pages.prof_review import ITEM_LABELS
 from n1.web.strings import t
@@ -19,9 +19,10 @@ def _as_int(value: Any) -> int | None:
         return None
 
 
-def points_form(view: dict, exam_version_id: str, *, values: Mapping[str, Any] | None = None) -> Raw:
+def points_form(view: dict, exam_version_id: str, *, values: Mapping[str, Any] | None = None,
+                exam_label: str | None = None) -> Raw:
     if not view.get("items") or view.get("points") is None:
-        return Raw(hint(t("prof_points_v1")))
+        return Raw(card(hint(t("prof_points_v1"))))
     editable = bool(view["editable"])
     shown = values if values is not None else view["points"]
     rows = []
@@ -41,7 +42,7 @@ def points_form(view: dict, exam_version_id: str, *, values: Mapping[str, Any] |
     if view.get("saved"):
         saved = hint(t("prof_points_saved", by=view.get("updated_by"), time=jst(view.get("updated_at"))))
     button = advance_button(t("prof_points_save"), disabled=not editable)
-    return Raw(
+    intro = f'<p class="page-intro">{e(t("prof_points_intro", label=exam_label))}</p>' if exam_label else ""
+    return Raw(intro + card(
         f'<form method="post" action="/ui/points/{e(exam_version_id)}">{hidden("versions", view["versions"])}'
-        f'<table class="prof-points-grid">{"".join(rows)}</table>{notes}{saved}{button}</form>'
-    )
+        f'<table class="prof-points-grid">{"".join(rows)}</table>{notes}{saved}{button}</form>', cls="points-card"))

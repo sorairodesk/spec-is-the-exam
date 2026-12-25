@@ -1,44 +1,63 @@
-"""教授のホーム：ExamVersion の一覧と、変更カードの公開ボタン。"""
+"""教授のホーム：試験ごとのカード（題名・版の番号・公開の状態・公開ボタン）と、担当の学生の一覧。"""
 
 from __future__ import annotations
 
 from typing import Iterable
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import advance_button, hidden, hint, not_connected
+from n1.web.components import advance_button, card, chip, hidden, hint, link_table, not_connected
 from n1.web.format import jst
+from n1.web.pages.prof_roster import status_chip
 from n1.web.strings import t
 
 
-def exam_version_rows(rows: Iterable[dict], *, release_connected: bool, request_id: str) -> Raw:
-    """教授だけに出す。選定カードと公開の状態、公開ボタン（L4）。
+def _release(r: dict, *, release_connected: bool, request_id: str) -> tuple[str, str]:
+    """(公開の状態の札, 公開のフォームなど)。
 
     公開のフォームは HTTP の公開と同じく、要求 ID（X-Request-Id）と公開の件数（If-Match。0 か 1）を持つ。
     """
+    if r["release"] is not None:
+        when = jst(r["release"]["released_at_utc"])
+        return chip("ok", t("prof_ev_released"), title=t("ev_released", card=r["release"]["card"], time=when)), \
+            f'<span class="hint">{e(t("prof_ev_released_at", time=when))}</span>'
+    status = chip("warn", t("ev_unreleased"))
+    if not release_connected:
+        return status, str(not_connected(t("ev_release_what")))
+    note = hint(t("ev_no_frozen")) if r["frozen_count"] == 0 else ""
+    return status, (
+        f'<form method="post" action="/ui/exam_versions/{e(r["exam_version_id"])}/release">'
+        f'{hidden("request_id", request_id)}{hidden("revision", 0)}'
+        f'{advance_button(t("ev_release_button", card=r["selected_card"]))}{note}</form>'
+    )
+
+
+def intro() -> str:
+    return f'<p class="page-intro">{e(t("prof_home_intro"))}</p>'
+
+
+def exam_cards(rows: Iterable[dict], *, release_connected: bool, request_id: str) -> Raw:
+    """教授だけに出す。1 つの試験版を 1 枚のカードにする。内部の ID は出さない。"""
+    out = []
+    for r in rows:
+        status, action = _release(r, release_connected=release_connected, request_id=request_id)
+        links = (f'<a class="btn" href="/ui/roster?exam={e(r["exam_version_id"])}">{e(t("prof_nav_roster"))}</a>'
+                 f'<a class="btn" href="/ui/points/{e(r["exam_version_id"])}">{e(t("prof_nav_points"))}</a>')
+        # 凍結中の人数は公開の前だけ意味がある。公開すると次の状態へ進み、0 に戻って見えるため出さない。
+        progress = hint(t("prof_ev_progress", frozen=r["frozen_count"], total=r["total"])) if r["release"] is None else ""
+        out.append(card(
+            f'<div class="exam-head"><h2>{e(r["title"])}</h2><span class="exam-version" title="{e(r["selected_card"])}">{e(t("prof_ev_version", number=r["number"]))}</span>{status}</div>'
+            f'{progress}'
+            f'<div class="exam-actions">{action}<span class="exam-links">{links}</span></div>',
+            cls="exam-card"))
+    return Raw("".join(out))
+
+
+def student_rows(rows: Iterable) -> Raw:
+    """担当コースの学生。行を押すと、その学生の画面へ進む。"""
     body = []
     for r in rows:
-        if r["release"] is not None:
-            status = e(t("ev_released", card=r["release"]["card"], time=jst(r["release"]["released_at_utc"])))
-            action = ""
-        elif not release_connected:
-            status = e(t("ev_unreleased"))
-            action = str(not_connected(t("ev_release_what")))
-        else:
-            status = e(t("ev_unreleased"))
-            note = hint(t("ev_no_frozen")) if r["frozen_count"] == 0 else ""
-            action = (
-                f'<form method="post" action="/ui/exam_versions/{e(r["exam_version_id"])}/release">'
-                f'{hidden("request_id", request_id)}{hidden("revision", 0)}'
-                f'{note}{advance_button(t("ev_release_button", card=r["selected_card"]))}</form>'
-            )
-        action += (f' <a class="btn" href="/ui/roster?exam={e(r["exam_version_id"])}">{e(t("prof_nav_roster"))}</a>'
-                   f' <a class="btn" href="/ui/points/{e(r["exam_version_id"])}">{e(t("prof_nav_points"))}</a>')
-        body.append(
-            f'<tr><td class="mono">{e(r["exam_version_id"])}</td><td>{e(r["selected_card"])}</td>'
-            f'<td>{status}</td><td>{e(r["frozen_count"])} / {e(r["total"])}</td><td>{action}</td></tr>'
-        )
-    return Raw(
-        f'<table><tr><th>ExamVersion</th><th>{e(t("ev_col_card"))}</th><th>{e(t("ev_col_release"))}</th>'
-        f'<th>{e(t("ev_col_frozen"))}</th><th>{e(t("ev_col_action"))}</th></tr>'
-        + "".join(body) + "</table>"
-    )
+        cells = [f'<strong>{e(r["student_name"])}</strong>', status_chip(r["state"]), e(jst(r["deadline_utc"]))]
+        body.append((f'/ui/roster/{r["attempt_id"]}', cells, False))
+    if not body:
+        return Raw(f"<p>{e(t('attempts_none'))}</p>")
+    return link_table([t("attempts_col_student"), t("attempts_col_state"), t("attempts_col_deadline")], body)

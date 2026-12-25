@@ -10,7 +10,8 @@ import re
 from typing import Any
 
 from n1.api.render import Raw, escape as e
-from n1.web.components import advance_button, choice, hidden, hint, panel, textarea, text_input
+from n1.web.components import advance_button, card, chip, choice, hidden, textarea, text_input
+from n1.web.pages import common_stages
 from n1.web.ja_en import quiz_text as en
 from n1.web.pages.student_change import MAX_REASON_CHARS
 from n1.web.services import get
@@ -91,7 +92,6 @@ def quick_step(att: Any, problems: list[Any], index: int, request_id: str, *, ca
     problem = problems[index]
     total = len(problems)
     last = index + 1 == total
-    heading = t("student_quick_title")
     counter = t("student_quick_counter", n=index + 1, total=total)
     form = (
         f'<form method="post" action="/ui/attempts/{e(att.attempt_id)}/quick">'
@@ -101,12 +101,15 @@ def quick_step(att: Any, problems: list[Any], index: int, request_id: str, *, ca
         f'{quick_diff(get(problem, "mutation") or {})}{quick_steps(get(problem, "input"))}{quick_inputs(problem)}'
         f'<p>{advance_button(t("student_quick_submit") if last else t("student_quick_next"))}</p></form>'
     )
-    return Raw(panel(heading, form))
+    return Raw(common_stages.lead(t("student_quick_lead")) + card(form))
 
 
 def quick_not_ready() -> Raw:
-    return Raw(panel(t("student_quick_title"), f'<p class="not-ready">{e(t("student_quick_not_ready"))}</p>'))
+    return Raw(common_stages.lead(t("student_quick_lead_wait")) + card(f'<p class="not-ready">{e(t("student_quick_not_ready"))}</p>'))
 
 
-def quick_done() -> Raw:
-    return Raw(panel(t("student_quick_title"), hint(t("student_quick_done"))))
+def quick_done(attempt_id: str = "", state: str = "") -> Raw:
+    button = common_stages.next_button(attempt_id, state, QUICK_STAGE) if attempt_id else ""
+    strip = common_stages.done_strip(chip("ok", t("student_quick_chip_done")), button)
+    lead_key = "student_quick_lead_next" if state == "ORAL_PENDING" else "student_quick_lead_done"
+    return Raw(common_stages.lead(t(lead_key)) + strip)

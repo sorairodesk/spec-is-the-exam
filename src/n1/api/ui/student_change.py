@@ -13,6 +13,7 @@ from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
 from n1.web.format import state_label
+from n1.web.pages import common_stages
 from n1.web.strings import t
 from n1.web.views import e
 
@@ -103,23 +104,45 @@ def change_view(req: Request) -> Response:
         if att.state not in common.CHANGE_VISIBLE_STATES:
             raise StateConflict(t("msg_card_not_released", state=state_label(att.state.value)))
         change = svc.for_ctx(req.ctx).change
-        parts = []
-        card_title = t("detail_card")
+        parts = [common_stages.lead(t("student_rule_lead"))]
+        card, choices = None, []
         if change.card_for_attempt is None:
-            parts.append(views.panel(card_title, views.not_connected(t("nc_card_show"))))
-            card, choices = None, []
+            parts.append(views.card(views.not_connected(t("nc_card_show"))))
         else:
             if is_owner and change.record_view is not None:
                 change.record_view(conn, att.attempt_id)  # 初回閲覧の記録（設計 §3.2）
             card, choices = public_card(change.card_for_attempt(conn, att.attempt_id))
-            parts.append(views.panel(card_title, views.change_card(card) if card
-                                     else Raw(f"<p>{e(t('change_unreadable'))}</p>")))
-        if att.state == AttemptState.CHANGE_OPEN and is_owner:
+            if card is None:
+                parts.append(views.card(f"<p>{e(t('change_unreadable'))}</p>"))
+        open_now = att.state == AttemptState.CHANGE_OPEN and is_owner
+        ticket = (change.get_ticket(conn, att.attempt_id)
+                  if change.get_ticket is not None and att.state != AttemptState.CHANGE_OPEN else None)
+        attempt = e(att.attempt_id)
+        if card:
+            parts.append(views.change_card(card))
+        # 済んだことと、次にすること（最初の範囲に 1 つだけ置く）
+        if open_now:
+            nxt = f'<a class="btn btn-advance" href="#prediction">{e(t("student_rule_next_predict"))}</a>'
+            parts.append(f'<p class="stage-next"><span class="hint">{e(t("student_rule_intro"))}</span>{nxt}</p>')
+        elif att.state != AttemptState.CHANGE_OPEN:
+            done = [views.chip("ok", t("student_rule_done_prediction"))]
+            if ticket is not None:
+                done.append(views.chip("ok", t("student_rule_done_ticket")))
+                nxt = common_stages.next_button(att.attempt_id, att.state.value, views.RULE_STAGE)
+            else:
+                nxt = (f'<a class="btn btn-advance" href="/ui/attempts/{attempt}/ticket">{e(t("student_rule_next_ticket"))}</a>'
+                       if att.state == AttemptState.REVISING and is_owner else "")
+            parts.append(f'<p class="stage-next stage-done">{"".join(done)}{nxt}</p>')
+        if card:
+            parts.append(views.change_examples(card))
+        if open_now:
             connected = change.submit_prediction is not None and change.card_for_attempt is not None
             parts.append(views.panel(t("change_prediction_panel"), views.prediction_form(
                 att, choices, common.new_request_id(), connected=connected)))
-        parts.append(f'<p><a href="/ui/attempts/{e(att.attempt_id)}">{e(t("change_back"))}</a></p>')
-        return common.html_response(card_title, join_raw(parts), user=user, stage=views.RULE_STAGE)
+        if card:
+            parts.append(views.change_options(card))
+        parts.append(f'<p><a href="/ui/attempts/{attempt}">{e(t("student_back_attempt"))}</a></p>')
+        return common.html_response(t("stage_name_4"), join_raw(parts), user=user, stage=views.RULE_STAGE)
 
 
 @router.post("/ui/attempts/{attempt_id}/prediction")

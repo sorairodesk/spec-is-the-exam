@@ -104,6 +104,10 @@ class VerifyTest(unittest.TestCase):
             self.assertEqual(check(claim(verdict, quote="The code is perfect."))["answer_quote"], "")
             self.assertEqual(check(claim(verdict))["answer_quote"], "The loan period lives in one place.")
 
+    def test_blank_only_quote_is_blanked_even_when_unverifiable(self):
+        for quote in (" ", "   ", "\n"):
+            self.assertEqual(check(claim("unverifiable", quote=quote))["answer_quote"], "")
+
     def test_unverifiable_is_not_marked_as_downgraded(self):
         self.assertEqual(check(claim("unverifiable", evidence=[]))["downgrade_reasons"], [])
 

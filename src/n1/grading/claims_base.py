@@ -125,7 +125,7 @@ def _verify_claim(claim: Any, lines: Mapping[str, list[str]], answer: str) -> di
     return {
         "claim": text,
         # 答えにない引用は空にする。画面が「生徒が書いた文」として出すため
-        "answer_quote": quote if _squash(quote) in answer else "",
+        "answer_quote": quote if _squash(quote) and _squash(quote) in answer else "",
         "verdict": UNVERIFIABLE if reasons else model_verdict,
         "model_verdict": model_verdict,
         "downgrade_reasons": reasons,

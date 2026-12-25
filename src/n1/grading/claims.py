@@ -73,8 +73,8 @@ def _current_p1(conn: sqlite3.Connection, attempt_id: str):
     ).fetchone()
 
 
-def latest_check(conn: sqlite3.Connection, attempt_id: str, item_id: str) -> dict | None:
-    """最新の結果。今の答えか P1 の snapshot が保存時と違えば None（古い判定を今のものとして見せない）。"""
+def _matching_row(conn: sqlite3.Connection, attempt_id: str, item_id: str):
+    """最新の保存行。今の答えか P1 の snapshot が保存時と違えば None（古い判定を今のものとして見せない）。"""
     row = conn.execute(
         "SELECT snapshot_id, code_sha, answer_sha256, result_json FROM claim_checks"
         " WHERE attempt_id=? AND item_id=? ORDER BY rowid DESC LIMIT 1",
@@ -89,7 +89,28 @@ def latest_check(conn: sqlite3.Connection, attempt_id: str, item_id: str) -> dic
     if answer is None or snap is None or answer["sha256"] != row["answer_sha256"] \
             or snap["snapshot_id"] != row["snapshot_id"] or snap["code_sha"] != row["code_sha"]:
         return None
-    return json.loads(row["result_json"])
+    return row
+
+
+def latest_check(conn: sqlite3.Connection, attempt_id: str, item_id: str) -> dict | None:
+    """最新の結果。今の答えか P1 の snapshot が保存時と違えば None。"""
+    row = _matching_row(conn, attempt_id, item_id)
+    return None if row is None else json.loads(row["result_json"])
+
+
+def read_checked_code(conn: sqlite3.Connection, attempt_id: str, item_id: str, store: EvidenceStore) -> dict[str, str] | None:
+    """latest_check が返す結果の根拠になったコード全体（{パス: 本文}）。画面が行番号つきで見せるための、読むだけの関数。
+
+    latest_check と同じ一致の確認（snapshot_id・code_sha・answer_sha256）を通ったときだけ読む。
+    読めないときは None（画面は引用だけを出す）。何も書かない。
+    """
+    if _matching_row(conn, attempt_id, item_id) is None:
+        return None
+    try:
+        info = m3.find_snapshot(conn, attempt_id, "P1")
+        return {p: text for p, text in m3.read_snapshot(store, info)[1].items() if p.startswith(m3.CODE_PREFIX)}
+    except Exception:  # noqa: BLE001 - 読めなくても画面は引用だけで出す
+        return None
 
 
 # ---------------------------------------------------------------- 実行

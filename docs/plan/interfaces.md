@@ -758,7 +758,9 @@ P0 は 0件、#97（README）は指摘なし。#96 の P1 1件・P2 1件と #98 
 - **設定**：環境変数 `N1_CLAIM_CHECKS`（Config では `claim_checks`）。`replay` か `off`。未設定なら `replay`（Config の既定も同じ）。`live` はまだなく、指定すると起動を止める。
 - **保存済みの結果（L0）**：`materials/grading/claim-checks/<input_sha256>.json`。`input_sha256` は AI に渡す入力全体の SHA-256 なので、答えかコードが1文字でも違えば一致しない。必須の欄は `schema`・`item_id`・`input_sha256`・`model`・`generated_at_utc`・`output`。作るのは `materials/tools/build_claim_checks.py` で、製品からは呼ばない。
 - **判定**：主張ごとに `supported`・`contradicted`・`unverifiable`。根拠はファイル・行・引用で持つ。引用が凍結済みの提出の同じ場所の内容と一致しない根拠は捨て、根拠が残らない主張は `unverifiable` に落とす。答えの引用が答えの中にない主張と、引用が8文字未満の主張も同じに扱う。答えの中にない引用は、結果に残さず空にする。
+- **答えの引用**：主張ごとに、学生の答えから一字一句そのまま写した引用を求める。引用は空白を詰めたあとに英数字を含み、答えの中に見つかるものだけを認める。空白だけの引用は空にし、見つからない主張は `unverifiable` にする。
 - **保存（L5）**：表 `claim_checks`（追記のみ。答え・入力・結果の SHA-256、モデル、作った日時を持つ）と `written_decision_checks`（教授が決めたときに画面に出ていた判定の SHA-256）。どちらも点・Ready・Finalize の計算では読まない。
+- **コードの読み出し（読むだけ）**：`claims.read_checked_code(conn, attempt_id, item_id, store)` が、`latest_check` と同じ一致（snapshot_id・code_sha・answer_sha256）のときだけ、根拠になった提出コード全体を `{パス: 本文}` で返す。何も書かず、読めなければ `None`。画面は `ClaimsSlot.read_code` で受け、`None` なら引用だけを出す。
 - **HTTP（教授だけ）**：`POST /attempts/{id}/written/{item_id}/claim-check`。画面は `POST /ui/roster/{attempt_id}/claim-check/{item_id}`。`GET /attempts/{id}/review` に、最新の判定を足す。
 - **教授の判定**：`POST /attempts/{id}/written/{item_id}/decision` の本文は `{"choice": …}` のままでよい。画面に判定が出ていたときだけ、任意の欄 `claim_check_sha256` を付ける。
 - **判定なし**：`no_saved_result`・`input_too_large`・`bad_output`・`failed`・`timeout` のどれかを理由として残す。点には影響せず、教授は1人で決められる。

@@ -18,7 +18,7 @@ EVIL = '<script>alert("x")</script><img src=x onerror=1>&"\''
 
 
 def _claim(verdict, **extra):
-    base = {"claim": "Uses SQLite for storage", "answer_quote": "we use SQLite", "verdict": verdict, "model_verdict": verdict,
+    base = {"claim": "Uses SQLite for storage", "answer_quote": "I chose Flask", "verdict": verdict, "model_verdict": verdict,
             "downgrade_reasons": [], "reason": "The code opens a sqlite3 connection.",
             "evidence": [{"file": "code/library_submission.py", "line": 12, "quote": "    conn = sqlite3.connect(path)"}],
             "dropped_evidence": 0}
@@ -102,10 +102,10 @@ class ClaimsRenderTest(ClaimsViewBase):
             self.assertIn(cls, html)
         for text in ("Supported", "Contradicted", "Unverifiable", "claim-text", "claim-reason", "claim-evidence",
                      "code/library_submission.py:12", "sqlite3.connect(path)", "Uses Postgres",
-                     "Student wrote: <q>we use SQLite</q>"):
+                     "Student wrote: <q>I chose Flask</q>"):
             self.assertIn(text, html)
         self.assertIn("claude-test-1", html)
-        self.assertIn("2026-12-25T04:00:00Z", html)
+        self.assertIn("2026-12-25 13:00 JST", html)
 
     def test_replay_is_stated_honestly(self):
         html = self.item_html()
@@ -219,3 +219,173 @@ class ClaimsStatesTest(ClaimsViewBase):
         att = SimpleNamespace(attempt_id="a1", revision=3, state=SimpleNamespace(value="FROZEN"))
         html = page.claim_check_block(att, "design_intent", None, "r1", mode="replay", has_answer=False)
         self.assertNotIn("claim-check-run", html)
+
+
+def _code(extra_lines=None):
+    """12 行目に、偽の結果の根拠（conn = sqlite3.connect(path)）がある小さなコード。"""
+    lines = [f"# line {n}" for n in range(1, 31)]
+    lines[11] = "    conn = sqlite3.connect(path)"
+    lines[19] = "    other = 1  # " + (extra_lines or "plain")
+    return {"code/library_submission.py": "\n".join(lines) + "\n"}
+
+
+class InlineReviewTest(ClaimsViewBase):
+    """コードが読めるとき、根拠の行に印とコメントがつく。"""
+
+    check = make_check()
+    code = None
+
+    def setUp(self):
+        super().setUp()
+        current = svc.for_ctx(self.app.ctx)
+        current.claims = svc.ClaimsSlot(run_check=self.fake.run_check, read_code=lambda *a, **k: self.code)
+
+    def page_html(self):
+        return self.get("p1", "/ui/roster/a1").text
+
+    def test_marks_and_comments_on_evidence_lines(self):
+        self.code = _code()
+        self.check = make_check(claims=[
+            _claim("supported"),
+            _claim("contradicted", claim="Uses Postgres", reason="No Postgres import exists.",
+                   evidence=[{"file": "code/library_submission.py", "line": 20, "quote": "    other = 1  # plain"}]),
+            _claim("unverifiable", claim="Scales to a million users", evidence=[], reason="Nothing to check."),
+            _claim("unverifiable", claim="Handles errors", evidence=[], reason="Nothing to check.")])
+        html = self.page_html()
+        self.assertIn("code/library_submission.py", html)
+        self.assertIn("mark-ok", html)
+        self.assertIn("mark-bad", html)
+        self.assertIn('class="review-comment', html)
+        self.assertIn("Uses SQLite for storage", html)
+        self.assertIn("Uses Postgres", html)
+        self.assertIn("1 supported", html)
+        self.assertIn("1 contradicted", html)
+        self.assertIn("2 unverifiable", html)
+
+    def test_a_line_with_different_verdicts_is_neutral_and_keeps_both(self):
+        self.code = _code()
+        html = self.page_html()  # 既定の偽の結果は、支持と反証が同じ 12 行目を指す
+        self.assertIn("mark-mix", html)
+        self.assertNotIn("mark-ok", html)  # 反証のある行を、支持だけの色で見せない
+        self.assertIn("Contradicted", html)
+        self.assertIn("Supported", html)
+
+    def test_a_line_with_only_a_contradiction_is_red(self):
+        self.code = _code()
+        self.check = make_check(claims=[_claim("contradicted", evidence=[
+            {"file": "code/library_submission.py", "line": 20, "quote": "    other = 1  # plain"}])])
+        self.assertIn("mark-bad", self.page_html())
+
+    def test_claim_without_evidence_goes_to_its_own_box(self):
+        self.code = _code()
+        html = self.page_html()
+        self.assertIn("claim-no-evidence", html)
+        self.assertIn("No evidence in the code", html)
+        self.assertIn("Scales to a million users", html)
+
+    def test_several_evidence_lines_link_to_each_other(self):
+        self.code = _code()
+        two = make_check(claims=[_claim("supported", evidence=[
+            {"file": "code/library_submission.py", "line": 12, "quote": "    conn = sqlite3.connect(path)"},
+            {"file": "code/library_submission.py", "line": 20, "quote": "    other = 1  # plain"}])])
+        self.check = two
+        html = self.page_html()
+        self.assertIn("Also cited", html)
+        self.assertIn("Next evidence", html)
+        self.assertRegex(html, r'href="#[^"]*-c\d+-e1"')
+
+    def test_count_chips_link_and_contradicted_list_sits_under_them(self):
+        self.code = _code()
+        self.check = make_check(claims=[
+            _claim("supported"),
+            _claim("contradicted", claim="Uses Postgres", reason="No Postgres import exists.",
+                   evidence=[{"file": "code/library_submission.py", "line": 20, "quote": "    other = 1  # plain"}])])
+        html = self.page_html()
+        self.assertRegex(html, r'<a class="claim-count-link" href="#cc-[^"]*-c\d+-e1">')
+        self.assertIn("Contradicted by the code", html)
+        # レビュー 1 回目：食い違いの箱が件数の札より先。1 主張 1 行と「View evidence」のリンク
+        self.assertLess(html.index("Contradicted by the code"), html.index("1 contradicted"))
+        self.assertLess(html.index("1 contradicted"), html.index('class="review-comment'))
+        self.assertRegex(html, r'<a class="claim-bad-refs" href="#cc-[^"]*-c\d+-e1">View evidence</a>')
+
+    def test_supported_comment_is_one_line_and_text_is_not_repeated(self):
+        self.code = _code()
+        self.check = make_check(claims=[_claim("supported", claim="Uses sqlite3 directly.", reason="Uses sqlite3 directly.",
+            evidence=[{"file": "code/library_submission.py", "line": 12, "quote": "    conn = sqlite3.connect(path)"}])])
+        html = self.page_html()
+        self.assertIn('<details class="claim-one"', html)
+        self.assertEqual(html.count("Uses sqlite3 directly."), 1)
+
+    def test_replay_notice_is_visible_and_model_and_time_are_inside_the_fold(self):
+        self.code = _code()
+        self.check = make_check(claims=[_claim("supported")])
+        html = self.page_html()
+        notice = html[html.index('<details class="claim-replayed">'):]
+        notice = notice[:notice.index("</details>")]
+        self.assertIn("Saved result, replayed. The AI is not running now.", notice.split("</summary>")[0])
+        self.assertIn("JST", notice.split("</summary>")[1])
+
+    def test_decision_bar_names_the_scored_item_and_points_match_the_grading(self):
+        self.code = _code()
+        self.check = make_check(claims=[_claim("supported")])
+        html = self.page_html()
+        self.assertIn("Your score: Why this stack", html)
+        self.assertIn("Right (10 pts)", html)
+        self.assertIn("Partly (5 pts)", html)
+        self.assertIn("Wrong (0 pts)", html)
+
+    def test_later_evidence_is_a_thin_band_and_same_file_refs_are_short(self):
+        self.code = _code()
+        self.check = make_check(claims=[_claim("supported", evidence=[
+            {"file": "code/library_submission.py", "line": 12, "quote": "    conn = sqlite3.connect(path)"},
+            {"file": "code/library_submission.py", "line": 20, "quote": "    other = 1  # plain"}])])
+        html = self.page_html()
+        self.assertIn('class="claim-more"', html)
+        self.assertIn("Evidence 2 of 2", html)
+        self.assertIn("line 20", html)
+        self.assertNotIn("Also cited: code/library_submission.py", html)
+
+    def test_header_shows_a_state_chip_and_the_intro_sentence(self):
+        html = self.page_html()
+        self.assertIn("The AI checks each claim against the code. You decide the score.", html)
+        self.assertNotIn("State: ", html)
+        self.assertRegex(html, r'class="prof-toprow"><span class="chip [^"]*">')
+
+    def test_code_that_does_not_match_falls_back_to_quotes(self):
+        self.code = {"code/library_submission.py": "nothing here\n"}
+        html = self.page_html()
+        self.assertEqual(len(re.findall(r'class="claim claim-', html)), 2)  # 根拠のある 2 件は引用だけで出す
+        self.assertIn("Student wrote:", html)
+        self.assertNotIn("code-file", html)
+
+    def test_unreadable_code_does_not_crash(self):
+        def boom(*a, **k):
+            raise RuntimeError("no snapshot")
+        svc.for_ctx(self.app.ctx).claims.read_code = boom
+        html = self.page_html()
+        self.assertEqual(len(re.findall(r'class="claim claim-', html)), 4)
+
+    def test_script_in_code_is_escaped(self):
+        self.code = _code(EVIL)
+        html = self.page_html()
+        self.assertNotIn("<script>alert", html)
+        self.assertNotIn("onerror=1>", html)
+
+
+class QuoteNotInAnswerTest(ClaimsViewBase):
+    check = make_check(claims=[_claim("supported", answer_quote="words the student never wrote", evidence=[])])
+
+    def test_quote_missing_from_the_answer_is_not_shown(self):
+        html = self.item_html()
+        self.assertNotIn("Student wrote:", html)
+        self.assertNotIn("words the student never wrote", html)
+
+
+class DowngradeNoteTest(ClaimsViewBase):
+    def test_quote_too_short_has_its_own_note(self):
+        html = page._claim_html(_claim("unverifiable", downgrade_reasons=["answer_quote_not_found"], evidence=[]))
+        self.assertIn("claim-downgraded", html)
+        self.assertNotIn("cited evidence could not be confirmed", html)
+        both = page._claim_html(_claim("unverifiable", downgrade_reasons=["answer_quote_not_found", "evidence_not_found"],
+                                       evidence=[]))
+        self.assertIn("Neither the cited evidence nor the student", both)

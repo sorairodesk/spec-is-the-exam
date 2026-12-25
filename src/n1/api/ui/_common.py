@@ -91,10 +91,11 @@ def can_switch_role(user: Any) -> bool:
 
 def html_response(title: str, main: Any, *, user: Any = None, notice: str | None = None, status: int = 200,
                   stage: int | None = None) -> Response:
-    links = stage_links(user) if stage else None
+    links = stage_links(user)
+    req = _CURRENT_REQUEST.get()
     return Response.html(
         views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage, stage_links=links,
-                     can_switch=can_switch_role(user)), status)
+                     can_switch=can_switch_role(user), path=req.path if req is not None else ""), status)
 
 
 def read_form(req: Request) -> dict[str, list[str]]:

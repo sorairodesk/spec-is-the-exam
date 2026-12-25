@@ -1,29 +1,82 @@
 /* 教授の画面（一覧・1人分・Points） */
 .prof-nav { display: flex; gap: var(--space-3); justify-content: flex-end; margin-bottom: var(--space-4); }
-.prof-scores { display: flex; gap: var(--space-6); align-items: baseline; }
-.prof-score { font-size: var(--text-2xl); font-weight: var(--weight-strong); }
-.prof-score-label { color: var(--ink-muted); font-size: var(--text-sm); }
 .prof-items td.num, .prof-items th.num { text-align: right; white-space: nowrap; }
-.prof-answer { white-space: pre-wrap; background: var(--surface-sunken); border: var(--border-hair) solid var(--line); border-radius: var(--radius-control); padding: var(--space-3); }
+.prof-answer, pre.answer { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; background: var(--surface-sunken); border: var(--border-hair) solid var(--line); border-radius: var(--radius-control); padding: var(--space-3); }
 .prof-example { border-left: 3px solid var(--line-strong); padding-left: var(--space-4); margin: var(--space-3) 0; white-space: pre-wrap; }
 .prof-example.right { border-left-color: var(--ok); }
 .prof-example.wrong { border-left-color: var(--danger); }
 .prof-decide { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
 .prof-decide form { margin: 0; }
-.prof-decide .btn.is-chosen { border-color: var(--accent); font-weight: var(--weight-strong); }
+.prof-decide .btn.is-chosen { border-color: var(--accent-line); font-weight: var(--weight-strong); }
 .prof-points-grid input.input { width: 6em; text-align: right; }
 .m8-tag { font-size: var(--text-sm); color: var(--ink-muted); font-weight: var(--weight-strong); }
 .m8-reason { margin-top: var(--space-1, 4px); }
 .m8-table th { white-space: nowrap; text-align: left; vertical-align: top; }
 .m8-summary td.num, .m8-summary th:nth-child(n+3) { text-align: right; white-space: nowrap; }
 
-/* AI の主張の確かめ（保存済みの結果の再生）。主張は左、根拠のコードは右。色だけで示さず、文字の判定も出す */
+/* 1 人分の画面：最初の範囲は低く保つ（主役のコードと AI の判定を最初の画面に入れる） */
+.prof-toprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-5); margin-bottom: var(--space-3); }
+.prof-back { font-size: var(--text-sm); }
+.prof-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6);
+  padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.prof-sum-main { flex: 1 1 560px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-7); }
+.prof-summary .stats { flex-wrap: wrap; gap: var(--space-3); margin: 0 0 var(--space-3); }
+.prof-summary .stat { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4);
+  background: var(--surface-sunken); }
+.prof-summary .stat-label { margin: 0; font-size: var(--text-sm); }
+.prof-todo { margin: 0; }
+.prof-todo-none { margin: 0; color: var(--ink-muted); }
+.prof-todo > summary { cursor: pointer; font-weight: var(--weight-strong); }
+.prof-todo-links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin-top: var(--space-2); }
+.prof-band-scores { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); align-items: baseline; }
+.prof-band-name { color: var(--ink-muted); font-size: var(--text-sm); }
+
+.todo-link { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+.prof-written-intro { margin: 0 0 var(--space-3); }
+.prof-action { margin: 0; flex: 0 1 15rem; }
+.prof-action form, .prof-action ul { margin: 0; }
+.prof-more > summary { cursor: pointer; padding: var(--space-5) var(--space-6); color: var(--ink-muted); font-weight: var(--weight-strong); }
+.prof-more[open] > summary { color: var(--ink); }
+.prof-more-body > .card { margin-top: var(--space-5); }
+
+/* 縦にそろえる入力欄 */
+.prof-field { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: var(--space-4) 0; }
+.prof-field > select, .prof-field > textarea { width: 100%; max-width: 420px; }
+.prof-variant { display: block; margin: var(--space-2) 0; }
+.prof-fields { width: 100%; }
+.prof-fields > tbody > tr > th, .prof-fields > tbody > tr > td { display: block; width: 100%; text-align: left; border: 0; padding-left: 0; padding-right: 0; }
+.prof-fields > tbody > tr > th { padding-bottom: 0; color: var(--ink-muted); font-weight: var(--weight-normal); }
+.prof-fields select { width: 100%; max-width: 420px; }
+.prof-form > button { margin-top: var(--space-4); }
+
+/* 教授の判定ボタン：主張のすぐ近くに見えるよう、項目の下端に置く（画面の下には貼り付けない） */
+.written-item { margin: var(--space-6) 0; }
+.written-item h3 { margin-bottom: var(--space-4); }
+.prof-decide-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5);
+  margin-top: var(--space-5); padding: var(--space-4) var(--space-5); background: var(--surface-bar); border: var(--border-hair) solid var(--line-strong);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-pop); }
+.prof-decide-label { color: var(--ink-muted); font-weight: var(--weight-strong); }
+
+/* AI の主張の確かめ（GitHub のインラインレビューの形）。色だけで示さず、文字の判定も出す */
 .claim-check { margin: var(--space-5) 0; }
-.claim-check h4 { margin: 0 0 var(--space-4); }
-.claim-form { margin: 0 0 var(--space-4); }
-.claim-replayed, .claim-live { margin: 0; font-weight: var(--weight-strong); }
+.claim-check-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-4); }
+.claim-check h4 { margin: 0; }
+.claim-form { margin: 0; }
+.claim-counts { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-4) 0; }
+.claim-replayed, .claim-live { margin: var(--space-2) 0 var(--space-3); font-size: var(--text-xs); color: var(--ink-muted); }
+.claim-replayed > summary, .claim-live > summary { cursor: pointer; }
+.claim-replayed .claim-meta, .claim-live .claim-meta { margin: var(--space-1) 0 0; }
 .claim-meta { margin: 0 0 var(--space-4); }
-.claim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); padding: var(--space-4) var(--space-5);
+.claim-no { white-space: nowrap; font-size: var(--text-sm); color: var(--ink-subtle); font-weight: var(--weight-strong); }
+.claim-text { margin: var(--space-3) 0 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.claim-quote, .claim-reason, .claim-downgraded, .claim-dropped, .claim-links { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
+.claim-links a { margin-right: var(--space-5); }
+.claim-no-evidence { margin: var(--space-5) 0; padding: var(--space-5) var(--space-6); border: var(--border-hair) dashed var(--line-strong); border-radius: var(--radius-card); }
+.claim-no-evidence h5 { margin: 0; font-size: var(--text-md); }
+.claim-none-item { margin-top: var(--space-5); padding-top: var(--space-4); border-top: var(--border-hair) solid var(--line); }
+/* 引用だけの形（コードを読めないとき） */
+.claim { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4) var(--space-5);
   margin: var(--space-4) 0; border: var(--border-hair) solid var(--line); border-left-width: 4px; border-radius: var(--radius-control); }
 .claim-supported { border-left-color: var(--ok); }
 .claim-contradicted { border-left-color: var(--danger); }
@@ -32,10 +85,41 @@
 .claim-supported .claim-verdict { color: var(--ok); }
 .claim-contradicted .claim-verdict { color: var(--danger); }
 .claim-unverifiable .claim-verdict { color: var(--neutral); }
-.claim-text { margin: var(--space-2) 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-.claim-quote, .claim-reason, .claim-downgraded, .claim-dropped { margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
-.claim-evidence { margin-bottom: var(--space-4); }
+.claim-evidence { margin-bottom: var(--space-3); }
 .claim-evidence-ref { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); }
 .claim-evidence code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm);
   background: var(--surface-sunken); border: var(--border-hair) solid var(--line); border-radius: var(--radius-chip); padding: var(--space-3) var(--space-4); }
 .claim-none, .claim-note { margin: var(--space-3) 0; }
+@media (max-width: 800px) { .prof-decide-bar { gap: var(--space-3); } }
+
+/* 件数の札のリンク、食い違いだけの一覧、2 つ目以降の根拠の細い帯 */
+.claim-count-link { text-decoration: none; }
+.claim-bad-list { margin: var(--space-3) 0; padding: var(--space-3) var(--space-4); border: var(--border-hair) solid var(--danger); border-left-width: 4px; border-radius: var(--radius-control); background: var(--danger-fill); }
+.claim-bad-list h5 { margin: 0 0 var(--space-2); }
+.claim-bad-list ul { margin: 0; padding-left: var(--space-5); }
+.claim-bad-refs { margin-left: var(--space-3); overflow-wrap: anywhere; }
+.claim-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin: var(--space-1) 0 var(--space-1) var(--space-6);
+  padding: var(--space-1) var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); }
+
+.prof-answer-fold { margin: var(--space-2) 0; }
+.prof-answer-fold > summary { cursor: pointer; color: var(--ink-muted); font-size: var(--text-sm); }
+
+.claim-bad-list li { margin: var(--space-1) 0; }
+.claim-bad-text { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.claim-one { margin: var(--space-1) 0 var(--space-1) var(--space-6); font-size: var(--text-sm); }
+.claim-one > summary { cursor: pointer; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.claim-one-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
+.claim-one[open] > summary .claim-one-text { white-space: normal; }
+.claim-one-dropped { flex: none; color: var(--warn); }
+.claim-one-body { padding: var(--space-1) 0 var(--space-2) var(--space-5); }
+.prof-answer-fold > summary { display: block; }
+.prof-answer-peek { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: var(--text-md); }
+.prof-answer-more { color: var(--ink-muted); font-size: var(--text-sm); text-decoration: underline; }
+.prof-answer-fold[open] .prof-answer-peek { display: none; }
+
+/* コードは横に動くが、根拠の短い行は画面の幅に収めて、リンクが右で切れないようにする */
+.code-rows .claim-more, .code-rows .claim-one { position: sticky; left: var(--space-6); width: calc(100cqw - 2 * var(--space-6)); }
+
+/* Jumping to a comment keeps the cited code line above it in view. */
+[id^="cc-"] { scroll-margin-top: 240px; }
+[id^="cc-"]:target { outline: 2px solid var(--link); outline-offset: -1px; }

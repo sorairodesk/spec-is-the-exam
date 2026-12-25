@@ -10,7 +10,8 @@ from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest
 from n1.web import services as svc
-from n1.web.components import panel
+from n1.web.components import card, chip
+from n1.web.pages import common_stages
 from n1.web.pages.student_stack import (
     ANSWER_MAX_CHARS, STACK_STAGE, clean_stack_name, stack_form, stack_title,
 )
@@ -45,7 +46,14 @@ def stack_view(req: Request) -> Response:
                           request_id=common.new_request_id(), revision=att.revision, editable=editable)
         title = stack_title(stack)
         notice = t("student_stack_saved") if req.query_one("saved") == "1" else None
-        return common.html_response(title, Raw(panel(title, form)), user=user, notice=notice, stage=STACK_STAGE)
+        if editable:
+            body = common_stages.lead(t("student_stack_lead")) + card(str(form))
+        else:
+            button = common_stages.next_button(att.attempt_id, att.state.value, STACK_STAGE)
+            strip = common_stages.done_strip(chip("ok", t("student_stack_chip_locked")), button,
+                                             t("student_stack_waiting"))
+            body = common_stages.lead(t("student_stack_lead_locked")) + strip + card(str(form))
+        return common.html_response(title, Raw(body), user=user, notice=notice, stage=STACK_STAGE)
 
 
 @router.post("/ui/attempts/{attempt_id}/stack")

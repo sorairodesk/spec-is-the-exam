@@ -98,13 +98,13 @@ class RosterTest(V2Base):
     def test_roster_lists_student_with_clickable_row_and_links(self):
         r = self.get("p1", "/ui/roster")
         self.assertEqual(r.status, 200, r.text)
-        for text in ("Students", "Student One", "s1", "/ui/roster/a1", "Schedule", 'href="/ui/schedule"', "/ui/points/ev1",
+        for text in ("Students", "Student One", "/ui/roster/a1", "Schedule", 'href="/ui/schedule"', "/ui/points/ev1",
                      "No.", "Before", "After", "Total", "row-anchor", "&gt;"):
             self.assertIn(text, r.text)
 
     def test_header_sort_links_and_sort_params(self):
         text = self.get("p1", "/ui/roster").text
-        for key in ("no", "name", "id", "before", "after", "total"):
+        for key in ("no", "name", "before", "after", "total"):
             self.assertIn(f"/ui/roster?sort={key}&amp;dir=", text)
         for query in ("sort=total&dir=desc", "sort=name&dir=asc", "sort=bogus"):
             self.assertEqual(self.get("p1", "/ui/roster?" + query).status, 200)

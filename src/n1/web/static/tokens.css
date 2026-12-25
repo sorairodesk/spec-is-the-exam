@@ -1,36 +1,44 @@
 /*
  * 色・文字・寸法の変数（L6）。値は ProjectDeck の tokens.css に合わせる。
- * 既定は明るい配色で、OS が暗い配色のときは prefers-color-scheme: dark で替える。
+ * ProjectDeck と同じく暗い配色を既定にし、<html data-theme="light"> のときだけ明るい配色に替える。
  * 画面ごとの CSS に色を直接書かず、ここの変数を使う。
+ * --accent は塗り（主ボタン、選んでいる項目）、--accent-line は縁と線に使う。
  */
 
 :root {
-  --surface-page: #f3f5f9;
-  --surface-bar: #ffffff;
-  --surface-panel: #ffffff;
-  --surface-control: #e4e9f1;
-  --surface-sunken: #f7f9fc;
-  --surface-hover: #d5dce6;
-  --ink: #141b27;
-  --ink-muted: #445066;
-  --ink-subtle: #5b697f;
-  --link: #1c5fa8;
-  --line: #d5dce6;
-  --line-strong: #bcc6d4;
+  color-scheme: dark;
+  --surface-page: #0e1521;
+  --surface-bar: #111a28;
+  --surface-panel: #172131;
+  --surface-control: #222f41;
+  --surface-sunken: #0b121d;
+  --surface-hover: #2e4156;
+  --ink: #e2eaf6;
+  --ink-muted: #bac6da;
+  --ink-subtle: #a9bacf;
+  --link: #7fd1c1;
+  --line: #2c394d;
+  --line-strong: #43546e;
   --accent: #1e6766;
-  --accent-fill: rgb(30 103 102 / 0.12);
-  --on-accent: #ffffff;
-  --info: #1c5fa8;
-  --info-fill: #eff4f9;
-  --warn: #8a5a00;
-  --warn-fill: #fbefcc;
-  --warn-line: #d9b455;
-  --ok: #1f7a42;
-  --ok-fill: #e6f2e9;
-  --danger: #a3261c;
-  --danger-fill: #fbe9e7;
-  --neutral: #5b697f;
-  --neutral-fill: #f4f5f6;
+  --accent-hover: #26807e;
+  --accent-line: #3fbf9f;
+  --accent-fill: rgb(63 191 159 / 0.14);
+  --on-accent: #f2fbfa;
+  --info: #6fb2ff;
+  --info-fill: #192a3f;
+  --violet: #bb9fff;
+  --violet-fill: #29223e;
+  --warn: #f8c468;
+  --warn-fill: #312717;
+  --warn-line: #8d7243;
+  --ok: #68eba0;
+  --ok-fill: #142b23;
+  --danger: #f87d73;
+  --danger-fill: #311a21;
+  --neutral: #91a5bd;
+  --neutral-fill: #1a212c;
+  --background-page: radial-gradient(700px 500px at 20% 0, #1d3b52 0, transparent 65%);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.35);
   --space-1: 2px;
   --space-2: 4px;
   --space-3: 6px;
@@ -40,55 +48,67 @@
   --space-7: 24px;
   --text-xs: 11px;
   --text-sm: 13px;
+  --text-code: 14px;
   --text-md: 15px;
   --text-lg: 17px;
   --text-xl: 19px;
-  --text-2xl: 24px;
+  --text-2xl: 22px;
   --text-change: 72px;
   --leading-tight: 1.2;
   --leading-normal: 1.5;
   --weight-normal: 400;
-  --weight-strong: 700;
+  --weight-strong: 600;
   --font-sans: system-ui, -apple-system, "Noto Sans CJK JP", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --radius-chip: 4px;
   --radius-control: 6px;
   --radius-card: 8px;
+  --radius-round: 999px;
   --border-hair: 1px;
+  --border-accent: 3px;
   --size-control: 30px;
   --size-control-touch: 44px;
+  --size-badge: 20px;
+  --size-dot: 8px;
+  --size-button-min: 120px;
+  --width-nav: 216px;
   --width-read: 860px;
   --width-page: 1100px;
   --stage-height: 4px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface-page: #0e1521;
-    --surface-bar: #111a28;
-    --surface-panel: #172131;
-    --surface-control: #222f41;
-    --surface-sunken: #0b121d;
-    --surface-hover: #2e4156;
-    --ink: #e2eaf6;
-    --ink-muted: #bac6da;
-    --ink-subtle: #91a5bd;
-    --link: #85c1ff;
-    --line: #2c394d;
-    --line-strong: #43546e;
-    --accent: #3fbf9f;
-    --accent-fill: rgb(63 191 159 / 0.16);
-    --on-accent: #06201a;
-    --info: #6fb2ff;
-    --info-fill: #192a3f;
-    --warn: #f8c468;
-    --warn-fill: #312717;
-    --warn-line: #8d7243;
-    --ok: #68eba0;
-    --ok-fill: #142b23;
-    --danger: #f87d73;
-    --danger-fill: #311a21;
-    --neutral: #91a5bd;
-    --neutral-fill: #1a212c;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-page: #f3f5f9;
+  --surface-bar: #ffffff;
+  --surface-panel: #ffffff;
+  --surface-control: #e4e9f1;
+  --surface-sunken: #f7f9fc;
+  --surface-hover: #d5dce6;
+  --ink: #141b27;
+  --ink-muted: #445066;
+  --ink-subtle: #5b697f;
+  --link: #1e6766;
+  --line: #d5dce6;
+  --line-strong: #bcc6d4;
+  --accent: #1e6766;
+  --accent-hover: #185453;
+  --accent-line: #1e6766;
+  --accent-fill: rgb(30 103 102 / 0.12);
+  --on-accent: #ffffff;
+  --info: #1c5fa8;
+  --info-fill: #eff4f9;
+  --violet: #5b3fb0;
+  --violet-fill: #f4f2f9;
+  --warn: #8a5a00;
+  --warn-fill: #fbefcc;
+  --warn-line: #d9b455;
+  --ok: #1f7a42;
+  --ok-fill: #e6f2e9;
+  --danger: #a3261c;
+  --danger-fill: #fbe9e7;
+  --neutral: #5b697f;
+  --neutral-fill: #f4f5f6;
+  --background-page: none;
+  --shadow-pop: 0 8px 24px rgb(20 27 39 / 0.14);
 }

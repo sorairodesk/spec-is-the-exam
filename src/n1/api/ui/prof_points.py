@@ -5,6 +5,7 @@ from __future__ import annotations
 from n1.api.deps import open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
+from n1.api.ui import prof_data
 from n1.contracts import Forbidden, InvalidRequest, N1Error
 from n1.core import attempts
 from n1.core.manifest import get_exam_version
@@ -33,7 +34,8 @@ def _professor(conn, user, exam_version_id: str) -> None:
 
 def _render(req, conn, user, exam_version_id: str, *, values=None, notice=None, status=200) -> Response:
     view = _points(req).points_view(conn, exam_version_id, common.resolver(req))
-    main = nav(exam_version_id=exam_version_id) + str(points_form(view, exam_version_id, values=values))
+    label = prof_data.exam_labels(conn, [exam_version_id]).get(exam_version_id, {}).get("label")
+    main = nav(back=True) + str(points_form(view, exam_version_id, values=values, exam_label=label))
     return common.html_response(t("prof_points_title"), main, user=user, notice=notice, status=status)
 
 

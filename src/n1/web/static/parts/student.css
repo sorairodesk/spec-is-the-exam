@@ -1,5 +1,5 @@
 /* 学生の画面（L6-U1-student）。値は tokens.css の変数だけを使う。 */
-.rule-headline { text-align: center; padding: var(--space-6) 0; }
+.rule-headline { text-align: center; padding: var(--space-4) 0 var(--space-2); }
 .rule-numbers {
   margin: 0;
   font-size: var(--text-change);
@@ -9,8 +9,8 @@
 }
 .rule-numbers .rule-before { color: var(--ink-subtle); }
 .rule-numbers .rule-arrow { margin: 0 var(--space-6); color: var(--ink-subtle); }
-.rule-numbers .rule-after { color: var(--accent); }
-.rule-variant { margin: var(--space-5) 0 0; font-size: var(--text-xl); }
+.rule-numbers .rule-after { color: var(--accent-line); }
+.rule-variant { margin: var(--space-3) 0 0; font-size: var(--text-lg); color: var(--ink-muted); }
 .student-answer {
   white-space: pre-wrap;
   background: var(--surface-sunken);
@@ -32,3 +32,42 @@
 .ticket-option { margin: var(--space-4) 0; }
 .ticket-choice { margin: var(--space-4) 0; }
 .ticket-view table { margin-top: var(--space-3); }
+
+/* 4 段階目：変わること・変えないこと、次にすること */
+.rule-pair { margin: var(--space-5) 0; gap: var(--space-5); }
+.rule-pair .card { margin: 0; }
+.rule-pair h2 { font-size: var(--text-md); color: var(--ink-subtle); font-weight: var(--weight-normal); }
+.rule-pair p, .rule-pair ul { margin: 0; }
+.rule-pair ul { padding-left: 1.2em; }
+.rule-pair li + li { margin-top: var(--space-3); }
+.rule-change { border-top: var(--border-accent) solid var(--accent-line); }
+.rule-keep { border-top: var(--border-accent) solid var(--line-strong); }
+.rule-before-cell { color: var(--ink-subtle); }
+.rule-after-cell { color: var(--accent-line); font-weight: var(--weight-strong); }
+.stage-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin: var(--space-5) 0; }
+.stage-next .hint { flex: 1 1 260px; margin: 0; font-size: var(--text-md); color: var(--ink-muted); }
+.stage-next.stage-done .btn { margin-left: auto; }
+details.card > summary { cursor: pointer; font-weight: var(--weight-strong); }
+details.card[open] > summary { margin-bottom: var(--space-4); }
+
+.stage-lead { margin: 0 0 var(--space-5); color: var(--ink-muted); font-size: var(--text-md); }
+.rule-numbers .rule-unit { font-size: var(--text-lg); font-weight: var(--weight-normal); margin-left: var(--space-3); }
+.rule-before-cell, .rule-after-cell { white-space: nowrap; }
+
+/* Phone: fieldsets and full-width inputs must not push the page wider than the screen. */
+fieldset { min-width: 0; max-width: 100%; box-sizing: border-box; }
+textarea, .input { box-sizing: border-box; max-width: 100%; }
+
+/* レビュー1回目（S1〜S3） */
+.home-card > :first-child { margin-top: 0; }
+.home-card > :last-child { margin-bottom: 0; }
+.rule-pair h2, .rule-examples th { color: var(--ink-muted); font-size: var(--text-md); }
+.rule-examples th { font-weight: var(--weight-strong); }
+@media (max-width: 800px) {
+  /* 変更の画面：日数を小さくして、「次へ」を最初の画面に入れる */
+  .rule-numbers { font-size: 56px; }
+  .rule-numbers .rule-arrow { margin: 0 var(--space-4); }
+  .rule-headline { padding: var(--space-2) 0 0; }
+  .rule-pair { margin: var(--space-4) 0; gap: var(--space-4); }
+  .stage-next { margin: var(--space-4) 0; gap: var(--space-3); }
+}

@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from n1.api.render import escape as e
 from n1.web.strings import t
 
 SUB_LABELS = {
@@ -119,3 +120,13 @@ def score_label(score: Any) -> str:
     from n1.web.pages.student_quiz import score_text
 
     return score_text(score)
+
+
+def score_chip(score: Any) -> str:
+    """一覧の表に出す点。未判定は Pending の札だけにし、理由は title に置く。"""
+    if isinstance(score, dict) and score.get("pending"):
+        reason = reason_text(score.get("reason")) if score.get("reason") else t("score_no_reason")
+        return f'<span class="no-score" title="{e(reason)}" aria-label="{e(t("common_pending"))}">{e(t("prof_none"))}</span>'
+    if not isinstance(score, dict):
+        return e(t("prof_none"))
+    return e(score_label(score))

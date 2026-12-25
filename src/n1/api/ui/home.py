@@ -7,8 +7,10 @@ from n1.api.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import _detail as detail_tools
+from n1.api.ui import prof_data
 from n1.web import services as svc
 from n1.web import views
+from n1.web.pages import prof_home
 from n1.web.strings import t
 from n1.web.views import e
 
@@ -17,6 +19,7 @@ router = Router()
 
 def professor_exam_versions(conn, user_id: str) -> list[dict]:
     out = []
+    labels = prof_data.exam_labels(conn, prof_data.exam_versions_of(conn, user_id))
     for ev in conn.execute(
         "SELECT v.exam_version_id, v.selected_card FROM exam_versions v"
         " JOIN enrollments e ON e.course_id=v.course_id AND e.user_id=? AND e.role='professor'"
@@ -34,18 +37,14 @@ def professor_exam_versions(conn, user_id: str) -> list[dict]:
         ).fetchone()
         out.append({
             "exam_version_id": ev["exam_version_id"],
+            "title": labels.get(ev["exam_version_id"], {}).get("title", ""),
+            "number": labels.get(ev["exam_version_id"], {}).get("number", 1),
             "selected_card": ev["selected_card"],
             "release": dict(release) if release else None,
             "total": counts["total"] or 0,
             "frozen_count": counts["frozen"] or 0,
         })
     return out
-
-
-def prof_entries() -> str:
-    """教授の入口：学生の一覧（/ui/roster）と口頭試問の予約（/ui/schedule）。"""
-    return (f'<p class="home-links">{views.link_button(t("home_roster"), "/ui/roster")} '
-            f'{views.link_button(t("home_schedule"), "/ui/schedule")}</p>')
 
 
 def home_m9(conn, services: svc.Services, exam_versions: list[dict]) -> Raw:
@@ -55,7 +54,7 @@ def home_m9(conn, services: svc.Services, exam_versions: list[dict]) -> Raw:
     parts = []
     for ev in exam_versions:
         ev_id = ev["exam_version_id"]
-        parts.append(f'<h3 class="mono">{e(ev_id)}</h3>')
+        parts.append(f'<h3>{e(t("prof_exam_label_version", title=ev["title"], number=ev["number"]))}</h3>')
         parts.append(str(views.m9_batches(services.grading.list_batches(conn, ev_id))))
         parts.append(str(detail_tools.m9_form(conn, services, ev_id, common.new_request_id())))
     return Raw("".join(parts) or f'<p class="hint">{e(t("home_no_exam_versions"))}</p>')
@@ -73,8 +72,7 @@ def home(req: Request) -> Response:
                 "SELECT attempt_id, state, revision, deadline_utc FROM attempts WHERE student_id=? ORDER BY attempt_id",
                 (user.user_id,),
             ).fetchall()
-            main = views.panel(t("panel_my_attempts"), views.attempt_rows(rows, show_student=False))
-            main += "".join(str(views.stage_entry(r["attempt_id"], r["state"])) for r in rows)
+            main = str(views.student_attempts(rows))
             return common.html_response(t("home_title_student"), main, user=user)
 
         rows = conn.execute(
@@ -85,9 +83,9 @@ def home(req: Request) -> Response:
         ).fetchall()
         exam_versions = professor_exam_versions(conn, user.user_id)
         change = svc.for_ctx(req.ctx).change
-        main = prof_entries()
-        main += views.panel(t("panel_course_attempts"), views.attempt_rows(rows, show_student=True))
-        main += views.panel(t("panel_release"), views.exam_version_rows(
+        main = prof_home.intro() + str(prof_home.exam_cards(
             exam_versions, release_connected=change.release is not None, request_id=common.new_request_id()))
-        main += views.panel(t("panel_m9"), home_m9(conn, svc.for_ctx(req.ctx), exam_versions))
+        main += views.card(f'<h2>{e(t("prof_home_students_head"))}</h2>{prof_home.student_rows(rows)}')
+        main += (f'<details class="card fold"><summary><span class="fold-title">{e(t("panel_m9"))}</span></summary>'
+                 f'{home_m9(conn, svc.for_ctx(req.ctx), exam_versions)}</details>')
         return common.html_response(t("home_title_professor"), main, user=user)

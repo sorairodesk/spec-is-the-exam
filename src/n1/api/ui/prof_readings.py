@@ -8,6 +8,7 @@ from __future__ import annotations
 from n1.api.deps import open_db, require_user
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
+from n1.api.ui import prof_data
 from n1.contracts import InvalidRequest, N1Error
 from n1.web import services as svc
 from n1.web.pages import prof_readings as page
@@ -70,13 +71,15 @@ def summary_for(req: Request, conn, exam_versions: list[str]) -> str:
     if grading.reading_summary is None:
         return ""
     parts = []
+    labels = prof_data.exam_labels(conn, exam_versions)
     for exam_version_id in exam_versions:
         try:
             m8 = grading.cohort_summary(conn, exam_version_id) if grading.cohort_summary is not None else None
         except N1Error:
             m8 = None
         try:
-            parts.append(page.summary_section(grading.reading_summary(conn, exam_version_id), exam_version_id, m8))
+            parts.append(page.summary_section(grading.reading_summary(conn, exam_version_id),
+                                            labels.get(exam_version_id, {}).get("label"), m8))
         except N1Error:
             continue
     return "".join(parts)

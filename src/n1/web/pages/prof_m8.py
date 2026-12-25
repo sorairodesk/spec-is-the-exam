@@ -104,7 +104,13 @@ def m8_section(m8: dict | None, evidence: dict | None) -> str:
     return panel(t("m8_head"), f'<table class="m8-table">{table}</table>')
 
 
-def summary_section(summary: dict | None, exam_version_id: str | None = None) -> str:
+def fold(heading: str, exam_label: str | None, body: str, cls: str) -> str:
+    """一覧の下に畳んでおく補助の集計。見出しは閉じていても見え、試験は題名と版の番号で示す。"""
+    label = f' <span class="hint">{e(exam_label)}</span>' if exam_label else ""
+    return f'<details class="card fold {e(cls)}"><summary><span class="fold-title">{e(heading)}</span>{label}</summary>{body}</details>'
+
+
+def summary_section(summary: dict | None, exam_label: str | None = None) -> str:
     """一覧の参考集計。source を混ぜた値と順位は出さない。n が 0 の中央値は「—」。
 
     exam_version_id があれば、どの試験版の集計かを見出しに添える（版をまたいで混ぜない）。
@@ -127,6 +133,5 @@ def summary_section(summary: dict | None, exam_version_id: str | None = None) ->
                 f'<td class="num">{n}</td><td class="num">{e(shown)}</td></tr>')
     heads = "".join(f"<th>{e(t(k))}</th>" for k in
                     ("m8_summary_source", "m8_summary_metric", "m8_summary_n", "m8_summary_median"))
-    exam = (f'<p class="hint">{e(t("m8_summary_exam", exam=exam_version_id))}</p>' if exam_version_id else "")
-    return card(f'<h2>{e(t("m8_summary_head"))}</h2>{exam}<table class="m8-summary"><tr>{heads}</tr>{"".join(rows)}</table>',
-                cls="m8-card")
+    return fold(t("m8_summary_head"), exam_label, f'<table class="m8-summary"><tr>{heads}</tr>{"".join(rows)}</table>',
+                "m8-card")

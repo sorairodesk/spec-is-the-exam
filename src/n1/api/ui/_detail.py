@@ -16,6 +16,7 @@ from n1.contracts import Attempt, AttemptState, N1Error
 from n1.core.evidence import EvidenceError
 from n1.web import services as svc
 from n1.web import views
+from n1.web.pages import common_stages
 from n1.web.format import jst
 from n1.web.ja_en import error_text
 from n1.web.strings import t
@@ -231,7 +232,10 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
     stored_specs = {s["phase"]: read_spec(req, s["git_ref"]) for s in snaps}
     for_professor = is_prof and not is_owner
 
-    parts: list[str] = [str(views.attempt_summary(att, viewer_role=viewer_role))]
+    parts: list[str] = []
+    if is_owner:
+        parts.append(common_stages.lead(t("student_detail_lead")))
+    parts.append(str(views.attempt_summary(att, viewer_role=viewer_role)))
     if is_owner:
         parts.append(str(views.stage_entry(att.attempt_id, att.state.value)))
     if intake is not None:
@@ -343,5 +347,5 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
     if labelled:
         parts.append(views.panel(t("detail_side_by_side"), views.spec_views(labelled)))
 
-    title = t("detail_title", attempt_id=att.attempt_id)
+    title = t("student_detail_title")
     return common.html_response(title, join_raw(parts), user=user, notice=notice)

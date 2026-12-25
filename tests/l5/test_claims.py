@@ -226,6 +226,20 @@ class RunCheckTest(ClaimBase):
         self.assertIsNone(claims.latest_check(self.conn, "a1", "stack_rationale"))
 
 
+    def test_read_checked_code_returns_code_only_for_a_matching_check(self):
+        store = self.app.ctx.evidence
+        self.assertIsNone(claims.read_checked_code(self.conn, "a1", "stack_rationale", store))  # 結果がまだない
+        self.run_check(Fake(self.conn))
+        before = self.count()
+        files = claims.read_checked_code(self.conn, "a1", "stack_rationale", store)
+        self.assertTrue(files and all(path.startswith("code/") for path in files))
+        self.assertIn("    LOAN_DAYS = 14", "\n".join(files.values()))
+        self.assertEqual(self.count(), before)  # 読むだけで何も書かない
+        self.conn.execute("INSERT INTO written_answers(attempt_id, item_id, body, body_sha256, submitted_at)"
+                          " VALUES ('a1','stack_rationale','new text',?,'2026-12-25T00:00:00Z')", (written.text_sha256("new text"),))
+        self.assertIsNone(claims.read_checked_code(self.conn, "a1", "stack_rationale", store))  # 答えが変わったら読まない
+
+
 class DecisionLinkTest(ClaimBase):
     def test_matching_sha_is_recorded_and_returned(self):
         result, _ = self.run_check(Fake(self.conn))
