@@ -164,3 +164,15 @@ podman を使うテストは L4・L2 の担当だけが回す。L7 は自己テ�
 | README（Sonnet） | `docs/readme` | `README.md` |
 
 podman を使うテストは、統合のあとにアセンブラが回す。
+
+## 11. 12/25 朝の回の割当（排他。§1・§5〜§10 より優先）
+
+#92〜#95 に付いた自動レビューの指摘を直す（採否は `interfaces.md` §9.23）。各担当は最新の `integration` から新しいブランチを切り、draft の PR を `integration` に出す。
+
+| 担当 | ブランチ | 書いてよいパス |
+|---|---|---|
+| L3（Sonnet） | `layer/L3-review-fix8` | `src/n1/specgate/trace_matrix.py`、`tests/l3/` |
+| L7（Sonnet、製品の実装とは別） | `layer/L7-review-fix8` | `acceptance/` |
+| README（Sonnet） | `docs/readme-mktemp` | `README.md` |
+
+実 podman を動かすのは、L7 の `acceptance/preflight.py` の確認だけにする。ほかの podman のテストと試運転は、統合のあとにアセンブラが回す。
