@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-import difflib
 import re
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -30,7 +30,7 @@ MIN_SIMILARITY = 0.45
 # 超えたら差を計算せず、前後の文をそのまま並べる（変わったことは示す）。
 MAX_CHARS = 3000            # 片側の文字数（語に分ける前）
 MAX_TOKENS = 400            # 片側の語の数
-MAX_CELLS = 400 * 400 * 6   # 画面1枚ぜんたいの（前の語数 × 後の語数）の合計
+MAX_CELLS = 400 * 400 * 6   # 画面1枚ぜんたいの（前の語数 × 後の語数）の合計。LCS の表の升の数そのものが計算量
 
 
 class Budget:
@@ -145,9 +145,55 @@ def _diff(before: str, after: str, budget: Budget) -> _Diff | None:
         return None
     a = [before[s:e] for s, e in a_spans]
     b = [after[s:e] for s, e in b_spans]
-    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
-    ops = [op for op in matcher.get_opcodes() if op[0] != "equal"]
-    return _Diff(before, after, a, b, a_spans, b_spans, ops, matcher.ratio())
+    opcodes, ratio = _opcodes(a, b)
+    return _Diff(before, after, a, b, a_spans, b_spans, [op for op in opcodes if op[0] != "equal"], ratio)
+
+
+def _opcodes(a: list[str], b: list[str]) -> tuple[list[tuple[str, int, int, int, int]], float]:
+    """語の列の差。共通の前後を削り、残りを LCS（最長共通部分列）の動的計画法で求める。計算量は O(n·m) で、最悪でも升の数に収まる。
+
+    返すのは difflib.SequenceMatcher.get_opcodes() と同じ形（equal・replace・delete・insert）と、2×一致数/合計語数。
+    """
+    n, m = len(a), len(b)
+    lo = 0
+    while lo < n and lo < m and a[lo] == b[lo]:
+        lo += 1
+    hi = 0
+    while hi < n - lo and hi < m - lo and a[n - 1 - hi] == b[m - 1 - hi]:
+        hi += 1
+    x, y = a[lo:n - hi], b[lo:m - hi]
+    # table[i][j] = x[i:] と y[j:] の LCS の長さ
+    table = [[0] * (len(y) + 1) for _ in range(len(x) + 1)]
+    for i in range(len(x) - 1, -1, -1):
+        row, below, xi = table[i], table[i + 1], x[i]
+        for j in range(len(y) - 1, -1, -1):
+            row[j] = below[j + 1] + 1 if xi == y[j] else max(below[j], row[j + 1])
+    matches = [(i, i) for i in range(lo)]
+    i = j = 0
+    while i < len(x) and j < len(y):
+        if x[i] == y[j]:
+            matches.append((lo + i, lo + j))
+            i, j = i + 1, j + 1
+        elif table[i + 1][j] >= table[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    matches += [(n - hi + k, m - hi + k) for k in range(hi)]
+    ops, i, j = [], 0, 0
+    for mi, mj in matches + [(n, m)]:
+        if i < mi and j < mj:
+            ops.append(("replace", i, mi, j, mj))
+        elif i < mi:
+            ops.append(("delete", i, mi, j, j))
+        elif j < mj:
+            ops.append(("insert", i, i, j, mj))
+        if mi < n and mj < m:   # 末尾の番兵は一致ではない
+            if ops and ops[-1][0] == "equal" and ops[-1][2] == mi and ops[-1][4] == mj:
+                ops[-1] = ("equal", ops[-1][1], mi + 1, ops[-1][3], mj + 1)
+            else:
+                ops.append(("equal", mi, mi + 1, mj, mj + 1))
+        i, j = mi + 1, mj + 1
+    return ops, 2.0 * len(matches) / (n + m) if n + m else 1.0
 
 
 def _cut(text: str, spans: list[tuple[int, int]], marked: list[tuple[int, int]]) -> Parts:
@@ -245,20 +291,37 @@ def _match(old: list[tuple[str, Mapping[str, Any]]], new: list[tuple[str, Mappin
     先に、番号も本文も同じもの、次に、番号だけ違って本文が完全に同じもの（付け替え）、
     最後に、本文が違っても番号が同じもの（本文の変更）を結ぶ。残りが消えた項目と足された項目になる。
     """
+    # 各段で、前の項目を並びの順に見て、空いている後の位置のうち最小を選ぶ。辞書に位置の列（昇順の deque）を持ち、使用済みは先頭から読み飛ばす。
+    # 第2段は文だけのキーでよい。第1段のあとに、同じ番号・同じ文の空きが前後の両側に残ることはないため。
+    by_both: dict[tuple[str, str], deque[int]] = defaultdict(deque)
+    by_text: dict[str, deque[int]] = defaultdict(deque)
+    by_ref: dict[str, deque[int]] = defaultdict(deque)
+    for j, (ref, row) in enumerate(new):
+        by_both[ref, _text(row)].append(j)
+        by_text[_text(row)].append(j)
+        by_ref[ref].append(j)
     pairs: dict[int, tuple[int, bool]] = {}
-    free_new = set(range(len(new)))
-    # (付け替えか, 番号が同じか, 本文が同じことを求めるか) の順に結ぶ
-    for renumber, same_id, same_text in ((False, True, True), (True, False, True), (False, True, False)):
+    used: set[int] = set()
+
+    def take(queue: deque[int] | None) -> int | None:
+        while queue:
+            j = queue.popleft()
+            if j not in used:
+                used.add(j)
+                return j
+        return None
+
+    # (付け替えか, 空文を飛ばすか) の順に結ぶ
+    for stage, (renumber, same_text) in enumerate(((False, True), (True, True), (False, False))):
         for i, (ref, row) in enumerate(old):
             text = _text(row)
             if i in pairs or (same_text and not text):
                 continue
-            for j in sorted(free_new):
-                if (new[j][0] == ref) == same_id and (not same_text or _text(new[j][1]) == text):
-                    pairs[i] = (j, renumber)
-                    free_new.discard(j)
-                    break
-    return pairs, sorted(free_new)
+            queue = (by_both.get((ref, text)), by_text.get(text), by_ref.get(ref))[stage]
+            j = take(queue)
+            if j is not None:
+                pairs[i] = (j, renumber)
+    return pairs, [j for j in range(len(new)) if j not in used]
 
 
 def compare_specs(before: Any, after: Any, budget: Budget | None = None) -> Comparison:

@@ -1,5 +1,8 @@
 """仕様の版の比較（n1.web.spec_compare）の単体テスト。画面にも DB にも触れない。"""
 
+import difflib
+import random
+import time
 import unittest
 from unittest import mock
 
@@ -150,7 +153,7 @@ class LimitTest(unittest.TestCase):
     def test_too_many_words_skip_the_diff_but_still_show_the_change(self):
         before = "a " * (sc.MAX_TOKENS + 1)
         after = before + "b"
-        with mock.patch.object(sc.difflib, "SequenceMatcher", side_effect=self.boom):
+        with mock.patch.object(sc, "_opcodes", side_effect=self.boom):
             (change,) = sc.compare_specs(spec([req("R1", before)]), spec([req("R1", after)])).changes
         self.assertTrue(change.whole)
         self.assertEqual(change.segments, (sc.Segment(sc.REPLACE, before.strip(), after.strip()),))
@@ -158,7 +161,7 @@ class LimitTest(unittest.TestCase):
 
     def test_too_many_characters_are_cut_before_splitting_into_words(self):
         before = "x" * (sc.MAX_CHARS + 1)
-        with mock.patch.object(sc.difflib, "SequenceMatcher", side_effect=self.boom), \
+        with mock.patch.object(sc, "_opcodes", side_effect=self.boom), \
                 mock.patch.object(sc, "_tokens", side_effect=self.boom):
             segments = sc.text_segments(before, before + "y")
             parts = sc.inline_parts(before, before + "y")
@@ -167,12 +170,12 @@ class LimitTest(unittest.TestCase):
 
     def test_whitespace_only_difference_is_not_a_change_even_when_long(self):
         long = "word " * 5000
-        with mock.patch.object(sc.difflib, "SequenceMatcher", side_effect=self.boom):
+        with mock.patch.object(sc, "_opcodes", side_effect=self.boom):
             self.assertEqual(sc.text_segments(long, long + "  "), ())
 
     def test_screen_budget_stops_diffs_after_the_total_is_used(self):
         calls = []
-        real = sc.difflib.SequenceMatcher
+        real = sc._opcodes
 
         def counting(*args, **kwargs):
             calls.append(1)
@@ -182,7 +185,7 @@ class LimitTest(unittest.TestCase):
         n = 40
         a = spec([req(f"R{i}", text) for i in range(n)])
         b = spec([req(f"R{i}", text + "b") for i in range(n)])
-        with mock.patch.object(sc.difflib, "SequenceMatcher", side_effect=counting):
+        with mock.patch.object(sc, "_opcodes", side_effect=counting):
             changes = sc.compare_specs(a, b).changes
         self.assertEqual(len(changes), n)   # 全部が変更として出る
         self.assertLess(len(calls), n)      # 計算したのは予算の分だけ
@@ -190,16 +193,99 @@ class LimitTest(unittest.TestCase):
 
     def test_the_diff_is_computed_once_per_changed_rule(self):
         calls = []
-        real = sc.difflib.SequenceMatcher
+        real = sc._opcodes
 
         def counting(*args, **kwargs):
             calls.append(1)
             return real(*args, **kwargs)
 
-        with mock.patch.object(sc.difflib, "SequenceMatcher", side_effect=counting):
+        with mock.patch.object(sc, "_opcodes", side_effect=counting):
             sc.compare_specs(spec([req("R1", "due in 14 days")]), spec([req("R1", "due in 21 days")]))
         self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _old_match(old, new):
+    """旧実装（項目数の2乗）。線形にした _match が同じ結果を返すことの参照。"""
+    pairs, free_new = {}, set(range(len(new)))
+    for renumber, same_id, same_text in ((False, True, True), (True, False, True), (False, True, False)):
+        for i, (ref, row) in enumerate(old):
+            text = sc._text(row)
+            if i in pairs or (same_text and not text):
+                continue
+            for j in sorted(free_new):
+                if (new[j][0] == ref) == same_id and (not same_text or sc._text(new[j][1]) == text):
+                    pairs[i] = (j, renumber)
+                    free_new.discard(j)
+                    break
+    return pairs, sorted(free_new)
+
+
+class LinearMatchTest(unittest.TestCase):
+    def test_same_result_as_the_quadratic_reference_on_random_small_inputs(self):
+        rng = random.Random(7)
+        refs, texts = ["R1", "R2", "R3", "A1", ""], ["", "a", "b", "a b", "c"]
+
+        def rows():
+            return [(rng.choice(refs), {"id": "x", "text": rng.choice(texts)}) for _ in range(rng.randint(0, 9))]
+
+        for _ in range(3000):
+            old, new = rows(), rows()
+            self.assertEqual(sc._match(old, new), _old_match(old, new), (old, new))
+
+
+class LinearDiffTest(unittest.TestCase):
+    def marks(self, before, after):
+        a, b = sc._tokens(before), sc._tokens(after)
+        a = [before[s:e] for s, e in a]
+        b = [after[s:e] for s, e in b]
+        mine, ratio = sc._opcodes(a, b)
+        sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        return mine, ratio, sm.get_opcodes(), sm.ratio()
+
+    def test_ordinary_changes_give_the_same_marks_as_difflib(self):
+        cases = [("due in 14 days", "due in 21 days"), ("keep the log", "keep the full log"),
+                 ("keep the full log", "keep the log"), ("must log in.", "must log in. Then sign out."),
+                 ("same text", "same text"), ("", "new words"), ("old words", ""), ("", ""),
+                 ("a b c d e f", "a x c d y f"), ("a 1 b 2 c", "a 9 b 8 c")]
+        for before, after in cases:
+            mine, ratio, theirs, their_ratio = self.marks(before, after)
+            self.assertEqual(mine, theirs, (before, after))
+            self.assertAlmostEqual(ratio, their_ratio)
+
+    def test_random_inputs_keep_the_ops_consistent(self):
+        rng = random.Random(3)
+        for _ in range(500):
+            a = [rng.choice("abc") for _ in range(rng.randint(0, 12))]
+            b = [rng.choice("abc") for _ in range(rng.randint(0, 12))]
+            ops, ratio = sc._opcodes(a, b)
+            i = j = 0
+            for tag, i1, i2, j1, j2 in ops:
+                self.assertEqual((i1, j1), (i, j))
+                if tag == "equal":
+                    self.assertEqual(a[i1:i2], b[j1:j2])
+                i, j = i2, j2
+            self.assertEqual((i, j), (len(a), len(b)))
+            sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+            self.assertLessEqual(sm.ratio(), ratio + 1e-9)   # LCS は difflib の一致数以上
+
+
+class WorstCaseTimeTest(unittest.TestCase):
+    LIMIT = 2.0   # ゆるい上限（秒）。退行（2乗・3乗）を見つけるのが目的
+
+    def test_six_thousand_items_that_share_nothing(self):
+        a = spec([req(f"R{i}", f"old {i}") for i in range(6000)], [req(f"A{i}", f"old check {i}") for i in range(6000)])
+        b = spec([req(f"Q{i}", f"new {i}") for i in range(6000)], [req(f"B{i}", f"new check {i}") for i in range(6000)])
+        start = time.perf_counter()
+        sc.compare_specs(a, b)
+        self.assertLess(time.perf_counter() - start, self.LIMIT)
+
+    def test_six_alternating_texts_of_the_worst_shape(self):
+        a = spec([req(f"R{i}", "a " * 400) for i in range(6)])
+        b = spec([req(f"R{i}", "a x " * 200) for i in range(6)])
+        start = time.perf_counter()
+        sc.compare_specs(a, b)
+        self.assertLess(time.perf_counter() - start, self.LIMIT)
