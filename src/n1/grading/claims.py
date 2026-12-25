@@ -56,7 +56,7 @@ def replay_checker(directory: Path | None = None) -> Checker:
             raise ClaimCheckError("bad_output") from None
         if not isinstance(doc, Mapping) or doc.get("schema") != base.SCHEMA \
                 or doc.get("item_id") != check_input["item_id"] or doc.get("input_sha256") != sha \
-                or not isinstance(doc.get("model"), str) or not isinstance(doc.get("generated_at_utc"), str) \
+                or not base.is_storable_text(doc.get("model")) or not base.is_storable_text(doc.get("generated_at_utc")) \
                 or not isinstance(doc.get("output"), Mapping):
             raise ClaimCheckError("bad_output")
         return {"mode": "replay", "model": doc["model"], "generated_at_utc": doc["generated_at_utc"],
@@ -122,7 +122,7 @@ def _execute(check_input: dict, checker: Checker, mode: str) -> tuple[str, str |
         base.ensure_size(check_input)
         got = checker(check_input)
         if not isinstance(got, Mapping) or got.get("mode") != mode \
-                or not isinstance(got.get("model"), str) or not isinstance(got.get("generated_at_utc"), str):
+                or not base.is_storable_text(got.get("model")) or not base.is_storable_text(got.get("generated_at_utc")):
             raise ClaimCheckError("bad_output")
         claims = base.verify(got.get("output"), check_input)
         return "ok", None, {"model": got["model"], "generated_at_utc": got["generated_at_utc"]}, claims

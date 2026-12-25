@@ -34,6 +34,8 @@ MAX_INPUT_BYTES = 200_000
 MAX_CLAIMS = 12
 MAX_EVIDENCE = 4
 MAX_TEXT_CHARS = 2_000
+# 答えの引用がこれより短いと、たいていの答えに含まれてしまい、どの主張かを示さない
+MIN_ANSWER_QUOTE_CHARS = 8
 
 SYSTEM_PROMPT = """\
 You check a student's written claims about their own submitted code. A professor decides the score; you never suggest a score.
@@ -118,11 +120,12 @@ def _verify_claim(claim: Any, lines: Mapping[str, list[str]], answer: str) -> di
     if model_verdict != UNVERIFIABLE:
         if not evidence:
             reasons.append(EVIDENCE_NOT_FOUND)
-        if not _squash(quote) or _squash(quote) not in answer:
+        if not _quotes_answer(_squash(quote), answer):
             reasons.append(ANSWER_QUOTE_NOT_FOUND)
     return {
         "claim": text,
-        "answer_quote": quote,
+        # 答えにない引用は空にする。画面が「生徒が書いた文」として出すため
+        "answer_quote": quote if _squash(quote) in answer else "",
         "verdict": UNVERIFIABLE if reasons else model_verdict,
         "model_verdict": model_verdict,
         "downgrade_reasons": reasons,
@@ -130,6 +133,10 @@ def _verify_claim(claim: Any, lines: Mapping[str, list[str]], answer: str) -> di
         "evidence": evidence,
         "dropped_evidence": len(claim["evidence"]) - len(evidence),
     }
+
+
+def _quotes_answer(quote: str, answer: str) -> bool:
+    return len(quote) >= MIN_ANSWER_QUOTE_CHARS and any(ch.isalnum() for ch in quote) and quote in answer
 
 
 def _find_line(ev: Any, lines: Mapping[str, list[str]]) -> dict | None:
@@ -149,9 +156,20 @@ def _find_line(ev: Any, lines: Mapping[str, list[str]]) -> dict | None:
 
 
 def _text(value: Any) -> str:
-    if not isinstance(value, str) or len(value) > MAX_TEXT_CHARS:
+    if not is_storable_text(value) or len(value) > MAX_TEXT_CHARS:
         raise ClaimCheckError("bad_output")
     return value
+
+
+def is_storable_text(value: Any) -> bool:
+    """UTF-8 で書ける文字列か。JSON の \\ud800 のような片割れの文字は、保存と画面の表示で例外になる。"""
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _lines(text: str) -> list[str]:

@@ -33,7 +33,7 @@
 .claim-contradicted .claim-verdict { color: var(--danger); }
 .claim-unverifiable .claim-verdict { color: var(--neutral); }
 .claim-text { margin: var(--space-2) 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
-.claim-reason, .claim-downgraded, .claim-dropped { margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
+.claim-quote, .claim-reason, .claim-downgraded, .claim-dropped { margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
 .claim-evidence { margin-bottom: var(--space-4); }
 .claim-evidence-ref { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); }
 .claim-evidence code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm);

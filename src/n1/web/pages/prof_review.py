@@ -82,6 +82,8 @@ def _claim_html(c: Any) -> str:
     evidence = c.get("evidence") if isinstance(c.get("evidence"), list) else []
     left = [f'<div class="claim-head"><span class="claim-verdict">{e(t(VERDICTS[verdict]))}</span></div>',
             f'<p class="claim-text">{e(c.get("claim"))}</p>']
+    if c.get("answer_quote"):
+        left.append(f'<p class="claim-quote">{e(t("prof_claim_quote"))} <q>{e(c.get("answer_quote"))}</q></p>')
     if downgraded:
         left.append(f'<p class="claim-downgraded">{e(t("prof_claim_downgraded"))}</p>')
     elif c.get("reason"):

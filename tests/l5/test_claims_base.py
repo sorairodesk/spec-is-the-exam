@@ -94,10 +94,15 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(check(claim(evidence=[]))["verdict"], "unverifiable")
 
     def test_quote_must_come_from_answer(self):
-        for quote in ("The code is perfect.", " "):
+        for quote in ("The code is perfect.", " ", ".", "e", "loan", "one pla"):
             got = check(claim(quote=quote))
             self.assertEqual((got["verdict"], got["downgrade_reasons"]), ("unverifiable", [cb.ANSWER_QUOTE_NOT_FOUND]))
         self.assertEqual(check(claim(quote="one place. Loans are"))["verdict"], "supported")
+
+    def test_quote_missing_from_answer_is_blanked(self):
+        for verdict in ("supported", "unverifiable"):
+            self.assertEqual(check(claim(verdict, quote="The code is perfect."))["answer_quote"], "")
+            self.assertEqual(check(claim(verdict))["answer_quote"], "The loan period lives in one place.")
 
     def test_unverifiable_is_not_marked_as_downgraded(self):
         self.assertEqual(check(claim("unverifiable", evidence=[]))["downgrade_reasons"], [])
@@ -107,9 +112,11 @@ class VerifyTest(unittest.TestCase):
         bad = [None, {}, {"claims": {}}, {"claims": [claim()] * (cb.MAX_CLAIMS + 1)}, {"claims": [claim("right")]},
                {"claims": [{**claim(), "score": 10}]}, {"claims": [claim(evidence=[{**ev, "line": True}])]},
                {"claims": [claim(evidence=[{**ev, "line": "2"}])]}, {"claims": [claim(quote="x" * 2001)]},
-               {"claims": [claim(evidence=[ev] * (cb.MAX_EVIDENCE + 1))]}, {"claims": [claim([])]}]
+               {"claims": [claim(evidence=[ev] * (cb.MAX_EVIDENCE + 1))]}, {"claims": [claim([])]},
+               {"claims": [claim(quote="\ud800")]}, {"claims": [{**claim(), "reason": "\ud800"}]},
+               {"claims": [claim(evidence=[{**ev, "file": "\ud800"}])]}]
         for raw in bad:
-            with self.subTest(str(raw)[:60]), self.assertRaises(cb.ClaimCheckError):
+            with self.subTest(ascii(raw)[:60]), self.assertRaises(cb.ClaimCheckError):
                 cb.verify(raw, make_input())
 
 

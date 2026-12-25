@@ -46,6 +46,7 @@ EN: dict[str, str] = {
     "prof_claim_contradicted": "Contradicted",
     "prof_claim_unverifiable": "Unverifiable",
     "prof_claim_downgraded": "The cited evidence could not be confirmed, so this is shown as Unverifiable.",
+    "prof_claim_quote": "Student wrote:",
     "prof_claim_reason": "Reason",
     "prof_claim_evidence": "Evidence",
     "prof_claim_dropped": "{n} cited line(s) not found in the code were removed.",

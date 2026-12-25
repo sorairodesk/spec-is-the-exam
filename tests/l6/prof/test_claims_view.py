@@ -101,7 +101,8 @@ class ClaimsRenderTest(ClaimsViewBase):
         for cls in ("claim-supported", "claim-contradicted", "claim-unverifiable"):
             self.assertIn(cls, html)
         for text in ("Supported", "Contradicted", "Unverifiable", "claim-text", "claim-reason", "claim-evidence",
-                     "code/library_submission.py:12", "sqlite3.connect(path)", "Uses Postgres"):
+                     "code/library_submission.py:12", "sqlite3.connect(path)", "Uses Postgres",
+                     "Student wrote: <q>we use SQLite</q>"):
             self.assertIn(text, html)
         self.assertIn("claude-test-1", html)
         self.assertIn("2026-12-25T04:00:00Z", html)
@@ -118,6 +119,9 @@ class ClaimsRenderTest(ClaimsViewBase):
         self.assertIn("claim-downgraded", html)
         self.assertIn("The cited evidence could not be confirmed, so this is shown as Unverifiable.", html)
         self.assertNotIn("MODEL REASON MUST NOT SHOW", html)
+
+    def test_blank_quote_shows_no_quote_line(self):
+        self.assertNotIn("claim-quote", page._claim_html(_claim("unverifiable", answer_quote="")))
 
     def test_decision_buttons_do_not_start_chosen_and_carry_check_sha(self):
         text = self.get("p1", "/ui/roster/a1").text

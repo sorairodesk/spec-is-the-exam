@@ -162,7 +162,10 @@ class RunCheckTest(ClaimBase):
                 self.assertNotIn("secret", json.dumps(result))
         result, _ = self.run_check(Fake(self.conn, make=lambda ci: {"nope": 1}))
         self.assertEqual((result["outcome"], result["reason"]), ("unavailable", "bad_output"))
-        self.assertEqual(self.count(), 5)
+        broken = Fake(self.conn, make=lambda ci: {"claims": [{**good_output(ci)["claims"][0], "reason": "\ud800"}]})
+        result, _ = self.run_check(broken)
+        self.assertEqual((result["outcome"], result["reason"]), ("unavailable", "bad_output"))
+        self.assertEqual(self.count(), 6)
 
     def test_too_large_input_is_unavailable(self):
         orig = cb.MAX_INPUT_BYTES

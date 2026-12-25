@@ -454,7 +454,7 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 - 学生の記述：表 `written_answers`（`attempt_id`、`item_id`（`stack_rationale` など）、`body`、`body_sha256`、`submitted_at`。`schema.d`、L5）。`stack_rationale` は学生の3画面目（Why …?）で P1 の凍結より前に書く。`design_intent` は今の判断ログ（M1）を使う。
 - AI の提案は再生だけ：`materials/grading/proposals/*.json`（L0）。1件は `item_id`、`answer_sha256`（本文の UTF-8 の SHA-256）、`suggestion`（`right`／`partly`／`wrong`）、`rationale`、`correct_example`、`wrong_example`、`generated_by`（作った方法の記録）。一致する答えがなければ「提案なし」。製品は生成も API の呼び出しもしない。
 - 主張の確かめ（2026-12-25 に追加）：答えの主張ごとの正誤と根拠の行を示す。口と保存の形は §9.25。
-- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（見た提案。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
+- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（決めた時点で、その答えに対応する保存済みの提案。画面には出していない。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
 - スライド（`p2_presentation.*`）と口頭（`p2_oral.*`）は、教授が段階を選ぶ（今の口頭の記録と同じ）。AI の提案は出さない。
 - READY・FINAL は、v2 では記述2つ・スライド2つ・口頭2問がそろうまで進めない（今の Pending の扱いと同じ）。
 
@@ -757,7 +757,7 @@ P0 は 0件、#97（README）は指摘なし。#96 の P1 1件・P2 1件と #98 
 
 - **設定**：環境変数 `N1_CLAIM_CHECKS`（Config では `claim_checks`）。`replay` か `off`。未設定なら `replay`（Config の既定も同じ）。`live` はまだなく、指定すると起動を止める。
 - **保存済みの結果（L0）**：`materials/grading/claim-checks/<input_sha256>.json`。`input_sha256` は AI に渡す入力全体の SHA-256 なので、答えかコードが1文字でも違えば一致しない。必須の欄は `schema`・`item_id`・`input_sha256`・`model`・`generated_at_utc`・`output`。作るのは `materials/tools/build_claim_checks.py` で、製品からは呼ばない。
-- **判定**：主張ごとに `supported`・`contradicted`・`unverifiable`。根拠はファイル・行・引用で持つ。引用が凍結済みの提出の同じ場所の内容と一致しない根拠は捨て、根拠が残らない主張は `unverifiable` に落とす。
+- **判定**：主張ごとに `supported`・`contradicted`・`unverifiable`。根拠はファイル・行・引用で持つ。引用が凍結済みの提出の同じ場所の内容と一致しない根拠は捨て、根拠が残らない主張は `unverifiable` に落とす。答えの引用が答えの中にない主張と、引用が8文字未満の主張も同じに扱う。答えの中にない引用は、結果に残さず空にする。
 - **保存（L5）**：表 `claim_checks`（追記のみ。答え・入力・結果の SHA-256、モデル、作った日時を持つ）と `written_decision_checks`（教授が決めたときに画面に出ていた判定の SHA-256）。どちらも点・Ready・Finalize の計算では読まない。
 - **HTTP（教授だけ）**：`POST /attempts/{id}/written/{item_id}/claim-check`。画面は `POST /ui/roster/{attempt_id}/claim-check/{item_id}`。`GET /attempts/{id}/review` に、最新の判定を足す。
 - **教授の判定**：`POST /attempts/{id}/written/{item_id}/decision` の本文は `{"choice": …}` のままでよい。画面に判定が出ていたときだけ、任意の欄 `claim_check_sha256` を付ける。
