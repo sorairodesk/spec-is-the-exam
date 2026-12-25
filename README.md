@@ -121,6 +121,10 @@ flowchart TD
 - **The trace** does not resolve names bound through `with`, tuple or starred assignment, `:=`, `match` captures, `for` targets or augmented assignment. It marks them as unresolved instead of linking them to a possibly wrong definition. A link shows that names connect, not that the behavior is correct.
 - **Mutation questions** are made by four fixed code transforms. If they cannot be verified on a student's code, both questions fall back to an approved reference program, shown with the reason. If that also fails, the quiz is held.
 - **`just setup` / `just run`** are only checked statically. The app does not run them, and the screen says "Not checked".
+- **Weighting.** Part 1 is 40 points and Part 2 is 60. We found no precedent for a heavier second part. It is a deliberate choice: the response to the change is what we want to assess.
+- **The 30-point warnings are pilot values.** They appear when the Part 2 percentage is at least 30 points below Part 1, or when the format check rate is more than 30 points above the Quick check rate. No study we found supports this threshold. A warning only asks the professor to take a look and never deducts points.
+- **The oral check is short.** Five minutes of questions is not a precise measurement. It is one piece of evidence for the professor.
+- **The random sample is small.** In a class of 40, drawing 2 unflagged students can miss problems. It is not a quality guarantee.
 - No claim is made about detecting AI use or authorship, or about improving learning. Two-stage exams, requirement notations such as EARS, traceability and oral exams are prior work, not inventions of this project.
 
 ## Evaluation status
