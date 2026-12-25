@@ -3,8 +3,46 @@
 Opus アセンブラが終業時ごとに更新する。Duet はこのファイルを読んで進捗を報告する。
 
 ## 現在
-- 日：Day 3（2026-12-24 木）
-- 状態（12/24 夜）：`integration` と常駐デモは `6dde229`。#87〜#91 の自動レビューの指摘を直した。製品の新しい機能は足していない。**必須4ゲート（G1・G2・G4・G6）はどれも未評価のまま**で、完成ではない。
+- 日：Day 4（2026-12-25 金）
+- **12/25 14時台の回**：コードは変えていない。`integration` と常駐デモは `4bde863` のまま。**必須4ゲート（G1・G2・G4・G6）はどれも未評価**で、完成ではない。
+  - 自動レビュー：#96 は P1 1件・P2 1件、#97 は指摘なし、#98 は P1 2件・P2 1件。どれも作り込んだ入力か手で渡した引数でだけ起きるので、直さずに残る点とした（`docs/plan/interfaces.md` §9.24）。
+  - 12/26 の独立検収の手順書を作った：`docs/reports/runbook-acceptance-2026-12-26.md`。検収はまだ実行していない。
+  - **採点の作り直しの担当へ**：候補を固定する前に、手順書の §2 を読んでほしい。`acceptance/g6.py` は教授の判定を `{"choice": …}` だけで送るので、判定の SHA-256 を必須の欄にすると G6 が止まる。README の AI の説明4か所も、候補と一緒に直す必要がある。
+  - **利用者へ**：G6 を PASS にするには、新しい候補が決まったあとに、README の主張の確認と、学生と教授の画面を通した実ブラウザの録画が要る。どちらかがなければ、G6 は「未評価」のままになる。
+  - できなかったこと：README の起動手順の実行（コマンドが権限で止まった）と、`yomiyasu` の読み込み（権限で止まった）。この回の文書と commit メッセージは、推敲と検査を通していない。
+  - サブエージェントは起動していない。残る実装は、別の担当が作業中のファイルにかかるため。
+  - ローカルの引き継ぎ 1：完了、2：未完了、3 (a)：完了、3 (b)：未完了。
+  - 次：作り直しが `integration` に入り、新しい候補が書かれたら、手順書の §1 から始める。書かれるまで検収と開封は始めない。
+- **検収の候補を取り直す（12/25 12:08 の利用者の決定）。** 下の「12/26 の検収の候補を `4bde863…` に固定した」と「次（12/26）」より、この項目を優先する。新しい候補をこのファイルに書くまで、12/26 の独立検収と G1 の初開封を始めない。12/27 正午の凍結は変えない。
+- **採点の根拠を確かめる AI の作り直しを、定時の回とは別の担当が実装中。** アセンブラと各層の担当は、終わったとここに書かれるまで、次のファイルに触らない。同じ機能を重ねて作らない。
+  - `src/n1/grading/`、`src/n1/core/schema.d/80-claim-checks.sql`、`src/n1/api/routes_grading.py`・`deps.py`・`serve.py`
+  - `src/n1/api/ui/prof_review.py`、`src/n1/web/pages/prof_review.py`、`src/n1/web/services.py`・`strings.py`・`strings_prof.py`・`ja_en.py`・`ja_en_errors.py`、`src/n1/web/static/parts/prof.css`
+  - `materials/grading/`、`materials/fixtures/demo/claims/`、`materials/tools/build_claim_checks.py`、`tests/l5/` と `tests/l6/prof/` の `test_claim*`・`test_prof_screens.py`
+  - `integration` への統合、候補の固定、常駐デモの更新も、この件が終わるまで別の担当が行う。詳しくは `docs/plan/amendment-2026-12-25.md`。
+- 状態（12/25 朝）：`integration` と常駐デモは `4bde863`。#92〜#95 の自動レビューの指摘を直した。製品の新しい機能は足していない。**必須4ゲート（G1・G2・G4・G6）はどれも未評価のまま**で、完成ではない。
+- **12/26 の検収の候補を `4bde863ddda8c33eec39612dcb4ed6c62c36bc42` に固定した。** worker のイメージは `sha256:b36b2ccc547e8508084370a903c0abff888e15fa95f256a6875b73b7d4b77688`。このあとの指摘は、採点・状態遷移・隔離・公平のどれかを現実の答案で誤らせるものだけ直し、直したら候補を取り直す（`docs/plan/interfaces.md` §9.23）。
+- **P1 契約の CPU 使用量は、まだ目安の 15 秒を超えている。** 検収前の確認スクリプト `acceptance/preflight.py`（5本続けて測る）を作り、今朝2回測った。どちらも不合格だった。
+  - 09:04：中央値 20.30 秒、最大 27.49 秒。L3 の担当のテストと時間が重なっていた。
+  - 09:09：中央値 16.45 秒、最大 17.87 秒。ほかの担当は動いていなかった。どちらの回も `case_timeout` と `infra_error` は 0件。
+  - 昨夜（中央値 約 24.5 秒）より下がり、上限の 30 秒までは余裕がある。下がった理由は確かめられていない。検収の間は、ほかのテストや担当を同時に動かさない。
+- 自動レビューの採否：#92 は P1 1件、#93 は P1 2件、#94 は指摘なし、#95 は P1 2件・P2 1件。#93 の `display:none;display:block flow` の1件だけ見送り、ほかは直した（§9.23）。
+- PR（どれも Draft。`integration` には取り込み済みで、`main` には入れていない）：#96 L7、#97 README、#98 L3。自動レビューは 09:40 に付いた（採否は14時台の回の項目）。
+- テスト（`4bde863`、アセンブラが実行）：1回目ですべて OK。l1・l2（実 podman）・l3・l4（実 podman）・l5・l6 と、検収の自己テスト 89件（実 podman を含む）。
+- 試運転（`4bde863`。ゲートの判定ではない）：G2 57/57、G4 5/5。G6 は PASS 10・FAIL 0・未評価 2 で、未評価があるため総合の表示は FAIL。未評価は G6-T8（発表と README の主張）と G6-RECORDING（実ブラウザの録画）で、どちらも人の確認が要る。
+  - 件数（G6）：ふつうの Run 100本で `case_timeout`（初回も）0件・`infra_error` 0件。わざと失敗させた Run 12本で `case_timeout` 28件・`infra_error` 2本。P1 契約の CPU 使用量は中央値 15.4 秒、最大 18.4 秒。
+- 常駐デモ：`OK n1-web 6dde229 -> 4bde863`。DRAFT→FINAL の通しは 30検査すべて PASS。合計 58.22、P1-TRACE 5.56 で、前の版と同じ。昨夜の 42検査に含めていた権限と順序の否定試験は、コマンドが権限で止まり、常駐デモでは実行していない。
+- 残る小さな点（今回は直していない）：
+  - 12/24 夜の回に書いた L3・L6・L7 の点は、そのまま残る。
+  - README：直した起動手順は実行していない。
+- 担当とモデル：L3・L7・README の修正は Sonnet、統合と確認はアセンブラ（Opus）。
+- ローカルの引き継ぎ 1：完了、2：未完了、3 (a)：完了、3 (b)：未完了。
+- 利用者にお願いすること：
+  - 実ブラウザでの見た目の確認と録画（G6 の条件）。README の主張と、既存資産の来歴の確認。
+  - Google の OAuth クライアントの作成と、本物での確認。
+  - 下の「判断が必要なこと」の (f) と (c) の残り。
+  - コードと README を `main` に入れる方法と、その許可。
+- 次（12/26）：#96〜#98 の自動レビューを読む。`preflight.py` を実行し、合格したら、実装と別の Opus が候補 `4bde863` を独立検収する（G1 の初開封を含む）。
+- 以下は 12/24 夜の回の状態：`integration` と常駐デモは `6dde229`。#87〜#91 の自動レビューの指摘を直した。製品の新しい機能は足していない。**必須4ゲート（G1・G2・G4・G6）はどれも未評価のまま**で、完成ではない。
 - **G6 の試運転は、1回目に G6-T6 が FAIL、2回目は PASS だった**（`6dde229`。どちらもゲートの判定ではない）。
   - 1回目の原因：P1 契約の Run 1本が CPU の上限（Run 全体で 30 秒）を超えて強制終了され、`infra_error` になった。契約の点が保留になったので、「曖昧語だけでは P1 の機械の点が変わらない」の照合が外れた。点が変わったわけではない。
   - 同じ内容の Run でも、CPU 使用量は時間帯で大きく違う。正常に終わった P1 契約の Run の中央値は、12/23 午後（14〜16時）が約 7 秒、12/24 14時台が 14.1 秒、今夜の2回が 24.9 秒と 24.5 秒（最大 27.2 秒）。
@@ -187,20 +225,20 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
 | ゲート | 結果（PASS／FAIL／未評価） | 証拠（SHA・ログ） |
 |---|---|---|
 | Day 1 隔離PoC（強制終了・回収） | PASS（但し書きつき：上限超過の**原因**は推定を含む。下記ログ） | PR #2（`layer/L2-isolation`）。監督記録 `~/n1-data/runs/poc-20261222T091050-{cpu,memory,memory-cgroup}/supervisor.json` をアセンブラが直接確認。イメージ digest `sha256:8742017639728845d54fc9389d4e0a38fa127ac7ace4a761dd9a9b6aa84af522`、上限 `L-2026.12.22-1` |
-| Day 1 配備 PoC（永続ディスク） | PASS（手動起動。常駐化は未実施） | 09:3x アセンブラが thinkpad-server で L1（PR #3 の head）を `127.0.0.1:8765`、データ `~/n1-data` で起動。`/healthz` が `{"ok":true}`。学生でデモログインして草稿を保存（証拠 commit `fe85ab44c2b8aaeb2deff7b6221e17b84278d668`、状態 AUTHORING）。停止して再起動し、同じ cookie で同じ Attempt と草稿を読めた。証拠 commit は `~/n1-data/evidence.git` に残っている |
+| Day 1 配備 PoC（永続ディスク） | PASS（手動起動。常駐化は未実施） | 09:3x アセンブラが配備先サーバーで L1（PR #3 の head）を `127.0.0.1:8765`、データ `~/n1-data` で起動。`/healthz` が `{"ok":true}`。学生でデモログインして草稿を保存（証拠 commit `fe85ab44c2b8aaeb2deff7b6221e17b84278d668`、状態 AUTHORING）。停止して再起動し、同じ cookie で同じ Attempt と草稿を読めた。証拠 commit は `~/n1-data/evidence.git` に残っている |
 | G2/G4 期待値の実装前固定 | PASS（固定の記録として。参照実装との一致の実測は Day 2） | **訂正版（Day 5 の判定に使う）**：固定 commit `97bfbabc5d2a6eb9e5cd44d4cbfc8cf411cfd788`、鍵の版 `K-2026.12.22-2`、索引 `materials/expected/g2/index.v2.json`。アセンブラが確認：`dd250d7` からの `materials/expected/` の差分は追加13件だけ（`G2-Q*-quiz*.v2.json` 12件と `index.v2.json`）で、固定版の書き換えはない。v2 索引は 57件・ID 重複なし・正準 JSON のハッシュ不一致 0件。G4 は 5行のまま。以下は最初の固定：固定 commit `dd250d73a7a84b8a0a4ddd775e3a6f2dfbb52100`（`layer/L0-materials`、PR #4）。アセンブラが commit から直接確認：G2 は 57件（ゲート規則 42・クイズ 12・適格性 3、ID 重複なし）、57件すべてで index の sha256 と正準 JSON のハッシュが一致。G4 は 5行（Q2 合計 3）。台本 `materials/cases/` と期待値 `materials/expected/` は別ファイル |
 | G1 封印 | **v2 を封印（PASS、Day 1 の封印記録として。G1 そのものの判定は Day 5）**。v1 は不採用（公開台帳に holdout の特徴が出ていた） | v2：台帳 commit `785c40e`（PR #1）。封印 2026-12-22T11:44:23+09:00、まとめのハッシュ `53fb1d59f57e4959768f1ceef63bdc798d388e6f849d259babc0bf9d65a8e467`（アセンブラが封印側の `SHA256SUMS` を sha256sum して一致を確認）、14ファイル、84判定（陽性31・陰性53）。全規則で陽性・陰性とも2件以上。公開台帳はハッシュ・件数・手順だけで、中身の特徴を含まないことをアセンブラが読んで確認。v1 の公開ハッシュとの文の重なりは0件。開発 fixture との照合は Day 5 に検収担当が行う。以下は v1 の記録（不採用）： | 台帳 commit `c6af3b46b5db4d01b0765cafb56df7c7bf23f2d6`（PR #1）。封印 2026-12-22T09:07:47+09:00、まとめのハッシュ `a25d14e8463b4638547816f22449027e9a67dbc7378195d20026c2b897fa9803`、14ファイル、6仕様×14規則＝84判定（陽性27・陰性54・na 3）。F01–F14 すべてに陽性・陰性あり |
 | Day 2 状態ごとの受入 | **PASS**（`1c70045`、12/22 14:4x 再判定）。3項目すべて PASS：生成ガード・状態ごとの受入（`c8b51b2` で PASS）、契約実行（`1c70045` で PASS）。P2 側の不具合2件（下記 A・B）は Day 3 で L3 が直す。以下は 12:4x の最初の判定：**FAIL**（`c8b51b2`）。 | 再判定：実装と別の Opus 検収担当が `serve` を fake・実 podman・infra（`podman run` だけ exit 125 にする偽物）の3モードで起動して HTTP で通した。結果 `/tmp/n1-d2-accept2/results-{fake-20261222T132939,podman-20261222T132946,infra-20261222T133106}.json`、スクリプト `/tmp/n1-d2-accept2/accept2.py`。P1 の凍結で `runs` に `purpose=p1_contract`・`phase=P1` の行ができ、実 podman で採点 22/22・前提 8/8、image `sha256:349e1fdd…`、`limits_id=L-2026.12.22-2`。infra_error でも FROZEN へ進み、応答の `contract.pending=true`、`contract_scores` は空（画面の「準備保留」表示は L6 の担当で未実装）。同じ要求の再送は `Idempotent-Replay` で Run は増えず、同時2本でもコンテナは1回。コンテナの実行中に別接続から `BEGIN IMMEDIATE` が P1 57回・P2 55回すべて通り、取引の外での実行を実測で確認。P2 の凍結は実 podman で PREDICTING まで到達（p2_contract 8/8・f2p 3/3・p2p 5/5、quizzes 2行）。外部接続 0。不具合 A：PREDICTING のあとに P2 の凍結を同じ要求で再送すると 409（`routes_spec.py:297` が現在の状態で振り分けるため）。不具合 B：P2 の変異の Run が `runs` に残らず、`quizzes` の run_id が存在しない ID を指す（L3 が L2 の `mutation_runner` を通していない。§9.6 違反）。どちらも L3 に修正を依頼した。FAIL の2行は、A と、検収スクリプトが他の担当のコンテナを自分のものと数えた誤り。最初の判定（3項目のうち生成ガードは PASS、状態ごとの受入は PASS、契約実行は FAIL。アプリの流れにつながっていなかった。接続を interfaces §9.6 で決め、L1・L2・L3 に依頼した）の証拠：実装と別の Opus 検収担当が `serve` を空きポートで起動し、学生・教授の2役で DRAFT〜REVISING を HTTP で通した（199行中 FAIL 2行。同じ1件を2つのモードで数えたもの）。結果 `/tmp/n1-d2-accept/results-20261222T123609.json`、スクリプト `/tmp/n1-d2-accept/accept_d2.py`。生成ガード：非所有 403、DRAFT・FROZEN・CHANGE_OPEN・予測前の REVISING は 409 で記録が増えない、冪等も効く、外部接続 0。正規の HTTP の生成は再生データが無く 503（未決のとおり）。契約実行：`run_suite`／`run_cases` を呼ぶのは `src/n1/runner/` の中だけで、凍結時の gate_run は仕様ゲートの記録。L2 単体では実 podman で一致している。FAIL の1件（凍結前の変更公開が 201）は、設計が禁じていないため許すと決めた（§9.6）|
 | Day 3 縦の1本（DRAFT→FINAL） | **PASS**（`integration` `40de4aa`、12/22 14:2x、前倒し） | 実装と別の Opus 検収担当が、空いているポートに `serve --runner podman` を起動して判定した（データは /tmp）。合成した C2 の attempt を、学生と教授の2役で DRAFT→FINAL の9状態まで HTTP で通した（チェック 21件、FAIL 0）。<br>• 学生が教授の操作をしたときの 403：変更の公開・口頭・教授の枠・Q4・READY・M9 バッチ・FINAL の7件すべてで 403、状態も revision も変わらない。<br>• Run（すべて podman、ok、image `sha256:349e1fdd…`）：p1_contract 22/22、p2_contract 8/8、f2p 3/3、p2p 5/5、mutation 2本。<br>• 成績の8枠はすべて判定済み。P1-TRACE は L3 の `p1_trace` から 5/9（開発用の答案に A6〜A9 の対応がないため）。<br>• M8 は READY と同じ取引で書かれた。M9 は抽選を再生すると一致した。<br>• 外部への接続 0。生成は保存済みの再生データ。<br>• 観察（ゲートは止めない）：P2-PREDICT が 0 なのは、スクリプトが選択肢を機械的に選んだため（M5 の採点の正しさは Day 4 の期待値で確かめる）。M9 の締切は現在より前しか受け付けないので、READY のあとに時間を置く必要がある。`N1_DATA_DIR` を指定しないと監督記録が既定の場所に書かれる（L2 に修正を依頼済み）。<br>• 証拠：結果 `/tmp/n1-d3-accept/results-20261222T142043.json`、スクリプト `/tmp/n1-d3-accept/accept3.py` |
 | Day 4 事前期待値との一致 | **PASS**（`integration` `30320c2`、12/22 15:1x、前倒し） | 実装と別の Opus 検収担当が、期待値のファイルを自分のスクリプトで読み、公開関数と HTTP（`serve --runner podman`、データは /tmp）の出力と照合した。層のテストには頼っていない。期待値は書き換えていない。<br>• 不一致は全項目で 0 件。<br>　- G2：gate_rule 42/42、ELIG 3/3、quiz_item 12/12<br>　- G4：5/5（Q2 の点は 1/0/1/1/0）<br>　- 変異：6 テンプレート × YES・NO・WITNESS × 原版・変異版で 36/36。ペアの採用は 6/6<br>　- M5：関数で 25/25、HTTP で 4/4。C2 は期待値の鍵どおりの予測で 10点<br>　- HTTP の経路：7/7（P1 22/22・前提 8/8、P2 8/8・f2p 3/3・p2p 5/5）<br>　- quiz-1：17/17<br>• 実行はすべて podman で、image は `sha256:349e1fdd…`。<br>• 観察（ゲートは止めない）：<br>　- HTTP の経路の変異の Run 1本に、run_cases が 18件ある。C2 の候補だけでなく全テンプレートを実行している可能性があり、L4 に確かめさせる。<br>　- P2 の判断が 422 で記録されなくても、P2 を凍結できた。設計上の扱いは未確認。<br>　- fallback_reason の実測、RubricAmendment、M8・M9 は、このゲートの4項目の外（L4・L5 の層のテストでは確かめている）。<br>• 証拠：結果 `/tmp/n1-d4-accept/result_functions.json`・`result_http.json`、スクリプト `d4_accept.py`・`d4_http.py` |
-| G1 / G2 / G4 / G6（Day 5） | 未評価 | 12/26 に独立検収。12/24 の試運転（最新は `38de5a1`）の結果は「現在」に書いた（判定ではない）。G1 の封印は開けていない |
+| G1 / G2 / G4 / G6（Day 5） | 未評価 | 12/26 に候補 `4bde863` を独立検収。試運転（最新は 12/25 の `4bde863`）の結果は「現在」に書いた（判定ではない）。G1 の封印は開けていない |
 
 ## 層
 | 層 | ブランチ | PR | 状態 | Astraレビュー |
 |---|---|---|---|---|
 | L0 教材資産 | `layer/L0-materials` | #4（draft） | Day 1 分と自動レビューの修正を完了（`97bfbab`）。期待値は訂正版で固定済み（上表） | 依頼中（`review:astra`） |
 | G1 独立 | `layer/G1-holdout-ledger` | #1（draft） | 封印完了（holdout-sealer、別文脈） | 依頼中（`review:astra`） |
-| L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分と自動レビューの修正（13件）を完了。head `a27ad67`、unittest 102件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L1 の範囲内。thinkpad-server での常駐起動は未実施。追補 `43b3527`（デモの ExamVersion を L0 資産 `97bfbab` の正規の承認で作る、`manifest.ref_path` の公開）で l1 109件 OK。ただし `integration` に取り込むと、既定でデモが無効になるため他層のテストのログインが 404 になり、l3 38件・l6 27件・l4 1件が失敗。`integration` への push を止め、L1 に修正させた（`1d035ea`：既定でリポジトリの教材を使い、明示の指定でだけデモを止める。資産ハッシュの再計算を省き l1 は約7秒）。`integration`（`b0263f4`）で l1 111・l3 87（skip 1）・l6 30 が OK、l4 は 42 OK・1 FAIL（デモの版が未承認である前提のテスト。L4 に修正を依頼中）。interfaces §9.5 で追認。§9.6 の分（PR #12）：`e473d5a`（`runs.purpose`・`phase`、既存 DB の移行、`Config.runner_mode`、`serve --runner`）を `integration` `e23e5e9` に取り込み、l1 116・l3 87（skip 1）・l4 43・l6 33 が OK。凍結の証拠要件 `90d0dfe` は、入れると他層の凍結テスト 11件が 409 になるため、L3 の接続と同時に入れる | 依頼中（`review:astra`） |
+| L1 基盤 | `layer/L1-foundation` | #3（draft） | Day 1 分と自動レビューの修正（13件）を完了。head `a27ad67`、unittest 102件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L1 の範囲内。配備先サーバーでの常駐起動は未実施。追補 `43b3527`（デモの ExamVersion を L0 資産 `97bfbab` の正規の承認で作る、`manifest.ref_path` の公開）で l1 109件 OK。ただし `integration` に取り込むと、既定でデモが無効になるため他層のテストのログインが 404 になり、l3 38件・l6 27件・l4 1件が失敗。`integration` への push を止め、L1 に修正させた（`1d035ea`：既定でリポジトリの教材を使い、明示の指定でだけデモを止める。資産ハッシュの再計算を省き l1 は約7秒）。`integration`（`b0263f4`）で l1 111・l3 87（skip 1）・l6 30 が OK、l4 は 42 OK・1 FAIL（デモの版が未承認である前提のテスト。L4 に修正を依頼中）。interfaces §9.5 で追認。§9.6 の分（PR #12）：`e473d5a`（`runs.purpose`・`phase`、既存 DB の移行、`Config.runner_mode`、`serve --runner`）を `integration` `e23e5e9` に取り込み、l1 116・l3 87（skip 1）・l4 43・l6 33 が OK。凍結の証拠要件 `90d0dfe` は、入れると他層の凍結テスト 11件が 409 になるため、L3 の接続と同時に入れる | 依頼中（`review:astra`） |
 | L2 隔離実行 | `layer/L2-isolation` | #2（draft） | Day 1 分と自動レビューの修正（16件）を完了。head `6682dfb`、実 podman で unittest 53件 OK・終了後のコンテナ 0（アセンブラが再実行して確認）。PR のファイルはすべて L2 の範囲内。Day 2 分を完了：head `dd039f2`、実 podman で unittest 60件 OK・終了後のコンテナ 0（アセンブラが再実行）。L0 の実ケースを参照実装で隔離実行し、p1_contract 採点 22/22・前提 8/8、C2・C1 は F2P 3/3・P2P 5/5、C6 は F2P 2/2・P2P 5/5 で不一致 0。公式の契約で提出物を上書き、`__pycache__` を除いたイメージ `n1-worker:d2b`、P2-4 前倒し。interfaces §9.5 で追認。未解決：Run 全体の CPU 30 秒を使い切ると infra_error になり P2-6（ケース単位の超過は fail）と食い違う（limits の見直しが要る）、承認済み manifest の契約を渡す形は未対応。§9.6 の分（PR #15、head `5cdb75a`、範囲内）：`n1.runner.service.contract_run`・`FakeRunner`。実 podman で参照実装 P1 の snapshot に対し採点 22/22・前提 8/8 で一致、同じ snapshot の再実行は同じ run_id（担当の報告）。`integration` `3e45904` に取り込み、l2 73件 OK（アセンブラが再実行）。追加依頼：`purpose='mutation'` 用の `code_files`、L5 向けの件数の読み出し | 依頼中（`review:astra`） |
 | L3 仕様ゲート・生成 | `layer/L3-specgate` | #7（draft、base `integration`） | Day 2 分を完了。head `d0e7cf9`、unittest 78件 OK、G2 の F ルール 42/42 一致（アセンブラが再実行）。PR のファイルはすべて L3 の範囲内。REVISING での `require_prediction_fixed` も反映。`integration` に取り込み、本物の L4 と組み合わせて l3 78件 OK（skip 1）。interfaces §9.5 で追認。UI からの生成を記録とガードに通す公開関数 `n1.specgate.generate` を追加（PR #9、head `99fd256`、l3 87件 OK・skip 1、範囲内、`integration` に取り込み済み）。L6 がこの関数へ切り替え中。課題：本番の再生データの置き場所が未決（案 `materials/generation/replay/`、無ければ生成と凍結が 503）、L6 の生成が生成記録とガードを通らない、schema に仕様の一時保存と M1 下書きの場所がない（今は audit の payload） | 依頼中（`review:astra`） |
 | L4 変更・変異 | `layer/L4-change` | #6（draft、base `integration`） | Day 2 分（公開と予測、M5）完了。head `d259f2b`、unittest 43件 OK（アセンブラが再実行して確認）。PR のファイルはすべて L4 の範囲内。G2 の C2・C1・C6 の適格＋影響集合の3件が期待値と一致（担当の報告、テスト `test_g2_elig_cases_match_expected` が通ることをアセンブラが確認）。変異（Day 3〜4）は未着手。追加 API は interfaces §9.4 で追認。デモの ExamVersion が未承認で公開が 409 になる件は L1 に、「なし」の明示の引数は L6 に戻した。`integration`（`d4ff449`）に取り込み、そこで l4 43件 OK。L1 のデモ承認に合わせたテストの書き換えと `materials.py` の公開 `ref_path` への切替（PR #10、head `b1eb694`、範囲内）を `integration`（`d07faff`）に取り込み、l1 111・l3 87（skip 1）・l4 43・l6 30 が全件 OK、l2 も実 podman で全件 OK（アセンブラが再実行）。Day 3 分（前倒し、PR #13、head `eae5e92`、範囲内）：MutationTemplate の検証（6件有効・改ざん10通り拒否）、AST 変換4種（6件とも封印済み `mutant_sha256` と同じバイト列）、`build_quiz_pair`（witness と fallback 3経路も前倒し、`infra_error` は準備保留）、Q1–Q3。G2 の Q1–Q3 9件と G4 5行が期待値と一致（担当の報告。テストが通ることをアセンブラが確認）。`integration` `f3fabd6` に取り込み l4 76件 OK。P2-6 未決の箇所は `UndecidedPolicy` で止めている（仮の判定なし）。追加依頼：L5 向け `score_machine`、クイズの書き込みと解答の受付 | 依頼中（`review:astra`） |
@@ -255,15 +293,50 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
   - 作業：実装の変更はない。封印は、12/26 の独立検収まで開けない。
 - **次の回の作業**：#75〜#79 の自動レビューの指摘への対応と、(c)・(g) の実装。どちらも、直したあとに影響する試運転をやり直す。
 
+## 利用者の決定（2026-12-25 11:53）
+
+A案へ切り替えるかの判断への返事。過去の記録に、この判断を「返事待ち」「お願いすること」として残している箇所は、この節を優先する。
+
+- **N1 を続ける**：A案には切り替えず、今の計画のまま進める。
+  - 12/26 の検収の候補は `4bde863` のまま。この決定による変更はない。
+- 次の2つは、続ける場合の見送りの提案（Duet）で、名指しの返事はない。未着手のままにする。
+  - `just setup`・`just run` で起動して採点する方式。
+  - M10（AI 提案の採否の記録）。
+- この決定に含まれず、まだ返事がないもの：コードと README を `main` に入れる方法とその許可。検収の間の負荷と動画の見せ方は、11:59 に決まった（次の節）。
+
+## 利用者の決定（2026-12-25 11:59）
+
+検収の間の負荷、動画の見せ方、公開中の文書の扱いへの返事。過去の記録に「返事待ち」「お願いすること」として残している箇所は、この節を優先する。
+
+- **検収の間の負荷**：この作業と関係のない、終了した別の作業の常駐処理を止める。
+  - 作業：該当する処理のうち、ほかの用途と共用していないものを 12/25 12:02 に止めた。止めた処理は待機中で、CPU をほとんど使っていなかった。ほかの用途の処理は、重いものも含めて動いたままで、負荷の平均は止める前とほぼ変わらない。**ほかの重い処理がない状態には、まだなっていない。**
+  - 測り直し（`acceptance/preflight.py`、候補 `4bde863`、同じ worker のイメージ。ほかの担当は動いていなかった）：2回測り、**1回は合格、1回は不合格**だった。どちらも `case_timeout` と `infra_error` は 0件。
+    - 1回目（12:02 開始）：中央値 14.42 秒、最大 18.17 秒（合格）。
+    - 2回目（12:06 終了）：中央値 15.96 秒、最大 18.62 秒（不合格）。
+  - 中央値は目安の 15 秒の前後にあり、安定して下回るとは言えない。検収の直前にもう一度測る手順は変えない。
+- **動画の見せ方**：冒頭だけ Google ログインを見せ、残りはデモ用ログインで進める。12/23 22:00 の決定 (h) を具体化したもの。
+  - 録画の前に、本人による OAuth クライアントの作成と、本物での確認が要る点は変わらない。
+- **公開中の文書**：消しても作業に問題がない箇所から、封印の置き場所とサーバー名を消す。
+  - 作業：`main` の文書とコメントのうち、説明だけの箇所を直した。担当への指示（置き場所の指定、読むことの禁止、動かす場所の指定）は、消すと封印や作業の決まりを守れなくなるおそれがあるので残した。
+  - 検収の候補 `4bde863` と `integration` は変えていない。`integration` の文書には元の記述が残る。次に `main` を取り込むときは、この直しを元に戻さない。Git の履歴は書き換えない。
+
+## 利用者の決定（2026-12-25 12:08）
+
+記述の採点に使う AI の提案を作り直す。過去の記録に「提案は点の案の再生」「検収の候補は `4bde863`」として残している箇所は、この節を優先する。
+
+- **AI の役割**：生徒が挙げたコードの長所が事実に基づくかを AI が確かめ、根拠と正誤を教授に示す。その項目の点は教授が決める。
+  - 作業：設計の変更を `docs/plan/amendment-2026-12-25.md` に書いた。実装は進行中で、`integration` にはまだ入れていない。
+- **検収の候補**：コードが変わるので取り直す。新しい候補ができるまで、12/26 の独立検収（G1 の初開封を含む）を始めない。12/27 正午の凍結は変えない。
+
 ## 判断が必要なこと
-- **12/22 夜の回で出たもの**（(a)・(b)・(c)・(d)・(e)・(g)・(h)・(i) は決定済み。上の2つの「利用者の決定」）：
+- **12/22 夜の回で出たもの**（(a)・(b)・(c)・(d)・(e)・(g)・(h)・(i) は決定済み。12/23 の2つの「利用者の決定」）：
   - (f) **G6 の負例**：検収で作った負例の答案が、附表の文面に合うか。
   - (c の残り) **P2-6 で決まっていない分類**：`case_output_limit`、`malformed`・`missing`、`mutant_not_completed`。12/23 22:00 の決定は、原版の YES/NO 入力での時間・メモリの上限超過だけを対象にしているため。決まるまで準備保留のまま。`slot_order_undefined` はテンプレート側の不備で、P2-6 の分類とは別。
 - **G1 v1 の公開（報告）**：リポジトリが public で、G1 v1 の台帳（欠陥構成と正規化文ハッシュ）が GitHub の履歴に残る。v2 で作り直すので判断は不要だが、記録として報告する。
 - **12:00 の承認依頼（Duet）**：`docs/plan/layers.md`（層・排他パス・Day ごとの割当）と `docs/plan/interfaces.md`（正規 JSON、仕様文書 `n1.spec/v1`、契約ケースの台本と期待値の分離 `n1.case/v1`、Run 結果 `n1.run/v1`、マニフェスト、DB スキーマ、内部 API、HTTP）。重なりと依存の確認をお願いしたい。
-- **milestones §0 の暫定の扱い**（`layers.md` §0）。D1：生成は保存済み生成物の再生のみ（画面で区別）。D2：Day 5 の検収担当は実装と別の Opus サブエージェント、Astra は実装レビューのみ。D3：thinkpad-server（podman rootless）。D4：本リポジトリ。D5：12/24 18:00 材料、同夜判断。覆す場合は指示がほしい。
+- **milestones §0 の暫定の扱い**（`layers.md` §0）。D1：生成は保存済み生成物の再生のみ（画面で区別）。D2：Day 5 の検収担当は実装と別の Opus サブエージェント、Astra は実装レビューのみ。D3：常時起動の Linux サーバー（podman rootless）。D4：本リポジトリ。D5：12/24 18:00 材料、同夜判断。覆す場合は指示がほしい。
 - **配備の常駐化**：12/22 13:20 に利用者が `n1-web.service` を常駐させた（`127.0.0.1:8765`、データ `~/.local/state/n1`）。以後は `integration` の push のたびに `n1-web-update.sh` で更新する。以下は当時の記録：ヘッドレスの許可には `systemctl`・`loginctl`・環境変数の前置きがないため、アセンブラは `n1-web.service` を入れられない。常駐させるなら、L1 の `deploy/README.md` の手順（unit の配置、`systemctl --user enable --now n1-web`、`loginctl enable-linger ubuntu`）を手で実行するか、許可を足してほしい。デモの公開（外向き）は Day 5 の録画まででよい。
-- **環境（参考）**：thinkpad-server に `uv`・`pip` がない。依存なしで進めるので判断は不要だが、入れる場合は `.claude/settings.json` の許可も合わせて見直す必要がある。
+- **環境（参考）**：配備先サーバーに `uv`・`pip` がない。依存なしで進めるので判断は不要だが、入れる場合は `.claude/settings.json` の許可も合わせて見直す必要がある。
 - **正本の欠落**：起動プロンプトが正本3番に挙げる `docs/design/neon-review-v1.2.1.md` がリポジトリにない。内容は Opus 最終レビューの照合から読み取れるので作業は止めていないが、追加してほしい。
 
 ## ログ
@@ -281,11 +354,11 @@ Opus アセンブラが終業時ごとに更新する。Duet はこのファイ�
   - 範囲外の書き込み：`tests/__init__.py`（空）だけ。L1 の範囲とみなし、L1 と同じ空ファイルなので統合時の衝突はない。
 - 09:2x **L1 の Day 1 分を受領**（PR #3）。アセンブラが `python3 tools/run_tests.py l1` を再実行し、71件 OK を確認。PR の変更ファイルはすべて L1 の範囲内。
   - interfaces の曖昧な点に、L1 は最小の追加で対応した。追記のみの例外2つ（`exam_versions` の承認メタデータと `quizzes.superseded_by` は、一度だけ書ける）。`snapshots` の `UNIQUE(attempt_id, phase)`。`evidence.commit(phase=…)`。`manifest.register`。`attempts.transition` の `response`。デモログインの `course`。`NotFound`／`Unauthenticated`。`rubric_amendments` の列（設計 §3.1 から決めた）。Day 2 にアセンブラが interfaces v1.2 へ取り込む。
-  - 未了：配備 unit（`deploy/n1-web.service`）の thinkpad-server での起動、Google 認証の差し込み口。`.gitignore` がないため、`layers.md` で `.gitignore` を L1 の範囲に加え、Day 2 に L1 が足す。
+  - 未了：配備 unit（`deploy/n1-web.service`）の配備先サーバーでの起動、Google 認証の差し込み口。`.gitignore` がないため、`layers.md` で `.gitignore` を L1 の範囲に加え、Day 2 に L1 が足す。
 - 09:3x **L0 の Day 1 分を受領**（PR #4）。G2/G4 の期待値を固定 commit `dd250d7` で凍結した。以後 `materials/expected/` は追記版でだけ変える。これで実装層は期待値に依存する作業へ進める（Day 2 から）。
   - 期待値は教師モデル（参照実装とは別の実装）から機械的に作った。参照実装はホストで実行していない。参照実装との一致は、Day 2 に L2 の隔離ワーカーで実測する。
   - P2-1 は L0 で確定した。1テンプレートは1変異、台本は YES/NO/witness の3本、フォールバックは YES/NO のペア単位、AST 変換は4種。P2-3 も確定した。M8 ① の分母は F01–F05 と F10–F14 で、N/A の F06–F09 は除く。本体が空のテストは「対応あり」に数えない。
   - G4 の5行：MUT-C2-A2-01（initial_value）、MUT-C1-A3-01（boundary）、MUT-C6-A4-01（exception）、MUT-SH-A5-01（order）、MUT-SH-A1-01（exception）。予備は MUT-SH-A7-01。
   - interfaces の不足を L0 が解釈で埋めた。例：p1_contract の `purpose: "P2P"`、表全体の指摘の位置 `start=end=0`、`InvalidDate`／`InvalidPeriod` の振り分け、例外を投げた `borrow` の bind は参照しない、追加フィールド `x_*` 4つ。Day 2 にアセンブラが追認して interfaces v1.2 に入れる。
   - 担当の報告では「資産の sha256 はファイルのバイト列」としていたが、G2 の各期待値は正準 JSON のハッシュだった（照合で一致を確認）。どの資産をどちらの方式でハッシュしたかは、Day 2 に `MANIFEST-ASSETS.json` と合わせて統一する。
-- 09:10 G1 担当が holdout の文面を含む生成スクリプトを `/tmp/g1gen/` に残していた。実装担当が読める場所なので、アセンブラが中身を開かずに `~/sealed/n1-g1-gen/`（台帳のハッシュ対象外、`go-rwx`）へ移した。実装担当の誰かがそれ以前に `/tmp/g1gen/` を読んだ形跡は、Day 5 の検収でサブエージェントの記録から確かめる。
+- 09:10 G1 担当が holdout の文面を含む生成スクリプトを `/tmp/g1gen/` に残していた。実装担当が読める場所なので、アセンブラが中身を開かずに封印側の置き場所（台帳のハッシュ対象外、`go-rwx`）へ移した。実装担当の誰かがそれ以前に `/tmp/g1gen/` を読んだ形跡は、Day 5 の検収でサブエージェントの記録から確かめる。

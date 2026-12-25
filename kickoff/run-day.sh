@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# thinkpad-server で systemd ユーザータイマーから起動される。Opus アセンブラを headless で1回走らせる。
+# 配備先サーバーで systemd ユーザータイマーから起動される。Opus アセンブラを headless で1回走らせる。
 # 同時に2つは走らない（flock）。ログは ~/n1-logs/ に残す。
 set -euo pipefail
 

@@ -5,7 +5,7 @@
 #
 # 隔離：レビュー担当は systemd-run の中で、ホームと /tmp を空の tmpfs で覆い、使い捨ての clone（読み取り専用）、
 # 出力先、その CLI の実行ファイルと認証ファイルだけを見せる。環境変数は空にしてから渡す。
-# このため ~/sealed（G1 の封印）・~/n1-data・ほかの認証情報・会話の記録は、担当から見えない。
+# このため G1 の封印・~/n1-data・ほかの認証情報・会話の記録は、担当から見えない。
 set -uo pipefail
 
 export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:$PATH"
