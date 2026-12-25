@@ -17,6 +17,8 @@ EN: dict[str, str] = {
     "prof_stat_check": "Check needed",
     "prof_check_mark": "Check needed",
     "prof_check_why": "A score is still pending, or the system flagged this student for your check.",
+    "prof_flag_record": "Flagged",
+    "prof_flag_record_why": "The system flagged this student. The grade is final. Open the student to see the record.",
     "prof_roster_intro": "Open a student to review and grade. Rows marked Check needed have a pending score or a flag.",
     "prof_home_intro_unreleased": "Release the change card, then open a student to review and grade.",
     "prof_home_intro": "Select a student to review their submission.",

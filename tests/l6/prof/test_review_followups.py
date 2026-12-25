@@ -33,6 +33,31 @@ class RowLinkOnPhoneTest(unittest.TestCase):
         self.assertNotIn(cell, hidden)
 
 
+class FinalFlagTest(unittest.TestCase):
+    """確定した行は、赤い確認待ちではなく、灰色の印の記録にする。確定前の表示は変えない。"""
+
+    def table(self, **extra):
+        return str(prof_roster.roster_table([{**ROW, **extra}], sort="no", descending=False, exam=None))
+
+    def test_before_final_keeps_the_red_mark_and_count(self):
+        for state in ("ORAL_PENDING", "READY"):
+            text = self.table(state=state)
+            self.assertIn("Check needed", text)
+            self.assertIn("row-link flagged", text)
+            self.assertNotIn("flag-record", text)
+            self.assertIn('class="stat-alert">1<', prof_roster.summary_stats([{**ROW, "state": state}]))
+
+    def test_final_shows_the_record_and_leaves_the_count(self):
+        text = self.table(state="FINAL")
+        self.assertNotIn("Check needed", text)
+        self.assertNotIn("row-link flagged", text)
+        self.assertRegex(text, r'class="flag-record"[^>]*>Flagged<')
+        self.assertIn('class="stat-calm">0<', prof_roster.summary_stats([{**ROW, "state": "FINAL"}]))
+
+    def test_final_without_a_flag_has_no_mark(self):
+        self.assertNotIn("Flagged", self.table(state="FINAL", flagged=False))
+
+
 class DroppedEvidenceTest(unittest.TestCase):
     """外した根拠があることは、コードつきの表示でも、たたんだ Supported でも見える。"""
 

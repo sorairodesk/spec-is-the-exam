@@ -54,7 +54,7 @@ def roster(req: Request) -> Response:
             row["no"] = number
         rows = prof_data.sort_rows(rows, sort, descending)
         if sort == "no" and not descending:  # 既定の並びでは、確認が要る学生を先頭に（同じ並びの中の順は保つ）
-            rows.sort(key=lambda r: not r["flagged"])
+            rows.sort(key=lambda r: not page.needs_check(r))
         shown = [exam] if exam else versions
         main = (page.nav(exam_version_id=exam or (versions[0] if versions else None))
                 + page.intro([lab["label"] for lab in prof_data.exam_labels(conn, shown).values()])

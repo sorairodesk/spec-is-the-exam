@@ -98,6 +98,7 @@ details.fold table { overflow-wrap: anywhere; }
 .page-exam { margin: calc(-0.4em) 0 var(--space-2); font-weight: 600; }
 .page-exam + .page-intro { margin-top: 0; }
 .roster-table .c-name .check-mark { display: inline-block; margin-left: var(--space-3); font-size: 13px; font-weight: 600; color: var(--danger); white-space: nowrap; }
+.roster-table .c-name .flag-record { display: inline-block; margin-left: var(--space-3); font-size: 13px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
 .stat-alert { color: var(--danger); }
 .stat-calm { color: var(--ink-muted); }
 .no-score { color: var(--ink-muted); }

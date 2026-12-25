@@ -54,9 +54,14 @@ def _next_cell(row: dict) -> str:
     return text
 
 
+def needs_check(row: dict) -> bool:
+    """教授の確認がまだ要る行か。確定した行は、印が付いた記録だけを灰色で残し、確認待ちには数えない。"""
+    return bool(row["flagged"]) and row["state"] != "FINAL"
+
+
 def summary_stats(rows: list[dict]) -> str:
     """今の一覧のデータから数えられる要約だけ。"""
-    flagged = sum(1 for r in rows if r["flagged"])
+    flagged = sum(1 for r in rows if needs_check(r))
     waiting = sum(1 for r in rows if r["state"] in ("ORAL_PENDING", "READY"))
     return stats([
         (t("prof_stat_students"), e(len(rows))),
@@ -87,6 +92,15 @@ def check_mark() -> str:
     return f'<span class="check-mark" title="{e(t("prof_check_why"))}">{e(t("prof_check_mark"))}</span>'
 
 
+def row_mark(row: dict) -> str:
+    """名前の横の印。確定前は赤い「Check needed」、確定後は灰色の「Flagged」。"""
+    if needs_check(row):
+        return check_mark()
+    if row["flagged"]:
+        return f'<span class="flag-record" title="{e(t("prof_flag_record_why"))}">{e(t("prof_flag_record"))}</span>'
+    return ""
+
+
 def roster_table(rows: list[dict], *, sort: str, descending: bool, exam: str | None) -> Raw:
     if not rows:
         return Raw(hint(t("prof_roster_empty")))
@@ -104,7 +118,7 @@ def roster_table(rows: list[dict], *, sort: str, descending: bool, exam: str | N
             ("no", e(r.get("no", i))),
             # 行全体のリンクは、狭い幅でも隠さない名前のセルに置く（番号のセルは 800px 以下で消える）
             ("name", f'<a class="row-anchor" href="/ui/roster/{e(r["attempt_id"])}" aria-label="{e(t("prof_open_student", name=r["name"]))}"><strong>{e(r["name"])}</strong></a>'
-                     + (check_mark() if r["flagged"] else "")),
+                     + row_mark(r)),
             ("before", score_chip(r["before"])),
             ("after", score_chip(r["after"])),
             ("total", score_chip(r["total"])),
@@ -112,7 +126,7 @@ def roster_table(rows: list[dict], *, sort: str, descending: bool, exam: str | N
             ("next", _next_cell(r)),
         ]
         tds = "".join(f'<td class="c-{k}" data-label="{e(t(h[1]))}">{v}</td>' for (k, v), h in zip(cells, HEADERS))
-        css = "row-link flagged" if r["flagged"] else "row-link"
+        css = "row-link flagged" if needs_check(r) else "row-link"
         body.append(f'<tr class="{css}">{tds}<td class="chev"><span aria-hidden="true">&gt;</span></td></tr>')
     table = f'<table class="link-table roster-table"><tr>{"".join(heads)}<th class="chev-col"></th></tr>{"".join(body)}</table>'
     return Raw(card(table, cls="roster-card"))
