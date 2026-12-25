@@ -107,17 +107,22 @@ class ClaimsRenderTest(ClaimsViewBase):
         self.assertIn("claude-test-1", html)
         self.assertIn("2026-12-25 13:00 JST", html)
 
+    def test_who_did_what_is_named(self):
+        html = self.item_html()
+        self.assertIn("AI verdict: Supported", html)
+        self.assertNotIn("claim-found", html)   # コードを読めない形では、行の確認はしていないので出さない
+
     def test_replay_is_stated_honestly(self):
         html = self.item_html()
         self.assertIn("claim-replayed", html)
         self.assertIn("Saved result, replayed. The AI is not running now.", html)
         self.assertNotIn("claim-live", html)
-        self.assertIn("The AI does not score. You decide.", html)
+        self.assertIn("AI gives each verdict. The program checks that the quoted lines exist in the code. You decide the points.", html)
 
     def test_downgraded_claim_hides_model_reason(self):
         html = self.item_html()
         self.assertIn("claim-downgraded", html)
-        self.assertIn("The cited evidence could not be confirmed, so this is shown as Unverifiable.", html)
+        self.assertIn("Quoted lines not found in the code (checked by program), so the AI verdict is shown as Unverifiable.", html)
         self.assertNotIn("MODEL REASON MUST NOT SHOW", html)
 
     def test_blank_quote_shows_no_quote_line(self):
@@ -243,6 +248,22 @@ class InlineReviewTest(ClaimsViewBase):
 
     def page_html(self):
         return self.get("p1", "/ui/roster/a1").text
+
+    def test_program_check_line_only_where_lines_were_found(self):
+        self.code = _code()
+        html = self.page_html()
+        self.assertIn("Quoted lines found in the code (checked by program)", html)
+        self.assertIn("AI verdict: Contradicted", html)
+        self.assertEqual(html.count("claim-found"), html.count("Quoted lines found in the code (checked by program)"))
+
+    def test_decision_bar_is_not_pinned_over_the_claims(self):
+        """採点の欄を画面の下へ貼り付けない。貼ると、スクロールの途中で主張の文字に重なる。"""
+        from pathlib import Path
+        css = (Path(page.__file__).parents[1] / "static/parts/prof.css").read_text()
+        rule = css[css.index(".prof-decide-bar.is-sticky {"):].split("}")[0]
+        self.assertNotIn("sticky", rule.split("{", 1)[1])
+        self.assertNotIn("bottom:", rule)
+        self.assertIn("position: static", rule)
 
     def test_marks_and_comments_on_evidence_lines(self):
         self.code = _code()
@@ -390,4 +411,4 @@ class DowngradeNoteTest(ClaimsViewBase):
         self.assertNotIn("cited evidence could not be confirmed", html)
         both = page._claim_html(_claim("unverifiable", downgrade_reasons=["answer_quote_not_found", "evidence_not_found"],
                                        evidence=[]))
-        self.assertIn("Neither the cited evidence nor the student", both)
+        self.assertIn("Quoted lines and the student", both)

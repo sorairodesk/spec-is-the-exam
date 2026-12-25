@@ -108,6 +108,7 @@
 .claim-bad-text { font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .claim-one { margin: var(--space-1) 0 var(--space-1) var(--space-6); font-size: var(--text-sm); }
 .claim-one > summary { cursor: pointer; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.claim-one > summary .chip { flex: none; white-space: nowrap; }
 .claim-one-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
 .claim-one[open] > summary .claim-one-text { white-space: normal; }
 .claim-one-dropped { flex: none; color: var(--warn); }
@@ -149,8 +150,8 @@
 .prof-answer-more { flex: none; }
 .code-quiet > summary { background: var(--ok-fill); }
 
-/* 判定の選択と保存は、設問ごとに画面の下へ貼り付ける（内容は隠さない。流れの中に置く sticky） */
-.prof-decide-bar.is-sticky { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-4); padding: var(--space-3) var(--space-5);
+/* 判定の選択と保存は、設問ごとに流れの中（主張の下）に置く。貼り付けると、スクロールの途中で主張の文字に重なるため */
+.prof-decide-bar.is-sticky { position: static; margin-top: var(--space-4); padding: var(--space-3) var(--space-5);
   gap: var(--space-2) var(--space-5); }
 .prof-decide-bar .prof-decide { gap: var(--space-2); flex-wrap: nowrap; }
 .prof-decide-bar .btn { padding-left: var(--space-4); padding-right: var(--space-4); }

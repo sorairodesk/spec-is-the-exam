@@ -43,11 +43,11 @@ class DroppedEvidenceTest(unittest.TestCase):
         return base
 
     def test_note_is_in_the_shared_texts(self):
-        self.assertIn("2 cited line(s) not found in the code were removed.", "".join(page._claim_texts(self.claim(), None)))
+        self.assertIn("2 quoted line(s) not found in the code (checked by program) were removed.", "".join(page._claim_texts(self.claim(), None)))
 
     def test_folded_supported_line_says_so_in_the_summary(self):
         html = str(page._supported_line(self.claim(), 1, "", "x"))
-        self.assertIn("2 cited line(s) removed", html.split("</summary>")[0])
+        self.assertIn("2 quoted line(s) not found (checked by program)", html.split("</summary>")[0])
 
     def test_nothing_when_none_dropped_or_downgraded(self):
         for c in (self.claim(dropped_evidence=0), self.claim(dropped_evidence=True),

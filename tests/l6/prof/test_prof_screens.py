@@ -124,7 +124,7 @@ class ReviewTest(V2Base):
         r = self.get("p1", "/ui/roster/a1")
         self.assertEqual(r.status, 200, r.text)
         for text in ITEM_LABELS + ("Before", "After", "Total", "AI claim check (not scored)",
-                                   "The AI does not score. You decide.", "Why this stack", "Design intent"):
+                                   "AI gives each verdict. The program checks that the quoted lines exist in the code. You decide the points.", "Why this stack", "Design intent"):
             self.assertIn(text, r.text)
         self.assertRegex(r.text, r"<button[^>]*disabled>Mark ready")
         self.assertIn("Still to decide", r.text)

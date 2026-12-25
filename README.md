@@ -37,7 +37,7 @@ The format checks (F01 to F14) are deterministic. They check the form of a spec,
 | Slides | 10 | Professor |
 | Oral | 10 | Professor |
 
-- For the two written answers, the professor can open an AI check. The answer is split into claims about the submitted code, and each claim is marked Supported, Contradicted or Unverifiable, with the file and lines it relies on.
+- For the two written answers, the professor can open an AI check. The answer is split into claims about the submitted code, and the AI gives each claim a verdict (Supported, Contradicted or Unverifiable) with the file and lines it relies on. The professor decides the points.
 - The program, not the AI, checks that the cited lines exist in the frozen submission. A claim with no matching citation is shown as Unverifiable. This proves that the quoted lines are real, not that the AI judged them correctly.
 - The check never becomes points. The professor chooses Right, Partly or Wrong, and can do so when no check is available. The app records which check was on screen.
 - **The app does not call an AI while grading.** The checks in the demo were created once, by having Claude read the demo code, and are replayed from stored files. An answer or code without a stored result shows "No AI check available".
