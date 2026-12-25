@@ -49,7 +49,8 @@ Requires Python 3.12 or later and a full git clone (the demo reads course materi
 To look at the screens without podman (no student code is executed):
 
 ```sh
-DATA="$(mktemp -d)"   # a new private directory for this run
+# DATA is a new private directory for this run. The server starts only if mktemp succeeds.
+DATA="$(mktemp -d)" &&
 PYTHONPATH=src python3 -m n1.api.serve --data "$DATA" --port 8765 --runner fake
 ```
 
