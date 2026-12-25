@@ -25,6 +25,15 @@ The professor gets a one-row-per-student list, a page per student, a booking sch
 
 The format checks (F01 to F14) are deterministic. They check the form of a spec, not whether its meaning is right.
 
+## Built as a working tool
+
+- Google sign-in (implemented; see the note under [Run it locally](#run-it-locally))
+- Submit by folder, ZIP or public GitHub URL
+- Isolated test runs with no network
+- Oral exam booking, with Zoom links the professor adds
+- Adjustable point values, until the first student freezes Part 1
+- Zero Python package dependencies
+
 ## Grading (100 points: Part 1 is 40, Part 2 is 60)
 
 | Item | Points | Who decides |
