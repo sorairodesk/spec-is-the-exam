@@ -83,7 +83,7 @@ podman build -t localhost/n1-worker:d3 runner/
 
 Current limitation: the demo pins one worker image ID (`DEMO_RUNNER` in `src/n1/api/demo.py`). An image built on another machine is expected to get a different ID, so you would need to put your ID there. We have not tried this on a second machine.
 
-Each test run uses a disposable rootless container with no network. The web process never imports or executes student code. Deployment notes are in [deploy/README.md](deploy/README.md). Google sign-in is implemented but has not been verified against real Google.
+Each test run uses a disposable rootless container with no network. The web process never imports or executes student code. Deployment notes are in [deploy/README.md](deploy/README.md). Google sign-in is implemented. On 2026-12-26, one registered professor account signed in through real Google. Sign-in with a student Google account has not been tested.
 
 Tests:
 
