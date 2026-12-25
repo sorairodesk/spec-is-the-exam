@@ -9,6 +9,7 @@ from n1.api.deps import open_db, require_user
 from n1.web.render import Raw, join_raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
+from n1.api.ui._detail import stored_rule_texts
 from n1.contracts import AttemptState, InvalidRequest, StateConflict
 from n1.web import services as svc
 from n1.web import views
@@ -139,7 +140,8 @@ def change_view(req: Request) -> Response:
         if open_now:
             connected = change.submit_prediction is not None and change.card_for_attempt is not None
             parts.append(views.panel(t("change_prediction_panel"), views.prediction_form(
-                att, choices, common.new_request_id(), connected=connected)))
+                att, choices, common.new_request_id(), connected=connected,
+                texts=stored_rule_texts(req, conn, att.attempt_id))))
         if card:
             parts.append(views.change_options(card))
         parts.append(f'<p><a href="/ui/attempts/{attempt}">{e(t("student_back_attempt"))}</a></p>')

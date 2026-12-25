@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 from n1.web.render import Raw, escape as e, join_raw
 from n1.web.components import advance_button, button, hidden, hint, not_connected, select
 from n1.web.display_en import staff_text
 from n1.web.format import jst, level_options
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
-from n1.web.pages.student_change import MAX_REASON_CHARS  # noqa: F401  (再エクスポート用)
+from n1.web.pages.student_change import MAX_REASON_CHARS, id_with_text  # noqa: F401  (MAX_REASON_CHARS は再エクスポート用)
 from n1.web.services import get
 from n1.web.strings import t
 
@@ -39,13 +39,13 @@ def p1_trace_text(trace: Any) -> str:
     return t("trace_line", confirmed=trace.get("confirmed"), required=trace.get("required"))
 
 
-def p1_trace_items(trace: Any) -> Raw:
+def p1_trace_items(trace: Any, texts: Mapping[str, str] | None = None) -> Raw:
     """確認できなかった必須の組（教授だけ）。status は L3 の理由をそのまま出す。"""
     items = [i for i in (trace.get("items") or []) if i.get("status") != "confirmed"] if isinstance(trace, dict) else []
     if not items:
         return Raw("")
     rows = "".join(
-        f'<tr><td class="mono">{e(i.get("r_id"))}</td><td class="mono">{e(i.get("ac_id"))}</td>'
+        f'<tr><td>{id_with_text(str(i.get("r_id")), texts)}</td><td>{id_with_text(str(i.get("ac_id")), texts)}</td>'
         f'<td>{e(t(P1_TRACE_STATUS[i.get("status")]) if i.get("status") in P1_TRACE_STATUS else i.get("status"))}</td></tr>'
         for i in items
     )
@@ -53,7 +53,8 @@ def p1_trace_items(trace: Any) -> Raw:
                f'<table><tr><th>R</th><th>AC</th><th>{e(t("trace_col_reason"))}</th></tr>' + rows + "</table>")
 
 
-def professor_grade(view: dict, final: Any, *, trace: Any = None, trace_note: str | None = None) -> Raw:
+def professor_grade(view: dict, final: Any, *, trace: Any = None, trace_note: str | None = None,
+                    texts: Mapping[str, str] | None = None) -> Raw:
     """教授向け：L5 の grade_view をそのまま表にする（値は L5 の計算結果）。
 
     P1-TRACE の行には、L3 の p1_trace の確認数と必須数（trace）か、読めなかった理由（trace_note）を添える。
@@ -80,7 +81,7 @@ def professor_grade(view: dict, final: Any, *, trace: Any = None, trace_note: st
         f'<tr><th>{e(t("grade_key_version"))}</th><td class="mono">{e(view.get("answer_key_version") or "—")}</td></tr>'
         '</table>',
     ]
-    parts.append(str(p1_trace_items(trace)))
+    parts.append(str(p1_trace_items(trace, texts)))
     pending = view.get("pending") or []
     if pending:
         parts.append(f'<h3>{e(t("grade_pending_slots"))}</h3><ul>' + "".join(f"<li>{e(reason_text(p))}</li>" for p in pending) + "</ul>")

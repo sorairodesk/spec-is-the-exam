@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Mapping
 
 from n1.web.render import Raw, escape as e, join_raw
 from n1.web.components import button, chip, hidden, hint, not_connected
@@ -115,7 +115,19 @@ def change_card(card: Any) -> Raw:
     return join_raw([rule_headline(card), change_pair(card)])
 
 
-def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connected: bool) -> Raw:
+def id_with_text(cid: str, texts: Mapping[str, str] | None) -> str:
+    """決まりの番号に、保存済みの仕様の短い文を添える。文を主、番号を従にする。文がなければ番号だけ。"""
+    text = (texts or {}).get(cid)
+    if not text:
+        if not texts:  # 仕様が読めないときは番号だけ（文がないと断る意味もない）
+            return f'<span class="mono">{e(cid)}</span>'
+        return (f'<span class="mono">{e(cid)}</span> '
+                f'<small class="rule-missing" data-rule-missing>{e(t("pred_text_missing"))}</small>')
+    return f'<span class="rule-text" data-rule-text>{e(text)}</span> <small class="mono rule-ref">{e(cid)}</small>'
+
+
+def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connected: bool,
+                    texts: Mapping[str, str] | None = None) -> Raw:
     """影響予測（M5）。ID ごとに change・keep・none の 1 つを選ぶので、両集合への重複は作れない。"""
     if not connected:
         return not_connected(t("pred_what"))
@@ -125,7 +137,7 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
     for cid in choice_ids:
         name = f"choice_{cid}"
         rows.append(
-            f'<tr><td class="mono">{e(cid)}</td>'
+            f'<tr><td data-choice-id="{e(cid)}">{id_with_text(cid, texts)}</td>'
             + "".join(
                 f'<td><label><input type="radio" name="{e(name)}" value="{v}"{" checked" if v == "none" else ""}> {e(t(label_key))}</label></td>'
                 for v, label_key in (("change", "pred_change"), ("keep", "pred_keep"), ("none", "pred_none"))
@@ -147,14 +159,22 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
     )
 
 
-def prediction_summary(row: Any) -> Raw:
+def _id_list(ids: list[str], texts: Mapping[str, str] | None) -> str:
+    """番号の並び。保存済みの文が引けるものは、番号のとなりに文を出す。"""
+    if not ids:
+        return e(t("pred_empty"))
+    if not texts:
+        return f'<span class="mono">{e(", ".join(ids))}</span>'
+    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts)}</li>" for i in ids) + "</ul>"
+
+
+def prediction_summary(row: Any, texts: Mapping[str, str] | None = None) -> Raw:
     change = json.loads(row["change_set_json"])
     keep = json.loads(row["keep_set_json"])
-    none = t("pred_empty")
     return Raw(
-        '<table>'
-        f'<tr><th>{e(t("pred_sum_change"))}</th><td class="mono">{e(", ".join(change) or none)}</td></tr>'
-        f'<tr><th>{e(t("pred_sum_keep"))}</th><td class="mono">{e(", ".join(keep) or none)}</td></tr>'
+        '<table data-prediction-summary>'
+        f'<tr><th>{e(t("pred_sum_change"))}</th><td data-pred-change>{_id_list(change, texts)}</td></tr>'
+        f'<tr><th>{e(t("pred_sum_keep"))}</th><td data-pred-keep>{_id_list(keep, texts)}</td></tr>'
         f'<tr><th>{e(t("pred_sum_submitted"))}</th><td>{e(jst(row["submitted_at_utc"]))}</td></tr>'
         '</table>'
     )

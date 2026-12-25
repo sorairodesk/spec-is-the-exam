@@ -13,6 +13,7 @@ from n1.web.components import (MARK_KINDS, advance_button, button, card, chip, c
                                pending_chip, review_comment, select, stats)
 from n1.web.display_en import staff_text
 from n1.web.format import jst, state_label
+from n1.web.pages.student_change import id_with_text
 from n1.web.pages.prof_grade import ORAL_LEVELS, ORAL_MODES, MAX_ORAL_MEMO, professor_grade
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.services import get
@@ -581,22 +582,30 @@ def _selected_options(options: list[tuple[str, str]], current: str | None, blank
     return "".join(opts)
 
 
-def ticket_rows(ticket: dict | None) -> str:
+def _affected_html(ids: list[str], texts: Mapping[str, str] | None) -> str:
+    """学生が挙げた影響の番号。保存済みの仕様の文が引けるときは、番号のとなりに文を出す。"""
+    if not texts:
+        return e(" ".join(ids))
+    return '<ul class="rule-id-list">' + "".join(f"<li>{id_with_text(i, texts)}</li>" for i in ids) + "</ul>"
+
+
+def ticket_rows(ticket: dict | None, texts: Mapping[str, str] | None = None) -> str:
     """学生の変更票（転換判断の根拠）。Turn decision の行の下に出す。"""
     if ticket is None:
         return f'<tr><td colspan="2" class="hint">{e(t("prof_ticket_none"))}</td></tr>'
     rows = [(t("student_ticket_variant"), ticket["variant"]), (t("student_ticket_invariant"), ticket["invariant"]),
-            (t("student_ticket_affected"), " ".join(ticket["affected"]))]
+            (t("student_ticket_affected"), Raw(_affected_html(ticket["affected"], texts)))]
     for n, option in enumerate(ticket["options"], 1):
         mark = " ✓" if n == ticket["recommendation"] else ""
         rows.append((t("student_ticket_option", n=n) + mark, f'{option["title"]} / {option["cost"]}'))
     rows += [(t("student_ticket_reason"), ticket["reason"]), (t("student_ticket_cost"), ticket["cost"])]
-    inner = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+    inner = "".join(f"<tr><th>{e(k)}</th><td>{v if isinstance(v, Raw) else e(v)}</td></tr>" for k, v in rows)
     return (f'<tr><td colspan="2"><div class="ticket-view"><strong>{e(t("prof_ticket_head"))}</strong>'
             f'<table>{inner}</table></div></td></tr>')
 
 
-def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict | None = None) -> str:
+def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict | None = None,
+                   texts: Mapping[str, str] | None = None) -> str:
     """Spec revision・Turn decision などの教授の枠。選べる段階と今の値は L5 の rubric から来る。"""
     if not fields:
         return ""
@@ -611,7 +620,7 @@ def inputs_section(att: Any, fields: list[dict], request_id: str, ticket: dict |
                        + _selected_options(f["options"], f["current"], t("prof_input_unchanged")) + "</select>")
         rows.append(f'<tr><th>{e(t(f["label"]))}</th><td>{select_html}</td></tr>')
         if f["key"] == "p2_turn_decision":
-            rows.append(ticket_rows(ticket))
+            rows.append(ticket_rows(ticket, texts))
     form = (f'<form method="post" action="/ui/roster/{e(att.attempt_id)}/inputs">{hidden("request_id", request_id)}'
             f'{hidden("revision", att.revision)}<table class="prof-fields">' + "".join(rows) + "</table>"
             + button(t("prof_input_save"), disabled=not open_count) + "</form>")

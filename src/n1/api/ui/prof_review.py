@@ -7,6 +7,7 @@ from n1.web.render import escape
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import prof_data
+from n1.api.ui._detail import stored_rule_texts
 from n1.api.ui import prof_readings as readings
 from n1.contracts import AttemptState, InvalidRequest, N1Error, NotFound
 from n1.core.manifest import get_exam_version
@@ -137,7 +138,7 @@ def student(req: Request) -> Response:
                 page.written_section(att, review, request_id, _checked_code(req, conn, att, review)),
                 page.slides_section(att, review, request_id, slide_levels),
                 page.inputs_section(att, prof_data.input_fields(rubric, grade["state"]["professor_inputs"]), request_id,
-                                    ticket),
+                                    ticket, stored_rule_texts(req, conn, att.attempt_id)),
                 page.quick_check_section(att, prof_data.quick_check_rows(conn, att.attempt_id, grade["state"]["quiz"]),
                                          prof_data.Q4_OPTIONS, request_id)]
         if oral_html is not None:
