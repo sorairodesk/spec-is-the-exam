@@ -243,7 +243,7 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 
 ## 8. HTTP（L1 が土台、各層が自分のルーター）
 
-**v1.1（2026-12-22 10:00 改訂）**：thinkpad-server に `uv`・`pip` がなく、venv の pip はヘッドレス実行の許可外だったため、外部依存を使わない。Python 3.12 の標準ライブラリだけで作る。
+**v1.1（2026-12-22 10:00 改訂）**：配備先サーバーに `uv`・`pip` がなく、venv の pip はヘッドレス実行の許可外だったため、外部依存を使わない。Python 3.12 の標準ライブラリだけで作る。
 
 - サーバー：標準ライブラリの WSGI（`wsgiref`）。`n1.api.app.make_app(config) -> WSGI callable`。起動は `python3 -m n1.api.serve --data ~/n1-data --port 8765`（threading の WSGI サーバー）。テストは WSGI 関数を直接呼ぶ（`n1.api.testing.Client`）。
 - ルーティング：L1 が `n1.api.router.Router`（`@router.get("/attempts/{attempt_id}")` の形、パス引数・JSON 本文・cookie を `Request` に入れ、`Response(status, json|html)` を返す）を作る。各層の `routes_*.py` は `router = Router()` を公開する。

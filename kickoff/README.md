@@ -1,7 +1,7 @@
-# thinkpad-server での開始準備（12/22 09:00 JST より前に1回だけ、約10分）
+# 配備先サーバーでの開始準備（12/22 09:00 JST より前に1回だけ、約10分）
 
-thinkpad-server 上の Claude Code（lab または個人の Claude にログイン済み）で動かします。API キーは使いません。
-この準備はユーザー本人か、thinkpad-server 上の Claude が行います。Muse は関与しません。
+配備先サーバー上の Claude Code（lab または個人の Claude にログイン済み）で動かします。API キーは使いません。
+この準備はユーザー本人か、配備先サーバー上の Claude が行います。Muse は関与しません。
 
 ## 1. リポジトリを置く
 ```bash
@@ -55,7 +55,7 @@ git push origin --delete smoke/check; git branch -D smoke/check
 ## 連絡経路
 | 誰 | どこで | 何をする |
 |---|---|---|
-| Opus（アセンブラ） | thinkpad-server、タイマー起動 | `docs/plan/` と `STATUS.md` を書き、Sonnet サブエージェントを層ごとに起動する |
-| Sonnet（実装） | thinkpad-server、Opus のサブエージェント | `layer/*` ブランチに push し、PR に `review:astra` ラベルを付ける |
-| 自動レビュー（実装レビュー） | thinkpad-server、各回の実行の最後に `kickoff/review-prs.sh` | `review:astra` の PR を、まだ見ていない head だけ codex CLI でレビューし、PR にコメントを1件付ける。codex が使えないときは、別の文脈の Opus に替える。秘密情報の検査に通らない出力は投稿しない。検査には `~/n1-logs/.review-deny-patterns`（公開しない語の正規表現、1行に1つ）が要る。承認・マージ・修正はしない |
+| Opus（アセンブラ） | 配備先サーバー、タイマー起動 | `docs/plan/` と `STATUS.md` を書き、Sonnet サブエージェントを層ごとに起動する |
+| Sonnet（実装） | 配備先サーバー、Opus のサブエージェント | `layer/*` ブランチに push し、PR に `review:astra` ラベルを付ける |
+| 自動レビュー（実装レビュー） | 配備先サーバー、各回の実行の最後に `kickoff/review-prs.sh` | `review:astra` の PR を、まだ見ていない head だけ codex CLI でレビューし、PR にコメントを1件付ける。codex が使えないときは、別の文脈の Opus に替える。秘密情報の検査に通らない出力は投稿しない。検査には `~/n1-logs/.review-deny-patterns`（公開しない語の正規表現、1行に1つ）が要る。承認・マージ・修正はしない |
 | Duet（コーディネーター） | クラウド | GitHub で STATUS.md・PR を読み、マイルストーンごとにユーザーへ報告する |

@@ -8,7 +8,7 @@
 |---|---|
 | D1 生成経路 | API クレジット枯渇のため、製品のコード生成は既定で「保存済み生成物の再生」とし、画面に再生であることを表示する（設計 §8 G6、附表「版と再生」）。生成は `GenerationProvider` の裏に置き、Claude API を呼ぶ実装は今回は作らない（`interfaces.md` §7）。 |
 | D2 役割 | 教材担当＝`materials-author`（Opus、`src/` を読まない別文脈）。G1 独立担当＝`holdout-sealer`（Opus、`src/`・辞書・開発 fixture を読まない別文脈）。実装担当＝`layer-implementer`（Opus、層ごとに別文脈）。2026-12-22 11:00 に利用者の変更（main `441d33d`）で Sonnet から Opus に替えた。同日 15:46 に利用者の承認（main `a055296`）で、実装・教材・封印の3担当を Sonnet に戻した。アセンブラ、検収、最終ゲート、予備レビューは Opus のまま。Day 5 の検収担当は、実装した文脈と別の Opus サブエージェントにする。Astra は実装レビューで、検収の判定はしない。 |
-| D3 配備先 | thinkpad-server（podman 4.9.3、rootless、cgroup v2）。Day 1 に L2 が永続ディスク・隔離・強制終了を実測する。不合格なら設計 §9 の縮退分岐を STATUS に記録する。 |
+| D3 配備先 | 常時起動の Linux サーバー（podman 4.9.3、rootless、cgroup v2）。Day 1 に L2 が永続ディスク・隔離・強制終了を実測する。不合格なら設計 §9 の縮退分岐を STATUS に記録する。 |
 | D4 リポジトリ | `sorairodesk/spec-is-the-exam`（本リポジトリ）。 |
 | D5 A案判断 | 12/24 18:00 に材料を STATUS.md へ書き、同日夜にユーザーが判断する。 |
 
