@@ -51,7 +51,7 @@ DISPLAY = CSS_WIDE | set("""none block inline flow flow-root flex grid table rub
     inline-grid inline-table table-row-group table-header-group table-footer-group table-row table-cell table-column-group
     table-column table-caption ruby-text -webkit-box -webkit-inline-box""".split())
 UNKNOWN = "?"  # ここでは判断できない値。隠す側として扱う
-# 標準モードと言い切れる文書の先頭。これ以外は、互換モードかもしれない
+# 標準モードと言い切れる文書の先頭。これ以外は互換モードかもしれないので、書き換えられる欄を1つも数えない（§9.23）
 STANDARD_DOCTYPE = re.compile(r"\ufeff?[ \t\r\n\f]*<!doctype[ \t\r\n\f]+html[ \t\r\n\f]*>", re.I)
 _NUMBER = re.compile(r"([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)%?")
 VALID = {
@@ -116,9 +116,8 @@ class _Forms(HTMLParser):
 
     CDATA_CONTENT_ELEMENTS = RAW_TEXT  # 中のタグを通知させない
 
-    def __init__(self, action: str, standard: bool):
+    def __init__(self, action: str):
         super().__init__()
-        self.standard = standard  # 偽なら互換モードかもしれないので、table で p を閉じない
         self.action, self.forms, self.typed, self._open, self._stack = action, [], [], None, []
 
     def _find(self, tags, stop) -> int | None:
@@ -146,7 +145,7 @@ class _Forms(HTMLParser):
             i = self._find({"li"} if tag == "li" else {"dt", "dd"}, SPECIAL - {"address", "div", "p"})
             if i is not None:
                 self._close(i)
-        if tag in CLOSES_P and (tag != "table" or self.standard):
+        if tag in CLOSES_P:
             i = self._find({"p"}, SCOPE | {"button"})
             if i is not None:
                 self._close(i)
@@ -220,9 +219,8 @@ class _Forms(HTMLParser):
 
 
 def _parsed(page, att: str) -> _Forms:
-    text = str(page)
-    p = _Forms(f"/ui/roster/{att}/reading", STANDARD_DOCTYPE.match(text) is not None)
-    p.feed(text)
+    p = _Forms(f"/ui/roster/{att}/reading")
+    p.feed(str(page))
     return p
 
 
@@ -233,6 +231,8 @@ def reading_forms(page, att: str) -> dict[str, dict]:
 
 def minutes_editable(page, att: str) -> list[str]:
     """分数の欄（name=minutes）を人が書き換えられる記録のフォームの kind。"""
+    if STANDARD_DOCTYPE.match(str(page)) is None:
+        return []
     p = _parsed(page, att)
     return sorted(f.get("kind", "") for f, typed in zip(p.forms, p.typed) if "minutes" in typed)
 
