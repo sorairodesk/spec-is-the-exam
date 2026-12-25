@@ -61,7 +61,7 @@ class VersionCompareUiTest(UiTest):
         a8 = page.split('data-choice-id="A8"')[1].split("</td>")[0]
         self.assertIn("Student&#x27;s check eight", a8)
         a9 = page.split('data-choice-id="A9"')[1].split("</td>")[0]
-        self.assertNotIn("data-rule-text", a9)               # 文がない番号は番号だけ
+        self.assertNotIn("data-rule-text", a9)               # 仕様にない番号には文を付けない
         self.assertNotIn("Not in your saved", page)
 
     def test_detail_page_compares_versions_and_summarises_prediction(self):

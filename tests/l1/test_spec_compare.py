@@ -256,6 +256,17 @@ class LinearDiffTest(unittest.TestCase):
             self.assertEqual(mine, theirs, (before, after))
             self.assertAlmostEqual(ratio, their_ratio)
 
+    def test_added_sentence_after_a_changed_one_keeps_its_own_period(self):
+        for before, after, added in (
+                ("The due date is set from the standard number of loan days (14 days).",
+                 "The due date of a new loan is set from the standard number of loan days (21 days). Fixed due dates do not change.",
+                 "Fixed due dates do not change."),
+                ("Due in 14 days.", "Due in 21 days. Late fees apply.", "Late fees apply.")):
+            with self.subTest(before=before):
+                last = [op for op in self.marks(before, after)[0] if op[0] != "equal"][-1]
+                spans = sc._tokens(after)[last[3]:last[4]]
+                self.assertEqual((last[0], after[spans[0][0]:spans[-1][1]].strip()), ("insert", added))
+
     def test_random_inputs_keep_the_ops_consistent(self):
         rng = random.Random(3)
         for _ in range(500):

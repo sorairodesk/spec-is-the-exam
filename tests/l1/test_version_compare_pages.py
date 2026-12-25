@@ -133,13 +133,21 @@ class PredictionNumbersTest(unittest.TestCase):
         self.assertIn("data-rule-text", cell)
         other = re.search(r'<td data-choice-id="A7">(.*?)</td>', html, re.S).group(1)
         self.assertNotIn("data-rule-text", other)
+        self.assertIn("data-rule-absent>Not in your Part 1 spec<", other)
+        self.assertNotIn("data-rule-absent", cell)
         self.assertNotIn("Not in your saved", html)
         self.assertNotIn("rule-missing", html)
 
     def test_form_without_texts_shows_numbers_only(self):
         html = str(views.prediction_form(Att(), ["A6"], "r", connected=True, texts=None))
         self.assertNotIn("data-rule-text", html)
+        self.assertNotIn("data-rule-absent", html)   # 仕様が読めないときは「ない」と言わない
         self.assertIn('data-choice-id="A6"', html)
+
+    def test_number_with_an_empty_sentence_is_not_called_absent(self):
+        html = str(views.prediction_form(Att(), ["A7"], "r", connected=True, texts={"A6": "x", "A7": ""}))
+        self.assertNotIn("data-rule-text", html)
+        self.assertNotIn("data-rule-absent", html)
 
     def test_form_does_not_claim_numbers_mean_the_same(self):
         html = str(views.prediction_form(Att(), ["A6"], "r", connected=True, texts=self.TEXTS))
@@ -153,7 +161,8 @@ class PredictionNumbersTest(unittest.TestCase):
         keep = re.search(r"data-pred-keep>(.*?)</td>", html, re.S).group(1)
         self.assertLess(change.index("data-rule-ref"), change.index("data-rule-text"))
         self.assertIn("A6", change)
-        self.assertEqual(keep.count("data-rule-text"), 1)   # A7 は文がないので番号だけ
+        self.assertEqual(keep.count("data-rule-text"), 1)
+        self.assertEqual(keep.count("data-rule-absent"), 1)   # A7 は仕様にない
         self.assertNotIn("Student", html)
 
     def test_summary_for_professor_says_student_spec(self):
@@ -175,6 +184,8 @@ class PredictionNumbersTest(unittest.TestCase):
         self.assertIn("A6", html)
         self.assertIn("Student&#x27;s Part 1 spec&#x27;s A6:", html)
         self.assertEqual(html.count("data-rule-text"), 1)
+        self.assertIn("Not in the student&#x27;s Part 1 spec", html)   # A9
+        self.assertNotIn("Not in your", html)
         plain = prof_review.ticket_rows(ticket, None)
         self.assertNotIn("data-rule-text", plain)
         self.assertIn("A6 A9", plain)

@@ -108,6 +108,8 @@ EN: dict[str, str] = {
     "spec_stability_volatile": "Likely to change",
     "rule_from_own_spec": "Your Part 1 spec's {cid}:",
     "rule_from_student_spec": "Student's Part 1 spec's {cid}:",
+    "rule_absent_own_spec": "Not in your Part 1 spec",
+    "rule_absent_student_spec": "Not in the student's Part 1 spec",
     "pred_numbers_note": ("These numbers come from the professor's list, and your answer is checked against them. "
                           "The line under a number is from your own Part 1 spec, where the same number can mean something else."),
     "spec_key_id": "Number",

@@ -150,7 +150,9 @@ def _diff(before: str, after: str, budget: Budget) -> _Diff | None:
 
 
 def _opcodes(a: list[str], b: list[str]) -> tuple[list[tuple[str, int, int, int, int]], float]:
-    """語の列の差。共通の前後を削り、残りを LCS（最長共通部分列）の動的計画法で求める。計算量は O(n·m) で、最悪でも升の数に収まる。
+    """語の列の差。共通の前を削り、残りを LCS（最長共通部分列）の動的計画法で求める。計算量は O(n·m) で、最悪でも升の数に収まる。
+
+    共通の後ろは削らない。文末に文を足したとき、前の文の「.」が足した文の「.」と結ばれ、足した文の区切りがずれるため。
 
     返すのは difflib.SequenceMatcher.get_opcodes() と同じ形（equal・replace・delete・insert）と、2×一致数/合計語数。
     """
@@ -158,10 +160,7 @@ def _opcodes(a: list[str], b: list[str]) -> tuple[list[tuple[str, int, int, int,
     lo = 0
     while lo < n and lo < m and a[lo] == b[lo]:
         lo += 1
-    hi = 0
-    while hi < n - lo and hi < m - lo and a[n - 1 - hi] == b[m - 1 - hi]:
-        hi += 1
-    x, y = a[lo:n - hi], b[lo:m - hi]
+    x, y = a[lo:], b[lo:]
     # table[i][j] = x[i:] と y[j:] の LCS の長さ
     table = [[0] * (len(y) + 1) for _ in range(len(x) + 1)]
     for i in range(len(x) - 1, -1, -1):
@@ -178,7 +177,6 @@ def _opcodes(a: list[str], b: list[str]) -> tuple[list[tuple[str, int, int, int,
             i += 1
         else:
             j += 1
-    matches += [(n - hi + k, m - hi + k) for k in range(hi)]
     ops, i, j = [], 0, 0
     for mi, mj in matches + [(n, m)]:
         if i < mi and j < mj:
