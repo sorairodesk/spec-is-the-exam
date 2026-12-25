@@ -65,6 +65,7 @@ EN: dict[str, str] = {
     "prof_claim_meta": "Model {model}, generated {when}",
     "prof_claim_note": "AI gives each verdict. The program checks that the quoted lines exist in the code. You decide the points.",
     "prof_claim_ai_verdict": "AI verdict: {verdict}",
+    "prof_claim_program_unverifiable": "Unverifiable (set by program)",
     "prof_claim_found": "Quoted lines found in the code (checked by program)",
     "prof_claim_none": "Not checked yet.",
     "prof_claim_unavailable": "No AI check available. You can still grade this answer.",

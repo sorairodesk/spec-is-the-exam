@@ -249,9 +249,18 @@ def _claim_texts(c: dict, answer: str | None, *, reason: bool = True, found: boo
     return out
 
 
-def _verdict_label(verdict: str) -> str:
-    """判定を付けたのは AI。コードに引用の行があるかを確かめるのはプログラム、点を決めるのは教授。"""
+def _verdict_label(verdict: str, downgraded: bool = False) -> str:
+    """判定を付けたのは AI。コードに引用の行があるかを確かめるのはプログラム、点を決めるのは教授。
+
+    引用が見つからずプログラムが Unverifiable に置き換えた主張（downgraded）だけ、AI の判定ではないと札で示す。
+    """
+    if downgraded:
+        return t("prof_claim_program_unverifiable")
     return t("prof_claim_ai_verdict", verdict=t(VERDICTS[verdict]))
+
+
+def _label_of(c: dict) -> str:
+    return _verdict_label(_verdict_of(c), bool(c.get("downgrade_reasons")))
 
 
 def _verdict_of(c: dict) -> str:
@@ -263,7 +272,7 @@ def _claim_html(c: Any, answer: str | None = None) -> str:
     c = c if isinstance(c, dict) else {}
     verdict = _verdict_of(c)
     evidence = c.get("evidence") if isinstance(c.get("evidence"), list) else []
-    left = [f'<div class="claim-head"><span class="claim-verdict">{e(_verdict_label(verdict))}</span></div>']
+    left = [f'<div class="claim-head"><span class="claim-verdict">{e(_label_of(c))}</span></div>']
     left += _claim_texts(c, answer)
     right = "".join(_evidence_html(ev) for ev in evidence)
     proof = f'<div class="claim-proof">{right}</div>' if right else ""
@@ -372,7 +381,7 @@ def claim_review(claims: list, files: Mapping[str, str], answer: str | None, pre
         if verdict == "supported":
             for ev in found:
                 supported_at[ev["file"]].setdefault(ev["line"], []).append(n)
-        kind, label = VERDICT_KIND[verdict], _verdict_label(verdict)
+        kind, label = VERDICT_KIND[verdict], _label_of(c)
         ids = [f"{prefix}-c{n}-e{k}" for k in range(1, len(found) + 1)]
         for k, ev in enumerate(found, 1):
             here = marks[ev["file"]].get(ev["line"])
@@ -409,7 +418,7 @@ def claim_review(claims: list, files: Mapping[str, str], answer: str | None, pre
     if no_evidence:
         body = "".join(
             f'<div class="claim-none-item"><span class="claim-no">{e(t("prof_claim_number", n=n))}</span> '
-            f'{chip(VERDICT_KIND[_verdict_of(c)], _verdict_label(_verdict_of(c)))}'
+            f'{chip(VERDICT_KIND[_verdict_of(c)], _label_of(c))}'
             + "".join(_claim_texts(c, answer)) + "</div>" for n, c in no_evidence)
         out.append(f'<div class="claim-no-evidence"><h5>{e(t("prof_claim_no_evidence"))}</h5>'
                    f'<p class="hint">{e(t("prof_claim_no_evidence_note"))}</p>{body}</div>')

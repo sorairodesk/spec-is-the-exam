@@ -412,3 +412,33 @@ class DowngradeNoteTest(ClaimsViewBase):
         both = page._claim_html(_claim("unverifiable", downgrade_reasons=["answer_quote_not_found", "evidence_not_found"],
                                        evidence=[]))
         self.assertIn("Quoted lines and the student", both)
+
+
+class ProgramUnverifiableLabelTest(ClaimsViewBase):
+    """プログラムが Unverifiable に置き換えた主張は、札を AI の判定とは言わない。ほかの札は変えない。"""
+
+    SET = "Unverifiable (set by program)"
+
+    def test_downgraded_claim_label_in_the_quote_only_form(self):
+        html = page._claim_html(_claim("unverifiable", model_verdict="supported",
+                                       downgrade_reasons=["evidence_not_found"], evidence=[]))
+        self.assertIn(self.SET, html)
+        self.assertNotIn("AI verdict: Unverifiable", html)
+
+    def test_downgraded_claim_label_in_the_no_evidence_list_and_on_code_lines(self):
+        down = _claim("unverifiable", model_verdict="supported", downgrade_reasons=["evidence_not_found"], evidence=[])
+        html = page.claim_review([down], {}, "I chose Flask", "x")
+        self.assertIn(self.SET, html)
+        self.assertNotIn("AI verdict: Unverifiable", html)
+        files = {"code/library_submission.py": "\n" * 11 + "    conn = sqlite3.connect(path)\n"}
+        placed = _claim("unverifiable", model_verdict="supported", downgrade_reasons=["answer_quote_not_found"])
+        html = page.claim_review([placed], files, "I chose Flask", "x")
+        self.assertIn(self.SET, html)
+        self.assertNotIn("AI verdict: Unverifiable", html)
+
+    def test_other_labels_keep_their_text(self):
+        self.assertEqual(page._verdict_label("unverifiable"), "AI verdict: Unverifiable")
+        self.assertEqual(page._verdict_label("supported"), "AI verdict: Supported")
+        plain = page._claim_html(_claim("unverifiable", downgrade_reasons=[], evidence=[]))
+        self.assertIn("AI verdict: Unverifiable", plain)
+        self.assertNotIn(self.SET, plain)
