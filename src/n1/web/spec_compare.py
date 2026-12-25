@@ -105,14 +105,17 @@ def _text(row: Mapping[str, Any]) -> str:
 
 
 def rule_texts(spec: Any) -> dict[str, str]:
-    """{決まりの番号: 短い文}。要件と受け入れの確認の両方（R3・A2 など）を引けるようにする。同じ番号は先のものを使う。"""
+    """{決まりの番号: 短い文}。要件と受け入れの確認の両方（R3・A2 など）を引けるようにする。同じ番号は先のものを使う。
+
+    文が空の番号も "" で残す。「仕様にない番号」と「あるが文が空の番号」を画面で区別するため。
+    """
     texts: dict[str, str] = {}
     for key in ("requirements", "acceptance_criteria"):
         found: dict[str, str] = {}
         for ref, row in _items(spec, key):
-            if _text(row):
-                found.setdefault(ref, _text(row))
-        texts.update(found)
+            if not found.get(ref):
+                found[ref] = _text(row)
+        texts.update({ref: text for ref, text in found.items() if text or ref not in texts})
     return texts
 
 

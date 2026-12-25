@@ -6,7 +6,7 @@ import re
 import unittest
 
 from n1.api.ui import _detail
-from n1.web import views
+from n1.web import spec_compare, views
 from n1.web.pages import prof_review
 
 
@@ -145,9 +145,11 @@ class PredictionNumbersTest(unittest.TestCase):
         self.assertIn('data-choice-id="A6"', html)
 
     def test_number_with_an_empty_sentence_is_not_called_absent(self):
-        html = str(views.prediction_form(Att(), ["A7"], "r", connected=True, texts={"A6": "x", "A7": ""}))
-        self.assertNotIn("data-rule-text", html)
-        self.assertNotIn("data-rule-absent", html)
+        for empty in ({"id": "A7", "text": " "}, {"id": "A7"}):
+            texts = spec_compare.rule_texts({"acceptance_criteria": [{"id": "A6", "text": "x"}, empty]})
+            html = str(views.prediction_form(Att(), ["A7"], "r", connected=True, texts=texts))
+            self.assertNotIn("data-rule-text", html)
+            self.assertNotIn("data-rule-absent", html)
 
     def test_form_does_not_claim_numbers_mean_the_same(self):
         html = str(views.prediction_form(Att(), ["A6"], "r", connected=True, texts=self.TEXTS))

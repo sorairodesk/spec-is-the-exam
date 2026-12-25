@@ -80,7 +80,7 @@ class CompareSpecsTest(unittest.TestCase):
 class HelpersTest(unittest.TestCase):
     def test_rule_texts_cover_rules_and_checks(self):
         texts = sc.rule_texts(spec([req("R1", " one ")], [{"id": "A1", "text": "check"}, {"id": "A2"}]))
-        self.assertEqual(texts, {"R1": "one", "A1": "check"})
+        self.assertEqual(texts, {"R1": "one", "A1": "check", "A2": ""})
 
     def test_inline_parts_mark_only_changed_words(self):
         before, after = sc.inline_parts("limit 14 days.", "limit 21 days.")
