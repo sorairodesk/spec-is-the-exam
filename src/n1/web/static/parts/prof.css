@@ -16,3 +16,26 @@
 .m8-reason { margin-top: var(--space-1, 4px); }
 .m8-table th { white-space: nowrap; text-align: left; vertical-align: top; }
 .m8-summary td.num, .m8-summary th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+
+/* AI の主張の確かめ（保存済みの結果の再生）。主張は左、根拠のコードは右。色だけで示さず、文字の判定も出す */
+.claim-check { margin: var(--space-5) 0; }
+.claim-check h4 { margin: 0 0 var(--space-4); }
+.claim-form { margin: 0 0 var(--space-4); }
+.claim-replayed, .claim-live { margin: 0; font-weight: var(--weight-strong); }
+.claim-meta { margin: 0 0 var(--space-4); }
+.claim { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); padding: var(--space-4) var(--space-5);
+  margin: var(--space-4) 0; border: var(--border-hair) solid var(--line); border-left-width: 4px; border-radius: var(--radius-control); }
+.claim-supported { border-left-color: var(--ok); }
+.claim-contradicted { border-left-color: var(--danger); }
+.claim-unverifiable { border-left-color: var(--neutral); }
+.claim-verdict { font-size: var(--text-sm); font-weight: var(--weight-strong); }
+.claim-supported .claim-verdict { color: var(--ok); }
+.claim-contradicted .claim-verdict { color: var(--danger); }
+.claim-unverifiable .claim-verdict { color: var(--neutral); }
+.claim-text { margin: var(--space-2) 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.claim-reason, .claim-downgraded, .claim-dropped { margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
+.claim-evidence { margin-bottom: var(--space-4); }
+.claim-evidence-ref { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); }
+.claim-evidence code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-sm);
+  background: var(--surface-sunken); border: var(--border-hair) solid var(--line); border-radius: var(--radius-chip); padding: var(--space-3) var(--space-4); }
+.claim-none, .claim-note { margin: var(--space-3) 0; }

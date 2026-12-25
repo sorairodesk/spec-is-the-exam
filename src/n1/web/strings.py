@@ -430,6 +430,7 @@ EN: dict[str, str] = {
     "nc_refresh": "Refreshing the grade",
     "nc_written": "Written answers",
     "nc_review": "Professor review",
+    "nc_claims": "AI claim check",
     "nc_points": "Points",
     "nc_slides": "Slides",
     "stage_name_1": "Submit your repo",

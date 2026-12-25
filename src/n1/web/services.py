@@ -48,6 +48,7 @@ L3・L4 は Day 2 に並行して作られているため、UI は service を�
 | grading.d3_value | d3_value(maintenance) -> {numerator, denominator} or None | L5 n1.grading.machine（interfaces §9.16） |
 
 | written.submit_answer・latest_answer・record_decision | L5 n1.grading.written（選定理由の答えと、教授の判定） | U2 で追加 |
+| claims.run_check・latest_check | L5 n1.grading.claims（AI による主張の確かめ。保存済みの結果の再生） | claim check で追加 |
 | review.review_view・record_presentation・load_rubric | L5 n1.grading.review・rubric（教授の 1 人分） | U2 で追加 |
 | points.points_view・save_points | L5 n1.grading.points（7 項目の配点） | U2 で追加 |
 | slides.slides_info・upload_slides | L3 n1.specgate.slides（発表用スライドの PDF） | U2 で追加 |
@@ -201,6 +202,18 @@ class WrittenSlot:
 
 
 @dataclass
+class ClaimsSlot:
+    """AI による主張の確かめ（L5 n1.grading.claims）。画面は保存済みの結果の再生だけを扱う。"""
+
+    run_check: Callable[..., Any] | None = None
+    latest_check: Callable[..., Any] | None = None
+
+    @classmethod
+    def detect(cls) -> "ClaimsSlot":
+        return cls(**_slot_from("n1.grading.claims", ("run_check", "latest_check")))
+
+
+@dataclass
 class ReviewSlot:
     """教授の 1 人分の見直し・スライドの判定・rubric の読み込み（L5 n1.grading.review・rubric）。"""
 
@@ -265,6 +278,7 @@ class Services:
     intake: IntakeSlot = field(default_factory=IntakeSlot)
     written: WrittenSlot = field(default_factory=WrittenSlot.detect)
     review: ReviewSlot = field(default_factory=ReviewSlot.detect)
+    claims: ClaimsSlot = field(default_factory=ClaimsSlot.detect)
     points: PointsSlot = field(default_factory=PointsSlot.detect)
     slides: SlidesSlot = field(default_factory=SlidesSlot.detect)
 
@@ -293,6 +307,7 @@ class Services:
             intake=_detect_intake(intake_mod, router_mod),
             written=WrittenSlot.detect(),
             review=ReviewSlot.detect(),
+            claims=ClaimsSlot.detect(),
             points=PointsSlot.detect(),
             slides=SlidesSlot.detect(),
         )
