@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from n1.api import deps
-from n1.api.render import escape
+from n1.web.render import escape
 from n1.api.router import Request, Response, Router
 from n1.contracts import InvalidRequest, NotFound
 from n1.core import db

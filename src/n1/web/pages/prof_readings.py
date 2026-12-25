@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from n1.api.render import escape as e
+from n1.web.render import escape as e
 from n1.web.components import advance_button, card, hidden, hint, kv_table, panel, status_badge, text_input
 from n1.web.pages.prof_m8 import SOURCES, fold
 from n1.web.strings import t

@@ -12,7 +12,7 @@ EN: dict[str, str] = {
     "booking_cancel": "Cancel booking",
     "booking_your_slot": "Your time",
     "booking_started": "This time has started. It can no longer be changed.",
-    "booking_go_day": "Show the day-of page",
+    "booking_go_day": "Next: Exam day",
     # ---------------------------------------------------------------- student: day of（8）
     "booking_day_title": "Your oral exam",
     "booking_day_show": "Show your work",
@@ -28,6 +28,9 @@ EN: dict[str, str] = {
     "booking_no_reservation": "You have not picked a time yet.",
     "booking_pick_a_time": "Pick a time",
     "booking_lead_pick": "Choose one open time for your oral exam. You can change it until it starts.",
+    "booking_lead_no_slots": "Your professor has not opened any times yet. Come back later to pick one.",
+    "booking_lead_finished": "Your exam is finished. You do not need to pick a time.",
+    "booking_chip_finished": "Finished",
     "booking_lead_booked": "Your time is booked. Come back on that day to join the call.",
     "booking_lead_wait": "Booking is not open yet. It opens after you submit again and finish the quick check.",
     "booking_lead_day": "This is the day of your oral exam: show your work for 5 minutes, then answer questions for 5 minutes.",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.web.components import advance_button, hidden, hint, not_connected
 from n1.web.format import JST
 from n1.web.ja_en import m9_reason_text

@@ -71,7 +71,7 @@ class DisplayLookupTest(TestCase):
     def test_translation_is_escaped_by_callers(self):
         sha = hashlib.sha256("原文".encode("utf-8")).hexdigest()
         with mock.patch.object(display_en, "_load", lambda name: {sha: "<b>x</b>"}):
-            from n1.api.render import escape
+            from n1.web.render import escape
             self.assertEqual(str(escape(display_en.student_text("原文"))), "&lt;b&gt;x&lt;/b&gt;")
 
 

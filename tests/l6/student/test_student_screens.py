@@ -30,7 +30,8 @@ class StackScreenTest(UiTest):
         page = self.client.get(self.url).text
         bar = re.search(r'<ol class="stage-bar".*?</ol>', page, re.S).group(0)
         self.assertEqual(bar.count("<li"), 8)
-        self.assertEqual(bar.count("stage done"), 2)
+        # 何も終わっていない Attempt では、3 の前の 1・2 も完了にしない
+        self.assertEqual(bar.count("stage done"), 0)
         self.assertEqual(bar.count("stage current"), 1)
 
     def test_save_then_show(self):

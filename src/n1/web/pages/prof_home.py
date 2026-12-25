@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.web.components import advance_button, card, chip, hidden, hint, link_table, not_connected
 from n1.web.format import jst
 from n1.web.pages.prof_roster import status_chip
@@ -31,8 +31,9 @@ def _release(r: dict, *, release_connected: bool, request_id: str) -> tuple[str,
     )
 
 
-def intro() -> str:
-    return f'<p class="page-intro">{e(t("prof_home_intro"))}</p>'
+def intro(*, released: bool = True) -> str:
+    """公開したあとは学生を選ぶ案内、公開の前は先に公開するよう促す。"""
+    return f'<p class="page-intro">{e(t("prof_home_intro" if released else "prof_home_intro_unreleased"))}</p>'
 
 
 def exam_cards(rows: Iterable[dict], *, release_connected: bool, request_id: str) -> Raw:
@@ -40,7 +41,7 @@ def exam_cards(rows: Iterable[dict], *, release_connected: bool, request_id: str
     out = []
     for r in rows:
         status, action = _release(r, release_connected=release_connected, request_id=request_id)
-        links = (f'<a class="btn" href="/ui/roster?exam={e(r["exam_version_id"])}">{e(t("prof_nav_roster"))}</a>'
+        links = (f'<a class="btn btn-advance" href="/ui/roster?exam={e(r["exam_version_id"])}">{e(t("prof_review_students"))}</a>'
                  f'<a class="btn" href="/ui/points/{e(r["exam_version_id"])}">{e(t("prof_nav_points"))}</a>')
         # 凍結中の人数は公開の前だけ意味がある。公開すると次の状態へ進み、0 に戻って見えるため出さない。
         progress = hint(t("prof_ev_progress", frozen=r["frozen_count"], total=r["total"])) if r["release"] is None else ""

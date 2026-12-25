@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.web.components import advance_button, button as plain_button, hidden, not_connected
 from n1.web.services import get
 from n1.web.strings import t

@@ -11,7 +11,7 @@ import json
 
 from n1.api import routes_spec
 from n1.api.deps import open_db, require_user
-from n1.api.render import Raw
+from n1.web.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest

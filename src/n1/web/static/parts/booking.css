@@ -5,3 +5,22 @@
 .booking-table td { vertical-align: top; }
 .booking-table form.inline { display: inline-flex; gap: var(--space-3); align-items: center; }
 .booking-table .input { min-width: 14ch; }
+.btn-cancel { background: transparent; color: var(--danger); border: var(--border-hair) solid var(--danger); }
+.btn-cancel:hover { background: var(--danger-fill); }
+form[action$="/booking/cancel"] { margin-top: var(--space-7, var(--space-6)); padding-top: var(--space-5); border-top: var(--border-hair) solid var(--line); }
+
+/* 16 Schedule: 作成フォームを 1280x720 に収める（形式・長さ・休憩を1行、開始・終了を1行） */
+.booking-form.booking-form-schedule { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 760px; }
+.booking-form.booking-form-schedule .booking-field { margin-bottom: var(--space-3); grid-column: span 2; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-format) { grid-column: span 2; order: 1; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-format) select { max-width: none; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-length) { grid-column: span 1; order: 2; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-break) { grid-column: span 1; order: 3; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-start) { order: 4; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-end) { order: 5; }
+.booking-form.booking-form-schedule .booking-field:has(#booking-zoom) { grid-column: 1 / -1; order: 6; }
+.booking-form.booking-form-schedule .btn-advance, .booking-form.booking-form-schedule button[type=submit] { order: 7; grid-column: 1 / -1; }
+@media (max-width: 800px) {
+  .booking-form.booking-form-schedule { grid-template-columns: minmax(0, 1fr); }
+  .booking-form.booking-form-schedule .booking-field { grid-column: 1 / -1 !important; }
+}

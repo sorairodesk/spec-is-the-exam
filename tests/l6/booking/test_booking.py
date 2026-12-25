@@ -423,6 +423,8 @@ class PagesTest(BookingBase):
         self.assertEqual(pick.status, 200)
         self.assertIn("Pick a time", pick.text)
         self.assertIn('name="slot_id"', pick.text)
+        # 選ばずに押したら、ブラウザが止める（エラー画面へ飛ばさない）。
+        self.assertRegex(pick.text, r'name="slot_id" value="[^"]+" required>')
         self.assertNotIn("zoom.us", pick.text)
         slot_id = self.conn.execute("SELECT slot_id FROM booking_slots ORDER BY starts_at_utc").fetchone()[0]
         r = form_post(self.client, f"/ui/attempts/{self.attempt_id}/booking", {"slot_id": slot_id})

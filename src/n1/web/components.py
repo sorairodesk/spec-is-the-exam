@@ -6,9 +6,9 @@ U1 の担当は、ここに部品を足すだけにする（既存の部品の�
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Collection, Iterable, Mapping, Sequence
 
-from n1.api.render import Raw, escape as e, join_raw
+from n1.web.render import Raw, escape as e, join_raw
 from n1.web.format import STATE_ORDER, state_label
 from n1.web.services import NOT_CONNECTED
 from n1.web.strings import t
@@ -79,10 +79,10 @@ def select(name: str, levels: Iterable[tuple[str, str]], *, blank: str | None = 
 
 
 def choice(label: str, *, name: str, value: str, input_type: str = "radio", checked: bool = False,
-           extra: str = "") -> str:
+           required: bool = False, extra: str = "") -> str:
     """選択肢。選んだものはアクセントの縁、太字、先頭に ✓（CSS の :has(input:checked) で出す）。"""
     return (f'<label class="choice"><input type="{e(input_type)}" name="{e(name)}" value="{e(value)}"'
-            f'{" checked" if checked else ""}><span class="choice-label">{e(label)}</span>{extra}</label>')
+            f'{" checked" if checked else ""}{" required" if required else ""}><span class="choice-label">{e(label)}</span>{extra}</label>')
 
 
 def choice_static(label: str, *, selected: bool) -> str:
@@ -155,11 +155,17 @@ def stats(items: Iterable[tuple[str, Any]]) -> str:
         for k, v in items) + "</div>"
 
 
+def _label(key: Any) -> str:
+    """欄の名前を見出しにする。2文字目からは変えない（I/O などの略語を保つ）。"""
+    text = str(key).replace("_", " ")
+    return text[:1].upper() + text[1:]
+
+
 def readable(value: Any) -> str:
     """JSON の値を、波かっこを使わずに見せる。dict は見出しと値、list は箇条書き。"""
     if isinstance(value, Mapping):
         return '<dl class="readable">' + "".join(
-            f'<dt>{e(str(k).replace("_", " ").capitalize())}</dt><dd>{readable(v)}</dd>' for k, v in value.items()) + "</dl>"
+            f'<dt>{e(_label(k))}</dt><dd>{readable(v)}</dd>' for k, v in value.items()) + "</dl>"
     if isinstance(value, (list, tuple)):
         return '<ul class="readable">' + "".join(f"<li>{readable(v)}</li>" for v in value) + "</ul>"
     if isinstance(value, bool):
@@ -186,14 +192,17 @@ def state_steps(state: str) -> Raw:
     return Raw(f'<ol class="steps" aria-label="{e(t("state_steps_label"))}">' + "".join(items) + "</ol>")
 
 
-def stage_bar(current: int, total: int = STUDENT_STAGES, links: Mapping[int, str] | None = None) -> Raw:
+def stage_bar(current: int, total: int = STUDENT_STAGES, links: Mapping[int, str] | None = None,
+              done: Collection[int] | None = None) -> Raw:
     """学生の画面の上に置く、段階を示す細い線と「Step 4 of 8」。左の欄に段階が並ぶ PC の幅では CSS で隠す。current 番目（1 始まり）まで色を付ける。
 
+    done（終わった段階の番号）があれば、線の完了印はそれだけに付ける。なければ current より前を完了とする。
     links は {段階の番号: URL}（開ける段階だけ。判定はサーバー側）。あれば、その段の線を URL へのリンクにする。
     """
     bars = []
     for i in range(1, total + 1):
-        css = "stage done" if i < current else ("stage current" if i == current else "stage")
+        is_done = (i in done) if done is not None else i < current
+        css = "stage done" if is_done else ("stage current" if i == current else "stage")
         href = (links or {}).get(i)
         if href:
             name = e(t(f"stage_name_{i}"))
@@ -253,38 +262,70 @@ CODE_CONTEXT = 3  # 印のある行の前後に、たたまずに見せる行数
 MARK_KINDS = ("ok", "bad", "na", "mix")  # mix は、1 行に別々の判定が付いているとき
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
 def code_file(path: str, source: str, marks: Mapping[int, str], comments: Mapping[int, Sequence[Any]], *,
-              anchor: str, head_extra: Any = "", context: int = CODE_CONTEXT) -> Raw:
+              anchor: str, head_extra: Any = "", context: int = CODE_CONTEXT,
+              quiet: Mapping[int, Sequence[int]] | None = None) -> Raw:
     """1 つのファイルを行番号つきで見せ、印のある行のすぐ下にコメントを置く。
 
     marks は {行番号（1 始まり）: ok・bad・na・mix}、comments は {行番号: [escape 済みの HTML]}。
     印もコメントもない行は、前後 context 行を残して折りたたむ。各行の id は「{anchor}-L{行番号}」。
+    quiet は {行番号: [主張の番号]}。注釈が Supported だけの行で、その範囲は「Lines a–b · n supported claims」に畳む
+    （中の行の順は変えない。#id へのリンクでブラウザが開く）。連続して見せる行は、共通の字下げを外す。
     実在しない行番号は捨てるので、呼び出し側で先に確かめて別に見せる。
     """
     lines = source.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
-    keep = {n for m in {*marks, *comments} if 1 <= m <= len(lines)
-            for n in range(max(1, m - context), min(len(lines), m + context) + 1)}
+    total = len(lines)
+    quiet = quiet or {}
+    annotated = {m for m in {*marks, *comments} if 1 <= m <= total}
 
-    def row(n: int) -> str:
-        kind = marks.get(n)
-        css = f"code-line mark mark-{kind if kind in MARK_KINDS else 'na'}" if kind else "code-line"
-        body = "".join(str(c) for c in comments.get(n, ()))
-        return f'<div class="{css}" id="{e(anchor)}-L{n}"><span class="ln">{n}</span><code>{e(lines[n - 1])}</code></div>{body}'
+    def around(found: Any) -> set[int]:
+        return {n for m in found for n in range(max(1, m - context), min(total, m + context) + 1)}
+
+    keep = around(m for m in annotated if m not in quiet)
+    quiet_keep = around(m for m in annotated if m in quiet) - keep
+
+    def rows(first: int, last: int) -> str:
+        texts = [lines[n - 1] for n in range(first, last + 1) if lines[n - 1].strip()]
+        cut = min((_indent(x) for x in texts), default=0)
+        out = []
+        for n in range(first, last + 1):
+            kind = marks.get(n)
+            css = f"code-line mark mark-{kind if kind in MARK_KINDS else 'na'}" if kind else "code-line"
+            body = "".join(str(c) for c in comments.get(n, ()))
+            out.append(f'<div class="{css}" id="{e(anchor)}-L{n}"><span class="ln">{n}</span>'
+                       f'<code>{e(lines[n - 1][cut:])}</code></div>{body}')
+        return "".join(out)
 
     out: list[str] = []
     n = 1
-    while n <= len(lines):
-        if n in keep:
-            out.append(row(n))
-            n += 1
-            continue
+    while n <= total:
         end = n
-        while end < len(lines) and end + 1 not in keep:
-            end += 1
-        inner = "".join(row(i) for i in range(n, end + 1))
-        out.append(f'<details class="code-fold"><summary>{e(t("common_show_lines", count=end - n + 1))}</summary>{inner}</details>')
+        if n in keep:
+            while end < total and end + 1 in keep:
+                end += 1
+            out.append(rows(n, end))
+        elif n in quiet_keep:
+            while end < total and end + 1 in quiet_keep:
+                end += 1
+            claims = {c for m in range(n, end + 1) for c in quiet.get(m, ())}
+            if claims:
+                label = t("common_supported_lines" if len(claims) != 1 else "common_supported_lines_one",
+                          first=n, last=end, count=len(claims))
+                css = "code-fold code-quiet"
+            else:  # 注釈のない前後の行だけの範囲
+                label, css = t("common_show_lines", count=end - n + 1), "code-fold"
+            out.append(f'<details class="{css}"><summary>{e(label)}</summary>{rows(n, end)}</details>')
+        else:
+            while end < total and end + 1 not in keep and end + 1 not in quiet_keep:
+                end += 1
+            out.append(f'<details class="code-fold"><summary>{e(t("common_show_lines", count=end - n + 1))}</summary>'
+                       f'{rows(n, end)}</details>')
         n = end + 1
     return Raw(f'<div class="code-file"><div class="code-file-head"><span>{e(path)}</span>{head_extra}</div>'
                f'<div class="code-scroll"><div class="code-rows">{"".join(out)}</div></div></div>')

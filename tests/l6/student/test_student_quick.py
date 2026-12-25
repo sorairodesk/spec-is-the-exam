@@ -78,7 +78,8 @@ class QuickCheckTest(UiTest):
         self.assertNotIn(SECRET_MARKER, page)
         self.assertEqual(page.count("btn-advance"), 1)
         bar = re.search(r'<ol class="stage-bar".*?</ol>', page, re.S).group(0)
-        self.assertEqual(bar.count("stage done"), 5)
+        # 完了印は「今の番号より前」ではなく、実際に終わった段階だけ（ここでは 1・4・5。2 と 3 は確認も保存もしていない）
+        self.assertEqual(bar.count("stage done"), 3)
         self.assertEqual(bar.count("stage current"), 1)
 
     def test_two_steps_then_submit_to_l4(self):
@@ -103,7 +104,15 @@ class QuickCheckTest(UiTest):
         self.assertEqual([a["quiz_id"] for a in answers], [f"quiz-{self.aid}-1", f"quiz-{self.aid}-2"])
         self.assertEqual(answers[1]["q1"], "NO")
         self.assertEqual(attempts.get_attempt(self.conn, self.aid).state, AttemptState.ORAL_PENDING)
-        self.assertIn("Submitted.", self.student.get(self.url).text)
+        done = self.student.get(self.url).text
+        self.assertIn("Submitted.", done)
+        # 提出済みの画面：件数・提出の時刻・出した答え（読むだけ）。入力欄は出さない
+        self.assertIn("8 of 8 answered", done)
+        self.assertIn("2026-12-24", done)
+        self.assertIn("reason 1", done)
+        self.assertIn("reason 2", done)
+        self.assertNotIn("<textarea", done)
+        self.assertNotIn(f'action="/ui/attempts/{self.aid}/quick"', done)  # 上のメニューの form は除く
 
     def _final_fields(self, page):
         return {

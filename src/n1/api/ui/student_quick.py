@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 from n1.api.deps import open_db, require_user
-from n1.api.render import Raw
+from n1.web.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
+from n1.api.ui._detail import quiz_answers
 from n1.api.ui.student_quiz import answers_from_form
 from n1.contracts import AttemptState, InvalidRequest, RevisionConflict, StateConflict
 from n1.web import services as svc
@@ -38,6 +39,14 @@ def _page(title: str, body, user, status: int = 200) -> Response:
     return common.html_response(title, Raw(str(body)), user=user, stage=QUICK_STAGE, status=status)
 
 
+def _done_view(conn, req: Request, att):
+    """提出済みの画面。出した答えが読めるときは、件数・提出の時刻・答えを添える。"""
+    problems = _problems(conn, req, att.attempt_id) if svc.for_ctx(req.ctx).quiz.student_quiz is not None else None
+    by_slot = {r["slot"]: r for r in quiz_answers(conn, att.attempt_id).values()}
+    submitted = max((r["submitted_at_utc"] for r in by_slot.values()), default="")
+    return quick_done(att.attempt_id, att.state.value, problems, by_slot, submitted)
+
+
 @router.get("/ui/attempts/{attempt_id}/quick")
 @common.page
 def quick_view(req: Request) -> Response:
@@ -47,7 +56,7 @@ def quick_view(req: Request) -> Response:
         att, is_owner, _ = common.load_attempt(conn, req, user)
         common.require_owner(is_owner)
         if att.state in _AFTER_QUIZ or att.state in (AttemptState.READY, AttemptState.FINAL):
-            return _page(title, quick_done(att.attempt_id, att.state.value), user)
+            return _page(title, _done_view(conn, req, att), user)
         if att.state != AttemptState.PREDICTING:
             return _page(title, quick_not_ready(), user)
         if svc.for_ctx(req.ctx).quiz.student_quiz is None:

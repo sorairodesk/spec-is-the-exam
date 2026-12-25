@@ -8,7 +8,7 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import Any, Mapping
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.web.components import (MARK_KINDS, advance_button, button, card, chip, code_file, hidden, hint, panel,
                                pending_chip, review_comment, select, stats)
 from n1.web.display_en import staff_text
@@ -148,9 +148,36 @@ def score_band(grade: dict) -> str:
         for k, v in cells) + "</div>"
 
 
+def _max_total(grade: dict) -> str:
+    """配点の合計（各項目の最大点が数で読めるときだけ）。"""
+    total = Fraction(0)
+    for it in grade["items"]:
+        m = it.get("max")
+        if not isinstance(m, dict) or m.get("pending") or not isinstance(m.get("num"), int) \
+                or not isinstance(m.get("den"), int) or m["den"] <= 0:
+            return ""
+        total += Fraction(m["num"], m["den"])
+    return str(total.numerator) if total.denominator == 1 else f"{float(total):g}"
+
+
+def result_card(grade: dict) -> str:
+    """採点が終わった答案：合計を大きく、7 項目の内訳を並べる。"""
+    total = _score_cell((grade["view"] or {}).get("total"))
+    cap = _max_total(grade)
+    big = f'<span class="prof-result-total"><b>{total}</b>' + (f' <span class="prof-result-of">/ {e(cap)}</span>' if cap else "") + "</span>"
+    cells = "".join(
+        f'<li><span class="prof-result-name">{e(t(ITEM_LABELS[it["item"]]))}</span>'
+        f'<span class="prof-result-pts">{_score_cell(it["earned"])} <span class="hint">/ {e(score_text(it["max"]))}</span></span></li>'
+        for it in grade["items"])
+    return card(f'<div class="prof-result"><div class="prof-result-head"><span class="prof-result-label">{e(t("prof_final_total"))}</span>{big}{chip("ok", t("prof_finalized"))}</div>'
+                f'<ul class="prof-result-items">{cells}</ul></div>', cls="prof-summary prof-final")
+
+
 def summary_card(att: Any, grade: dict, review: dict, request_id: str, m9_classified: bool | None,
                  *, oral_shown: bool = True) -> str:
     """最初の範囲を低く保つ：点と残りの件数は 1 行の帯、進むボタンは同じ段。"""
+    if att.state.value == "FINAL" and grade.get("items"):
+        return result_card(grade)
     return card(f'<div class="prof-sum-main">{score_band(grade)}{todo_block(review, oral_shown=oral_shown)}</div>'
                 + action_section(att, review, request_id, m9_classified), cls="prof-summary")
 
@@ -289,15 +316,19 @@ def _first_comments(placed: list, prefix: str) -> dict[str, str]:
     return {v: key[2] for v, key in best.items()}
 
 
-def _contradicted_list(placed: list, prefix: str) -> str:
+def _contradicted_list(placed: list, prefix: str, files: Mapping[str, str]) -> str:
     """学生の書いたことと食い違った主張だけの、赤みのある箱。1 主張 1 行と、根拠へのリンク。"""
     rows = []
     for n, c, found in placed:
         if _verdict_of(c) != "contradicted":
             continue
+        ev = found[0]
+        shown = files[ev["file"]].split("\n")[ev["line"] - 1].strip()
         rows.append(f'<li><span class="claim-no">{e(t("prof_claim_number", n=n))}</span> '
                     f'<span class="claim-bad-text">{e(_squash(c.get("claim"))[:160])}</span> '
-                    f'<a class="claim-bad-refs" href="#{e(prefix)}-c{n}-e1">{e(t("prof_claim_view_evidence"))}</a></li>')
+                    f'<a class="claim-bad-refs" href="#{e(prefix)}-c{n}-e1">{e(t("prof_claim_view_evidence"))}</a>'
+                    f'<span class="claim-bad-code"><span class="claim-bad-loc">{e(ev["file"])}:{ev["line"]}</span>'
+                    f'<code>{e(shown)}</code></span></li>')
     if not rows:
         return ""
     return (f'<div class="claim-bad-list" role="group"><h5>{e(t("prof_claim_bad_list"))} ({len(rows)})</h5>'
@@ -327,8 +358,12 @@ def claim_review(claims: list, files: Mapping[str, str], answer: str | None, pre
     anchors = {path: f"{prefix}-f{i}" for i, path in enumerate(paths, 1)}
     marks = {p: {} for p in paths}
     comments: dict[str, dict[int, list]] = {p: {} for p in paths}
+    supported_at: dict[str, dict[int, list[int]]] = {p: {} for p in paths}
     for n, c, found in placed:
         verdict = _verdict_of(c)
+        if verdict == "supported":
+            for ev in found:
+                supported_at[ev["file"]].setdefault(ev["line"], []).append(n)
         kind, label = VERDICT_KIND[verdict], t(VERDICTS[verdict])
         ids = [f"{prefix}-c{n}-e{k}" for k in range(1, len(found) + 1)]
         for k, ev in enumerate(found, 1):
@@ -359,7 +394,9 @@ def claim_review(claims: list, files: Mapping[str, str], answer: str | None, pre
             comments[ev["file"]].setdefault(ev["line"], []).append(item)
     out = ['<div class="claim-files">']
     for path in paths:
-        out.append(str(code_file(path, files[path], marks[path], comments[path], anchor=anchors[path])))
+        # 注釈が Supported だけの行は畳む（別の判定が同じ行にあれば、その行の印は ok でなくなる）
+        quiet = {ln: ns for ln, ns in supported_at[path].items() if marks[path].get(ln) == "ok"}
+        out.append(str(code_file(path, files[path], marks[path], comments[path], anchor=anchors[path], quiet=quiet)))
     out.append("</div>")
     if no_evidence:
         body = "".join(
@@ -394,40 +431,45 @@ def claim_check_block(att: Any, item_id: str, check: Any, request_id: str, *, mo
     files はこの結果の根拠になったコード全体。あれば GitHub のインラインレビューの形に、なければ引用だけを出す。
     """
     head = f'<h4>{e(t("prof_claim_head"))}</h4>'
-    if mode != "off" and has_answer:
+    enabled = att.state.value in DECIDE_STATES
+    button_html = ""
+    if mode != "off" and has_answer and enabled:  # 今は使えない（採点後など）ときは出さない
         action = f"/ui/roster/{att.attempt_id}/claim-check/{item_id}"
-        enabled = att.state.value in DECIDE_STATES
-        head += (f'<form method="post" action="{e(action)}" class="claim-form">{hidden("request_id", request_id)}'
-                 f'{hidden("revision", att.revision)}<button type="submit" class="btn claim-check-run"'
-                 f'{"" if enabled else " disabled"}>{e(t("prof_claim_run"))}</button></form>')
-    out = [f'<div class="claim-check" data-item="{e(item_id)}"><div class="claim-check-head">{head}</div>']
+        button_html = (f'<form method="post" action="{e(action)}" class="claim-form">{hidden("request_id", request_id)}'
+                       f'{hidden("revision", att.revision)}<button type="submit" class="btn claim-check-run">'
+                       f'{e(t("prof_claim_run"))}</button></form>')
+    out = [f'<div class="claim-check" data-item="{e(item_id)}">']
+    tail: list[str] = []
+    counts = ""
     if not isinstance(check, dict):
-        out.append(f'<p class="claim-none hint">{e(t("prof_claim_off") if mode == "off" else t("prof_claim_none"))}</p>')
+        tail.append(f'<p class="claim-none hint">{e(t("prof_claim_off") if mode == "off" else t("prof_claim_none"))}</p>')
     elif check.get("outcome") != "ok":
-        out.append(f'<p class="claim-none hint">{e(t("prof_claim_unavailable"))}</p>')
+        tail.append(f'<p class="claim-none hint">{e(t("prof_claim_unavailable"))}</p>')
     else:
         live = check.get("mode") == "live"
         claims = check.get("claims") if isinstance(check.get("claims"), list) else []
         parts = _sort_claims(claims, files) if files else None
         if parts:
-            out.append(_contradicted_list(parts[0], f"cc-{item_id}"))
+            out.append(_contradicted_list(parts[0], f"cc-{item_id}", files))
         if claims:
-            out.append(_count_chips(claims, _first_comments(parts[0], f"cc-{item_id}") if parts else None))
+            counts = _count_chips(claims, _first_comments(parts[0], f"cc-{item_id}") if parts else None)
         meta = t("prof_claim_meta", model=check.get("model") or "?", when=jst(check.get("generated_at_utc")))
-        out.append(f'<details class="{"claim-live" if live else "claim-replayed"}"><summary>'
-                   f'{e(t("prof_claim_live" if live else "prof_claim_replayed"))}</summary>'
-                   f'<p class="claim-meta hint">{e(meta)}</p></details>')
+        tail.append(f'<details class="{"claim-live" if live else "claim-replayed"}"><summary>'
+                    f'{e(t("prof_claim_live" if live else "prof_claim_replayed"))}</summary>'
+                    f'<p class="claim-meta hint">{e(meta)}</p></details>')
         if not claims:
-            out.append(f'<p class="claim-none hint">{e(t("prof_claim_empty"))}</p>')
+            tail.append(f'<p class="claim-none hint">{e(t("prof_claim_empty"))}</p>')
         elif files:
-            out.append(claim_review(claims, files, answer, f"cc-{item_id}", parts))
+            tail.append(claim_review(claims, files, answer, f"cc-{item_id}", parts))
         else:
-            out.append("".join(_claim_html(c, answer) for c in claims))
+            tail.append("".join(_claim_html(c, answer) for c in claims))
+    out.append(f'<div class="claim-check-head">{head}{counts}{button_html}</div>')
+    out += tail
     out.append(f'<p class="claim-note hint">{e(t("prof_claim_note"))}</p></div>')
     return "".join(out)
 
 
-def _answer_peek(body: str, lines: int = 2) -> tuple[str, bool]:
+def _answer_peek(body: str, lines: int = 1) -> tuple[str, bool]:
     """答えの先頭の数行（空行は飛ばす）と、それより後ろがあるか。"""
     rows = [r for r in str(body).splitlines() if r.strip()]
     return "\n".join(rows[:lines]), len(rows) > lines or any(len(r) > 160 for r in rows[:lines])
@@ -464,12 +506,13 @@ def written_section(att: Any, review: dict, request_id: str, code: Mapping[str, 
                                       files=(code or {}).get(item_id) if shown_ok else None))
         action = f"/ui/roster/{att.attempt_id}/decision/{item_id}"
         extra = {"claim_check_sha256": str(check["result_sha256"])} if shown_ok and check.get("result_sha256") else {}
-        body.append(f'<div class="prof-decide-bar"><span class="prof-decide-label">'
+        sticky = " is-sticky" if att.state.value in DECIDE_STATES else ""
+        body.append(f'<div class="prof-decide-bar{sticky}"><span class="prof-decide-label">'
                     f'{e(t("prof_decide_label", item=t(WRITTEN_LABELS[item_id])))}</span>'
                     + _decide_buttons(action, att, request_id, extra, current, item["max"]) + "</div></section>")
         parts.append("".join(body))
     return (f'<section class="panel card" id="sec-written"><h2>{e(t("prof_written_head"))}</h2>'
-            f'<p class="hint prof-written-intro">{e(t("prof_written_intro"))}</p>{"".join(parts)}</section>')
+            f'{"".join(parts)}</section>')
 
 
 def _sec(key: str, heading: str, body: str) -> str:

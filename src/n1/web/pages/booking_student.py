@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.booking import service as booking
 from n1.web.components import advance_button, button, card, card_rows, chip, choice, choice_static, hint
 from n1.web.pages import common_stages
@@ -23,7 +23,7 @@ def format_name(fmt: str) -> str:
 
 
 def _pick_form(attempt_id: str, slots: list[booking.Slot], *, label: str, main: bool = True) -> str:
-    options = "".join(choice(slot_label(s), name="slot_id", value=s.slot_id, input_type="radio") for s in slots)
+    options = "".join(choice(slot_label(s), name="slot_id", value=s.slot_id, input_type="radio", required=True) for s in slots)
     return (f'<form method="post" action="/ui/attempts/{e(attempt_id)}/booking">'
             f'<div class="booking-choices">{options}</div>'
             f'{advance_button(label) if main else button(label)}</form>')
@@ -35,16 +35,22 @@ def not_yet_page() -> Raw:
 
 
 def pick_page(attempt_id: str, current: booking.Slot | None, open_slots: list[booking.Slot], *,
-              now: dt.datetime | None = None) -> Raw:
-    """空き枠から 1 つ選ぶ。予約があれば、開始前に限り付け替え・取り消しができる。"""
+              now: dt.datetime | None = None, finished: bool = False) -> Raw:
+    """空き枠から 1 つ選ぶ。予約があれば、開始前に限り付け替え・取り消しができる。
+
+    finished（採点の確定後）は、予約がなければ選ばせず、終わったことだけを伝える。
+    """
     parts: list[str] = []
+    if finished and current is None:
+        return Raw(common_stages.lead(t("booking_lead_finished"))
+                   + card(f'<p>{chip("ok", t("booking_chip_finished"))}</p>'))
     if current is not None:
         parts.append(f'<h3>{e(t("booking_your_slot"))}</h3>' + choice_static(slot_label(current), selected=True))
         if booking.can_change(current, now=now):
             if open_slots:
                 parts.append(_pick_form(attempt_id, open_slots, label=t("booking_change"), main=False))
             parts.append(f'<form method="post" action="/ui/attempts/{e(attempt_id)}/booking/cancel">'
-                         f'{button(t("booking_cancel"))}</form>')
+                         f'<button type="submit" class="btn btn-cancel">{e(t("booking_cancel"))}</button></form>')
         else:
             parts.append(hint(t("booking_started")))
         lead = common_stages.lead(t("booking_lead_booked"))
@@ -54,7 +60,7 @@ def pick_page(attempt_id: str, current: booking.Slot | None, open_slots: list[bo
     elif open_slots:
         parts.append(_pick_form(attempt_id, open_slots, label=t("booking_book")))
     else:
-        parts.append(hint(t("booking_no_slots")))
+        return Raw(common_stages.lead(t("booking_lead_no_slots")) + card(hint(t("booking_no_slots"))))
     return Raw(common_stages.lead(t("booking_lead_pick")) + card("".join(parts)))
 
 

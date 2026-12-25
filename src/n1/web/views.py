@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from n1.api.render import Raw, escape as e, join_raw  # noqa: F401
+from n1.web.render import Raw, escape as e, join_raw  # noqa: F401
 from n1.web.components import *  # noqa: F401,F403
 from n1.web.format import *  # noqa: F401,F403
 from n1.web.layout import *  # noqa: F401,F403

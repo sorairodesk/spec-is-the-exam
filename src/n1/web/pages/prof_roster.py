@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.web.components import card, chip, hint, stats
 from n1.web.format import state_label
 from n1.web.pages.prof_reasons import score_chip
@@ -22,7 +22,12 @@ def nav(*, exam_version_id: str | None = None, back: bool = False) -> str:
     if back:
         links.append(f'<a class="btn btn-small" href="/ui/roster">{e(t("prof_back"))}</a>')
     elif exam_version_id:
-        links.append(f'<a class="btn btn-small" href="/ui/points/{e(exam_version_id)}">{e(t("prof_tools_points"))}</a>')
+        href = f'/ui/points/{e(exam_version_id)}'
+        links.append(f'<a class="btn btn-small" href="{href}">{e(t("prof_tools_points"))}</a>')
+        # 狭い幅では、見出しの横のボタンをやめて「More」のメニューにしまう
+        menu = (f'<details class="list-tools tools-menu"><summary aria-label="{e(t("prof_more"))}">{e(t("prof_more"))}</summary>'
+                f'<div class="tools-body"><a class="btn btn-small" href="{href}">{e(t("prof_tools_points"))}</a></div></details>')
+        return f'<div class="list-tools tools-wide">{"".join(links)}</div>{menu}'
     return '<div class="list-tools">' + "".join(links) + "</div>" if links else ""
 
 
@@ -32,12 +37,21 @@ def next_step(row: dict) -> str:
     if state == "FINAL":
         return t("prof_next_done")
     if row.get("pending_count"):
-        return t("prof_next_decide", n=row["pending_count"])
+        n = row["pending_count"]
+        return t("prof_review_pending_one") if n == 1 else t("prof_review_pending", n=n)
     if state == "READY":
         return t("prof_next_finalize")
     if state == "ORAL_PENDING":
         return t("prof_next_ready")
     return t("prof_next_student")
+
+
+def _next_cell(row: dict) -> str:
+    """次の操作。確認する件が残っていれば、押せる主ボタンの見た目にする（行全体のリンクと同じ行き先）。"""
+    text = e(next_step(row))
+    if row["state"] != "FINAL" and row.get("pending_count"):
+        return f'<span class="btn btn-advance btn-small next-action">{text}</span>'
+    return text
 
 
 def summary_stats(rows: list[dict]) -> str:
@@ -95,7 +109,7 @@ def roster_table(rows: list[dict], *, sort: str, descending: bool, exam: str | N
             ("after", score_chip(r["after"])),
             ("total", score_chip(r["total"])),
             ("status", _status(r)),
-            ("next", e(next_step(r))),
+            ("next", _next_cell(r)),
         ]
         tds = "".join(f'<td class="c-{k}" data-label="{e(t(h[1]))}">{v}</td>' for (k, v), h in zip(cells, HEADERS))
         css = "row-link flagged" if r["flagged"] else "row-link"

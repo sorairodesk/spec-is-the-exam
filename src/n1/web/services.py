@@ -57,7 +57,7 @@ written・review・points・slides の 4 枠は、省くと本物のモジュー
 
 自動検出：`n1.specgate`・`n1.generation`・`n1.change`・`n1.mutation`・`n1.grading.{oral,quiz,grade,m9}` の
 モジュールがあれば、上の名前の属性を拾う。取り込みは `n1.specgate.intake` の関数と IntakeError を拾い、
-`Request` に `multipart` があれば `req.multipart()` をつなぐ。
+`req.multipart()` をつなぐ（Request は n1.api.router にあるが、web は api を import しない）。
 生成は `n1.specgate.generate` が接続の条件で、provider には `n1.generation.default_provider()` が返すものを
 渡す（None なら L3 が既定の provider を使う）。モジュールがなければ未接続。
 モジュールの中の import 失敗は隠さない（L1 の load_routers と同じ扱い）。
@@ -289,7 +289,6 @@ class Services:
     def detect(cls) -> "Services":
         spec_mod = _optional_module("n1.specgate")
         intake_mod = _optional_module("n1.specgate.intake")
-        router_mod = _optional_module("n1.api.router")
         gen_mod = _optional_module("n1.generation")
         change_mod = _optional_module("n1.change")
         mutation_mod = _optional_module("n1.mutation")
@@ -307,7 +306,7 @@ class Services:
             change=ChangeSlot(**{name: _callable(change_mod, name) for name in CHANGE_NAMES}),
             quiz=QuizSlot(**{name: _callable(mutation_mod, name) for name in QUIZ_NAMES}),
             grading=GradingSlot(**grading),
-            intake=_detect_intake(intake_mod, router_mod),
+            intake=_detect_intake(intake_mod),
             written=WrittenSlot.detect(),
             review=ReviewSlot.detect(),
             claims=ClaimsSlot.detect(),
@@ -319,11 +318,9 @@ class Services:
 INTAKE_NAMES = ("from_entries", "from_zip", "from_github")
 
 
-def _detect_intake(intake_mod, router_mod) -> IntakeSlot:
-    request_cls = getattr(router_mod, "Request", None) if router_mod is not None else None
-    multipart = None
-    if callable(getattr(request_cls, "multipart", None)):
-        multipart = lambda req: req.multipart()  # noqa: E731  Request のメソッドをそのまま呼ぶ
+def _detect_intake(intake_mod) -> IntakeSlot:
+    # web は api を import しない。Request（n1.api.router）の multipart() をそのまま呼ぶ口を、いつも付ける。
+    multipart = lambda req: req.multipart()  # noqa: E731
     error = getattr(intake_mod, "IntakeError", None) if intake_mod is not None else None
     if not (isinstance(error, type) and issubclass(error, BaseException)):
         error = None

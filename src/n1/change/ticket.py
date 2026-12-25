@@ -7,7 +7,7 @@
     {"variant": 変更点, "invariant": 維持点, "affected": ["R3", "AC8", ...],
      "options": [{"title": ..., "cost": ...} x3], "recommendation": 1〜3,
      "reason": 学生の決定と理由（R の ID を含む）, "cost": 選んだ案の代償}
-空欄と「なし」は M1（n1.specgate.decisions）と同じ規則で 422。parent_p1_sha と change_release_id はサーバーが付ける。
+空欄と「なし」は M1（n1.core.decisions）と同じ規則で 422。parent_p1_sha と change_release_id はサーバーが付ける。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from n1.contracts import AttemptState, Forbidden, InvalidRequest, NotFound, Revi
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
 from n1.core.manifest import get_exam_version
-from n1.specgate import decisions as m1
+from n1.core import decisions as m1
 
 OPERATION = "change.ticket"
 OPTION_COUNT = 3

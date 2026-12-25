@@ -148,7 +148,9 @@ fieldset { border: var(--border-hair) solid var(--line); border-radius: var(--ra
 }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice:hover { background: var(--surface-hover); border-color: var(--line-strong); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
 .choice:has(input:checked), .choice.is-selected { border-color: var(--accent-line); background: var(--accent-fill); font-weight: var(--weight-strong); }
+.choice:has(input[type="radio"]:not(:checked)) .choice-label::before { content: "\25CB\00a0"; color: var(--ink-subtle); }
 .choice:has(input:checked) .choice-label::before, .choice.is-selected .choice-label::before { content: "\2713\00a0"; }
 
 /* ---------------------------------------------------------------- 表 */
@@ -255,3 +257,14 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   table { display: block; overflow-x: auto; }
   .input, input[type="text"], input[type="url"], textarea, select { max-width: 100%; }
 }
+
+/* 第2回レビュー（共通）：デモの帯を薄く、状態の色は縁にも、見出しを軽く、左の欄に件数 */
+header.top { padding-top: var(--space-2); padding-bottom: var(--space-2); min-height: 0; }
+header.top .demo-note { font-size: var(--text-xs); }
+.badge, .chip { border: 1px solid transparent; box-sizing: border-box; }
+.status-pass, .chip-ok, .status-flag, .chip-warn, .status-missing, .chip-bad, .chip-info, .chip-violet { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+h1, h2 { font-weight: 500; }
+.nav-count { margin-left: auto; min-width: 1.6em; padding: 0 var(--space-3); text-align: center; font-size: var(--text-xs); line-height: 1.7;
+  border-radius: var(--radius-chip); background: var(--surface-control); color: var(--ink-muted); }
+.nav-link.on .nav-count { background: var(--on-accent); color: var(--accent); }
+@media (max-width: 800px) { .nav-count { display: none; } }

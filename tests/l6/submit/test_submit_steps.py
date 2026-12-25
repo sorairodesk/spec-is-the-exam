@@ -158,7 +158,10 @@ class RunsStepTest(Fixture):
             self.assertIn(label, page)
         self.assertNotIn(">Checked<", page)
         self.assertNotIn(">Failed<", page)
-        self.assertGreaterEqual(page.count(">Not checked<"), 4)
+        # 必須の確認は契約の実行だけ（出どころが分からないので他は「Not applicable」へ）。未実行のまま 0 件通過と出す
+        self.assertIn("0 of 1 required checks passed", page)
+        self.assertEqual(page.count(">Not checked<"), 1)
+        self.assertIn("Not applicable at this stage", page)
         self.assertIn("Fake run, not executed", page)  # スタブの契約 Run は runner=fake
 
     def test_github_main_is_checked_and_sha_shown_but_just_stays_not_checked(self):
@@ -190,7 +193,9 @@ class RunsStepTest(Fixture):
         self.assertEqual(page.count(">Defined (static)<"), 2)
         self.assertNotIn(">Missing<", page)
         self.assertNotIn(">Checked<", page)  # just setup・just run は実行していない
-        self.assertGreaterEqual(page.count(">Not checked<"), 3)
+        # 必須は契約の実行・justfile・recipe 2 件の 4 件。契約の実行が未実行なので 3 件通過
+        self.assertIn("3 of 4 required checks passed", page)
+        self.assertEqual(page.count(">Not checked<"), 1)
 
     def test_justfile_not_found_and_recipe_missing(self):
         page = self._runs_page_with({"kind": "zip", "justfile": False, "recipes": {"setup": False, "run": False}})
@@ -210,6 +215,26 @@ class RunsStepTest(Fixture):
         page = self._runs_page_with({"kind": "github", "ref": "main"})  # 結果の鍵がない
         self.assertNotIn(">Found<", page)
         self.assertNotIn(">Not found<", page)
+
+    def test_failed_and_pending_required_checks_are_never_hidden_under_not_applicable(self):
+        page = self._runs_page_with({"kind": "zip", "justfile": False, "recipes": {"setup": True, "run": False}})
+        shown, _, hidden = page.partition("Not applicable at this stage")
+        self.assertIn("1 of 4 required checks passed", page)
+        for text in (">Not found<", ">Missing<", "Contract run"):
+            self.assertIn(text, shown)
+            self.assertNotIn(text, hidden)
+        self.assertIn("Setup command (just setup)", hidden)
+        self.assertIn("Branch main", hidden)  # zip 提出には当てはまらない
+
+    def test_headline_is_green_only_when_every_required_check_passed(self):
+        rows = pages.required_checks(pages.runs_facts({"kind": "github", "ref": "main"}, {
+            "status": "ok", "result_json": json.dumps({"runner": "podman"})}))
+        self.assertIn("2 of 2 required checks passed", pages.runs_headline(rows))
+        self.assertIn("chip-ok", pages.runs_headline(rows))
+        failed = pages.required_checks(pages.runs_facts({"kind": "github", "ref": "dev"}, None))
+        self.assertIn("chip-bad", pages.runs_headline(failed))
+        pending = pages.required_checks(pages.runs_facts(None, None))
+        self.assertIn("chip-warn", pages.runs_headline(pending))
 
     def test_facts_pure_function(self):
         ok = {"status": "ok", "result_json": json.dumps({"runner": "podman"})}
@@ -387,7 +412,7 @@ class PrerequisitesTest(Fixture):
         page = self.student.get(self.path()).text
         self.assertNotIn("/decision", page)
         locked = self.student.get(f"/ui/attempts/{self.aid}/stack").text
-        self.assertIn("write it in step 1 first", locked)
+        self.assertIn("Locked. The answer can only be written before the code is submitted. Write it in step 1 first.", locked)
         self.assertNotIn("<textarea", locked)
 
 

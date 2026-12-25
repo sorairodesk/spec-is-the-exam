@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from n1.api.render import escape as e
+from n1.web.render import escape as e
 from n1.web.components import card, hint, panel
 from n1.web.strings import t
 

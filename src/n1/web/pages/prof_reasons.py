@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from n1.api.render import escape as e
+from n1.web.render import escape as e
 from n1.web.strings import t
 
 SUB_LABELS = {

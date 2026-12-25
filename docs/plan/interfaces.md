@@ -247,7 +247,7 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 
 - サーバー：標準ライブラリの WSGI（`wsgiref`）。`n1.api.app.make_app(config) -> WSGI callable`。起動は `python3 -m n1.api.serve --data ~/n1-data --port 8765`（threading の WSGI サーバー）。テストは WSGI 関数を直接呼ぶ（`n1.api.testing.Client`）。
 - ルーティング：L1 が `n1.api.router.Router`（`@router.get("/attempts/{attempt_id}")` の形、パス引数・JSON 本文・cookie を `Request` に入れ、`Response(status, json|html)` を返す）を作る。各層の `routes_*.py` は `router = Router()` を公開する。
-- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.api.render`（自動エスケープ付き）。重い SPA は使わない。
+- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.web.render`（自動エスケープ付き）。重い SPA は使わない。
 - セッションは `hmac` で署名した cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
 - `src/n1/api/app.py` は `ROUTERS = ["n1.api.routes_spec", "n1.api.routes_change", "n1.api.routes_grading", "n1.api.routes_ui"]` を、存在するものだけ読み込む。
 - テストは `unittest`。実行は `python3 tools/run_tests.py <層>`（L1 が作る。`src/` を `sys.path` に入れて `tests/<層>/` を discover する。例：`python3 /abs/path/tools/run_tests.py l1`）。`pyproject.toml` は依存なしのメタデータだけ、`uv.lock` は作らない。
@@ -525,7 +525,7 @@ CPU 上限（12/23 15:10 利用者の決定。30秒のまま変えない）：�
 - 確定の条件（L5）：FINAL の可否は1つの関数で決め、`review_view` は `can_finalize` と `finalize_blockers`（理由のコードの一覧。M9 の未分類は `m9_unclassified`）を返す。画面はこれを使う。
 - 改訂の再計算（L5）：RubricAmendment は承認時に、適用する鍵と対象の Attempt を固定する。先の改訂の再計算が終わるまで、後の改訂は再計算できない（409）。再計算 API と配点の PUT は §8 の `If-Match`・`X-Request-Id` に従う。`GET /attempts/{id}/prediction` も、成績と同じ適用済みの鍵で採点する。
 - M8 の source 別集計（L5）：`attempts` を消し、指標ごとの `n` と `median` だけを返す（§9.12 のとおり）。
-- 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `specgate.decisions` の公開関数にする（L4 の L3 への依存を、この1モジュールに限って認める）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
+- 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `core.decisions` の公開関数にする（元は specgate.decisions だったが、change から specgate への依存をなくすため core へ移した）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
 - P2 の仕様（L6）：`parent_spec_sha` は、凍結した P1 の `spec_sha` をサーバーが入れる。
 - 時間切れの再実行（L2、#56）：再実行は別の `run_id` を持ち、初回との対応を記録する。イメージは初回の Image ID に固定する。検収では再実行を切れるようにし、初回の時間切れを必ず結果に出す。12/23 15:10 に承認された（§9.13）。
 

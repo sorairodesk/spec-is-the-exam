@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from n1.api.deps import mutation_headers, open_db, require_user
-from n1.api.render import escape, join_raw, render
+from n1.web.render import escape, join_raw, render
 from n1.api.router import Request, Response, Router
 from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, StateConflict
 from n1.core import attempts, canonical
@@ -22,7 +22,7 @@ from n1.generation import (
 )
 from n1.specgate import GATE_LABEL, parse, run_gate
 from n1.specgate import assets as gate_assets
-from n1.specgate import decisions as m1
+from n1.core import decisions as m1
 from n1.specgate import m3, service, slides
 
 router = Router()

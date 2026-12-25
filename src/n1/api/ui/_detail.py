@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from n1.api.render import Raw, join_raw
+from n1.web.render import Raw, join_raw
 from n1.api.router import Request, Response
 from n1.api.ui import _common as common
+from n1.api.ui.prof_data import rubric_of_current_request
+from n1.api.ui.student_progress import done_stages
 from n1.contracts import Attempt, AttemptState, N1Error
 from n1.core.evidence import EvidenceError
 from n1.web import services as svc
@@ -152,7 +154,8 @@ def professor_grading_parts(req: Request, conn, services: svc.Services, att: Att
             parts.append(views.panel(slots_title, views.not_connected(t("nc_prof_inputs"))))
         else:
             parts.append(views.panel(slots_title, views.professor_inputs_form(
-                att, request_id, include_p2=state in common.P2_INPUT_STATES)))
+                att, request_id, include_p2=state in common.P2_INPUT_STATES,
+                rubric=rubric_of_current_request(att))))
 
     base = f"/ui/attempts/{att.attempt_id}"
     if state == AttemptState.ORAL_PENDING:
@@ -234,8 +237,10 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
 
     parts: list[str] = []
     if is_owner:
-        parts.append(common_stages.lead(t("student_detail_lead")))
-    parts.append(str(views.attempt_summary(att, viewer_role=viewer_role)))
+        parts.append(common_stages.lead(t(
+            "student_detail_lead_final" if att.state == AttemptState.FINAL else "student_detail_lead")))
+    parts.append(str(views.attempt_summary(att, viewer_role=viewer_role,
+                                           done=done_stages(req, conn, att) if is_owner else None)))
     if is_owner:
         parts.append(str(views.stage_entry(att.attempt_id, att.state.value)))
     if intake is not None:
@@ -343,7 +348,7 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
 
     # 版の一覧と、初稿・凍結版の並列表示
     parts.append(views.panel(t("detail_snapshots"), views.snapshots_table(snaps)))
-    labelled = [(t("detail_spec_of", phase=phase), spec) for phase, spec in stored_specs.items()]
+    labelled = [(t("detail_spec_of", phase=views.phase_label(phase)), spec) for phase, spec in stored_specs.items()]
     if labelled:
         parts.append(views.panel(t("detail_side_by_side"), views.spec_views(labelled)))
 

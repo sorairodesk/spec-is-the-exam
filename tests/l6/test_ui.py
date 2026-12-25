@@ -44,7 +44,7 @@ class LoginAndListTest(UiTest):
         self.assertIn(deps.COOKIE_NAME, student.cookies)
         page = student.get("/ui/")
         self.assertEqual(page.status, 200)
-        self.assertIn("<h1>Student</h1>", page.text)
+        self.assertIn("<h1>Your exam</h1>", page.text)
         aid = self.student_attempt(student)
         self.assertIn(f'href="/ui/attempts/{aid}"', page.text)
         self.assertIn("Before first draft", page.text)
@@ -52,8 +52,11 @@ class LoginAndListTest(UiTest):
     def test_professor_login_lists_course_attempts_and_release_slot(self):
         prof = self.login("professor")
         page = prof.get("/ui/").text
-        self.assertIn("<h1>Professor</h1>", page)
-        self.assertIn("Demo Student", page)
+        # 第2回レビュー：見出しは Exams、学生の表は Students の画面だけに置く（Exams からは「Review students」で進む）
+        self.assertIn("<h1>Exams</h1>", page)
+        self.assertIn("Review students", page)
+        self.assertNotIn("Demo Student", page)
+        self.assertIn("Demo Student", prof.get("/ui/roster").text)
         self.assertIn("Releasing the change card: Not connected", page)
 
     def test_switch_roles_inside_own_course(self):
@@ -62,10 +65,10 @@ class LoginAndListTest(UiTest):
         r = form_post(client, "/ui/switch", {"role": "professor"})
         self.assertEqual(r.status, 303)
         page = client.get("/ui/").text
-        self.assertIn("<h1>Professor</h1>", page)
-        self.assertIn(aid, page)
+        self.assertIn("<h1>Exams</h1>", page)
+        self.assertIn(aid, client.get("/ui/roster").text)
         form_post(client, "/ui/switch", {"role": "student"})
-        self.assertIn("<h1>Student</h1>", client.get("/ui/").text)
+        self.assertIn("<h1>Your exam</h1>", client.get("/ui/").text)
 
     def test_switch_without_login_is_401_page(self):
         r = form_post(Client(self.app), "/ui/switch", {"role": "professor"})
@@ -122,7 +125,7 @@ class DraftTest(UiTest):
         self.assertEqual(api["snapshots"][0]["spec_sha"], canonical.sha256(expected_doc))
         page = self.student.get(f"/ui/attempts/{self.aid}").text
         self.assertIn("authoring (Part 1) (current)", page)
-        self.assertIn("DRAFT0", page)
+        self.assertIn("First draft", page)
         self.assertIn(api["snapshots"][0]["spec_sha"][:12], page)
         self.assertIn("貸出期間を管理する", page)  # 初稿の本文が編集欄・並列表示に出る
 

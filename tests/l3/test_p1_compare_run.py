@@ -187,7 +187,7 @@ class P1CompareRunTest(P2Flow):
 
         def phases(page):
             import re
-            return re.findall(r"<td[^>]*>\s*P1\s*</td>", page)
+            return re.findall(r"<td[^>]*>\s*Part 1 \(frozen\)\s*</td>", page)
 
         student_page = self.student.get(f"/ui/attempts/{self.aid}").text
         prof_page = self.professor().get(f"/ui/attempts/{self.aid}").text

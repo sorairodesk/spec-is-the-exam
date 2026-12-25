@@ -82,7 +82,7 @@ class CssTest(unittest.TestCase):
 
 class LayoutTest(unittest.TestCase):
     def test_stage_bar_has_eight_steps(self):
-        from n1.api.render import Raw
+        from n1.web.render import Raw
 
         page = layout.layout("Title", Raw("<p>x</p>"), stage=3)
         bar = re.search(r'<ol class="stage-bar".*?</ol>', page, re.S)
@@ -90,7 +90,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<li\b", bar.group(0))), 8)
 
     def test_no_stage_bar_without_stage(self):
-        from n1.api.render import Raw
+        from n1.web.render import Raw
 
         page = layout.layout("Title", Raw("<p>x</p>"))
         self.assertNotIn('class="stage-bar"', page)
@@ -124,7 +124,7 @@ class SideNavTest(unittest.TestCase):
         return str(layout.side_nav(SimpleNamespace(role=role), path, stage, links))
 
     def test_professor_current_page(self):
-        for path, label in (("/ui/", "Exams"), ("/ui/points/x", "Students"), ("/ui/roster/a", "Students"), ("/ui/schedule", "Schedule")):
+        for path, label in (("/ui/", "Exams"), ("/ui/points/x", "Exams"), ("/ui/roster/a", "Students"), ("/ui/schedule", "Schedule")):
             current = re.findall(r'aria-current="page"><span>([^<]+)<', self.nav("professor", path))
             self.assertEqual(current, [label], path)
 

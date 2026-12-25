@@ -327,7 +327,7 @@ class StubDay3FlowTest(UiTest):
         page = self.page()
         self.assertIn("Fake run (fake)", page)
         self.assertIn("does not execute the student", page)
-        self.assertIn("P1 contract", page)
+        self.assertIn("Part 1 required checks", page)
         self.assertIn("worker", page)
         self.assertNotIn(SECRET_MARKER, page)  # 結果の中身（ケース・期待値）は出さない
 

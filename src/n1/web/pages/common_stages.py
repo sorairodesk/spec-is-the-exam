@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from n1.api.render import escape as e
+from n1.web.render import escape as e
 from n1.web.format import STATE_ORDER
 from n1.web.strings import t
 

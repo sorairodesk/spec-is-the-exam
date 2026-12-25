@@ -82,6 +82,38 @@ Tests:
 python3 tools/run_tests.py l1   # also l3, l5, l6; l2 and l4 need podman, and l3 uses it if the image exists
 ```
 
+## Walk through the demo
+
+Each demo login creates its own synthetic course with one professor and one student, so you can play both roles yourself. After logging in, use "Switch to professor view" and "Switch to student view" on the screens. The student home is titled "Your exam" and its "Next: ..." button leads to the next step; the last booking screen has "Next: Exam day". The professor side has three screens: Exams, Students and Schedule. The student table is on Students, and Point values opens from Exams. The app enforces the order of the main stages (Part 1, freeze, change request, Part 2, oral exam, finalize); some steps inside a stage are optional. Button names are the English labels on the screens.
+
+| # | Role | Do this | State after |
+| --- | --- | --- | --- |
+| 1 | Student | "Log in as a student". Write the spec and press "Save first draft", then "Save spec". | AUTHORING |
+| 2 | Student | Under "Why this stack?", write your reason and press "Save". Record a design decision with "Record the decision". | AUTHORING |
+| 3 | Student | Submit the code: press "Demo: use the stored artifact" (or paste, upload a folder or ZIP, or give a GitHub URL), then "Submit Part 1 and freeze". The "It runs" page shows what was checked. | FROZEN |
+| 4 | Professor | "Switch to professor view". On Exams (`/ui/`), press "Release change card ... to the class". | CHANGE_OPEN |
+| 5 | Student | "Switch to student view". Read the change card and press "Submit the impact prediction". | REVISING |
+| 6 | Student | "Write the change ticket" and press "Submit ticket". Revise the spec and code, upload the slides with "Upload the slides", then press "Submit the revision and freeze Part 2". | PREDICTING |
+| 7 | Student | Open "Quick check", answer one question per page, and press "Submit answers". Optionally book an oral slot with "Book". | ORAL_PENDING |
+| 8 | Professor | On Exams, press "Review students" to reach Students, then "Review N pending items" to open the student's page. Record the oral questions ("Record question 1", "Record question 2"), the quick-check free-text score ("Save Q4") and the professor slots ("Record the professor slots"). For each written answer, choose Right, Partly or Wrong; "Check claims against the code" shows the stored AI check first if you want it. | ORAL_PENDING |
+| 9 | Professor | Press "Mark ready" (or "Finish grading and mark it ready" on the student's page), then "Finalize" ("Finalize the grade"). | READY, then FINAL |
+
+The demo's AI check and generated code are stored files that are replayed, as described under Grading.
+
+## Code structure
+
+The code is plain Python with no package dependencies. [src/README.md](src/README.md) has the class diagrams, the state transitions and where to plug in a new runner or screen; a test checks that its diagrams match the code.
+
+```mermaid
+flowchart TD
+    browser["Browser"] --> api["api: routes and screens' handlers"]
+    api --> web["web: HTML pages"]
+    api --> logic["specgate, change, mutation, grading, booking"]
+    logic --> runner["runner: isolated test runs"]
+    logic --> core["core: canonical JSON, SQLite, Git evidence, state machine"]
+    runner --> core
+```
+
 ## Limits and known failures
 
 - **Load can change a score.** On a busy server, a correct answer once hit the 3-second case timeout (3001 ms) and lost points, and a run hit its 30-second CPU limit (`infra_error`). We added one rerun for timed-out cases. It has not been verified under load, and if load continues both attempts can fail.

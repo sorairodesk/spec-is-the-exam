@@ -29,7 +29,7 @@ def pick(req: Request) -> Response:
                                         stage=pages.PICK_STAGE)
         current = booking.current_reservation(conn, att.attempt_id)
         slots = booking.open_slots(conn, att.course_id)
-        main = pages.pick_page(att.attempt_id, current, slots)
+        main = pages.pick_page(att.attempt_id, current, slots, finished=att.state.value == "FINAL")
     return common.html_response(t("booking_pick_title"), main, user=user, stage=pages.PICK_STAGE)
 
 

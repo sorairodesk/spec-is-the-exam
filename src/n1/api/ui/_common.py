@@ -14,7 +14,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs
 
 from n1.api import deps
-from n1.api.render import Raw
+from n1.web.render import Raw
 from n1.api.router import Request, Response
 from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, N1Error, StateConflict
 from n1.core import attempts
@@ -95,7 +95,37 @@ def html_response(title: str, main: Any, *, user: Any = None, notice: str | None
     req = _CURRENT_REQUEST.get()
     return Response.html(
         views.layout(title, Raw(str(main)), user=user, notice=notice, stage=stage, stage_links=links,
-                     can_switch=can_switch_role(user), path=req.path if req is not None else ""), status)
+                     can_switch=can_switch_role(user), path=req.path if req is not None else "",
+                     nav_counts=_professor_nav_counts(req, user),
+                     done=_own_done_stages(req, user, links)), status)
+
+
+def _own_done_stages(req: Request | None, user: Any, links: Any) -> frozenset[int] | None:
+    """学生本人の Attempt の画面だけ、本当に終わった段階を返す（左の欄と上の線の完了印用）。ほかは None。"""
+    attempt_id = req.path_params.get("attempt_id") if req is not None else None
+    if links is None or not attempt_id or user is None:
+        return None
+    from n1.api.ui.student_progress import done_stages  # student_progress は _common を使う部品から import するため、ここで読む
+    with deps.open_db(req) as conn:
+        att = attempts.get_attempt(conn, attempt_id)
+        return done_stages(req, conn, att)
+
+
+def _professor_nav_counts(req: Request | None, user: Any) -> dict[str, int] | None:
+    """教授の左の欄に添える件数（試験の数、担当の学生の数）。数えられなければ出さない。"""
+    if req is None or user is None or getattr(user, "role", "") != "professor":
+        return None
+    try:
+        with deps.open_db(req) as conn:
+            exams = conn.execute(
+                "SELECT COUNT(*) FROM exam_versions v JOIN enrollments e ON e.course_id=v.course_id"
+                " AND e.user_id=? AND e.role='professor'", (user.user_id,)).fetchone()[0]
+            students = conn.execute(
+                "SELECT COUNT(*) FROM attempts a JOIN enrollments e ON e.course_id=a.course_id"
+                " AND e.user_id=? AND e.role='professor'", (user.user_id,)).fetchone()[0]
+    except Exception:  # 件数は飾り。数えられなくても画面は出す
+        return None
+    return {"exams": exams, "students": students}
 
 
 def read_form(req: Request) -> dict[str, list[str]]:

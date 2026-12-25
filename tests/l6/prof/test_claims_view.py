@@ -213,7 +213,8 @@ class ClaimsStatesTest(ClaimsViewBase):
     def test_run_button_disabled_outside_decide_states(self):
         att = SimpleNamespace(attempt_id="a1", revision=3, state=SimpleNamespace(value="AUTHORING"))
         html = page.claim_check_block(att, "stack_rationale", None, "r1", mode="replay", has_answer=True)
-        self.assertRegex(html, r'claim-check-run"\s+disabled')
+        # 第2回レビュー：押せないボタンは出さない（押せない「Check claims」を残さない）
+        self.assertNotIn("claim-check-run", html)
 
     def test_no_run_button_without_answer(self):
         att = SimpleNamespace(attempt_id="a1", revision=3, state=SimpleNamespace(value="FROZEN"))
@@ -345,9 +346,10 @@ class InlineReviewTest(ClaimsViewBase):
         self.assertIn("line 20", html)
         self.assertNotIn("Also cited: code/library_submission.py", html)
 
-    def test_header_shows_a_state_chip_and_the_intro_sentence(self):
+    def test_header_shows_a_state_chip_without_the_long_intro_sentence(self):
         html = self.page_html()
-        self.assertIn("The AI checks each claim against the code. You decide the score.", html)
+        # 第2回レビュー：最初の画面を低くするため、説明の段落は出さない
+        self.assertNotIn("The AI checks each claim against the code. You decide the score.", html)
         self.assertNotIn("State: ", html)
         self.assertRegex(html, r'class="prof-toprow"><span class="chip [^"]*">')
 

@@ -11,8 +11,9 @@ from typing import Any
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, N1Error
 from n1.grading.m9 import FLAG as M9_FLAG  # 区分の名前（値だけ。呼び出しは差し込み口を通す）
-from n1.grading.score import Pending, Q4_PART_LEVELS, display_half_up, score_json
+from n1.grading.score import Pending, Q4_PART_LEVELS, score_json
 from n1.web import services as svc
+from n1.web.format import level_options
 from n1.web.strings import t
 
 CHOICES = ("right", "partly", "wrong")
@@ -199,11 +200,6 @@ def input_fields(rubric, professor_inputs: dict) -> list[dict]:
         out.append({"key": key, "label": INPUT_LABELS[key], "options": level_options(levels),
                     "current": None if current is None else str(current)})
     return out
-
-
-def level_options(levels) -> list[tuple[str, str]]:
-    """段階（Fraction）を、フォームの値（"5/2"）と表示（"2.5"）の組にする。"""
-    return [(str(x), display_half_up(x).rstrip("0").rstrip(".")) for x in levels]
 
 
 Q4_OPTIONS = level_options(Q4_PART_LEVELS)

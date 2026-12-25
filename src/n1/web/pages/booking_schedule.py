@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from n1.api.render import Raw, escape as e
+from n1.web.render import Raw, escape as e
 from n1.booking import service as booking
 from n1.web.components import advance_button, button, field_label, hidden, hint, panel, select, text_input
 from n1.web.pages.booking_student import format_name
@@ -32,7 +32,7 @@ def _action_cell(slot: booking.Slot) -> str:
     if slot.is_booked or slot.had_reservation:
         return ""
     return (f'<form class="inline" method="post" action="/ui/schedule/slots/{e(slot.slot_id)}/delete">'
-            f'{button(t("booking_delete_slot"))}</form>')
+            f'<button type="submit" class="btn btn-cancel">{e(t("booking_delete_slot"))}</button></form>')
 
 
 def schedule_table(slots: Sequence[booking.Slot]) -> str:
@@ -74,7 +74,7 @@ def create_form(courses: Sequence[object]) -> str:
         field_label(t("booking_field_break"), "booking-break") + _with_id(text_input("break_minutes", value="5", kind="number"), "booking-break"),
         field_label(t("booking_field_zoom"), "booking-zoom") + _with_id(text_input("zoom_url", kind="url", maxlength=500), "booking-zoom"),
     ]
-    return ('<form class="booking-form" method="post" action="/ui/schedule/slots">'
+    return ('<form class="booking-form booking-form-schedule" method="post" action="/ui/schedule/slots">'
             + "".join(f'<div class="booking-field">{r}</div>' for r in rows)
             + advance_button(t("booking_create")) + "</form>")
 

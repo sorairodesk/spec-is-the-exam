@@ -6,6 +6,7 @@ import datetime
 import json
 from typing import Any
 
+from n1.grading.score import display_half_up
 from n1.web.strings import t
 
 JST = datetime.timezone(datetime.timedelta(hours=9), "JST")
@@ -45,3 +46,8 @@ def text_of(value: Any) -> str:
     if isinstance(value, (dict, list, tuple)):
         return json.dumps(value, ensure_ascii=False, sort_keys=True)
     return str(value)
+
+
+def level_options(levels) -> list[tuple[str, str]]:
+    """段階（Fraction）を、フォームの値（"5/2"）と表示（"2.5"）の組にする。"""
+    return [(str(x), display_half_up(x).rstrip("0").rstrip(".")) for x in levels]

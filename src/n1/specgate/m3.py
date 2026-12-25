@@ -13,7 +13,7 @@ from n1.contracts import AttemptState, InvalidRequest, NotFound
 from n1.core import attempts
 from n1.core.evidence import EvidenceError, EvidenceStore
 
-from . import decisions as m1
+from n1.core import decisions as m1
 from .trace_matrix import Matrix, load_ledger, matrix, render_traceability
 from .spec import parse
 

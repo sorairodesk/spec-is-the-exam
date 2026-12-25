@@ -326,7 +326,10 @@ class PublishedPointsTest(V2Base):
     def test_locked_after_publication(self):
         page = self.get("p1", "/ui/points/ev1").text
         self.assertIn("Locked", page)
-        self.assertRegex(page, r"<button[^>]*disabled>Save points")
+        # 第2回レビュー：押せない保存ボタンは出さず、数字だけを見せる
+        self.assertNotIn("Save points", page)
+        self.assertIn("Published \u00b7 Read-only", page)
+        self.assertNotRegex(page, r'<input[^>]*type="number"')
         fields = {"versions": "0", "behavior": "25", "spec": "15", "written": "20", "change": "15",
                   "quick_check": "10", "slides": "5", "oral": "10"}
         r = form_post(self.client("p1"), "/ui/points/ev1", fields)

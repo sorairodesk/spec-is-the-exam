@@ -16,7 +16,7 @@ from n1.generation import (
     check_allowed,
     phase_for_state,
 )
-from n1.specgate import decisions as m1
+from n1.core import decisions as m1
 
 GOOD = {"reason": "R3 の期間を一箇所で変えたい", "rejected_alternative": "画面にも14日を直書きする案", "cost": "専用の方針クラスが1つ増える"}
 

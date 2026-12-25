@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from n1.api.render import escape as e
+from n1.web.render import escape as e
 from n1.web.components import (advance_button, button, card, card_rows, chip, field_label, hidden, kv_table,
                                link_button, not_connected, readable, status_badge, text_input, textarea)
 from n1.web.pages import common_stages
@@ -33,12 +33,12 @@ def deadline_line(att: Any) -> str:
     return f'<p class="submit-deadline"><span>{e(t("submit_deadline"))}</span> <strong>{e(text)}</strong></p>'
 
 
-def summary_card(att: Any, what: str, status_chip: str, lead_key: str = "submit_lead_repo") -> str:
+def summary_card(att: Any, what: str, status_chip: str, lead_key: str = "submit_lead_repo", strip: str = "") -> str:
     """提出するもの、期限、状態を 1 枚にまとめる。"""
     deadline = jst(att.deadline_utc) if att.deadline_utc else t("submit_no_deadline")
     items = [(t("submit_what"), e(what)), (t("submit_deadline"), e(deadline)), (t("submit_status"), status_chip)]
     cells = "".join(f'<div class="submit-sum-item"><dt>{e(k)}</dt><dd>{v}</dd></div>' for k, v in items)
-    return common_stages.lead(t(lead_key)) + card(f'<dl class="submit-summary">{cells}</dl>')
+    return common_stages.lead(t(lead_key)) + strip + card(f'<dl class="submit-summary">{cells}</dl>')
 
 
 def _file_input(name: str, label: str, extra: str = "") -> str:
@@ -101,7 +101,7 @@ def repo_page(att: Any, request_id: str, *, demo_request_id: str, can_submit: bo
     what = t("submit_what_repo")
     if submitted:
         strip = common_stages.done_strip("", common_stages.next_button(att.attempt_id, _state(att), 1))
-        return summary_card(att, what, chip("ok", t("submit_repo_done"))) + strip
+        return summary_card(att, what, chip("ok", t("submit_repo_done")), strip=strip)
     if not can_submit:
         return (summary_card(att, what, chip("na", t("submit_repo_not_open")))
                 + card(link_button(t("submit_repo_back"), f"/ui/attempts/{attempt}")))
@@ -135,15 +135,34 @@ def static_row(label: str, found: bool | None, yes_key: str, no_key: str) -> str
     return f'<span class="submit-run-name">{e(label)}</span>{chip(kind, text)}'
 
 
-def _count_chips(statuses: list[str]) -> str:
-    """確かめた結果の件数（Checked・Failed・Not checked）を札で並べる。0 件の札は出さない。"""
-    out = []
-    for kind, key, status in (("ok", "submit_runs_count_ok", CHECKED), ("bad", "submit_runs_count_failed", FAILED),
-                              ("na", "submit_runs_count_na", NOT_CHECKED)):
-        n = statuses.count(status)
-        if n:
-            out.append(chip(kind, t(key, n=n)))
-    return '<p class="submit-counts">' + "".join(out) + "</p>"
+def required_checks(facts: dict) -> list[tuple[str, str, str, str]]:
+    """この段階で必ず確かめる項目（名前、状態、補足、種類）。契約の実行は常に入れ、GitHub 由来で分かった項目も入れる。
+
+    まだ実行していない項目も入れる。Not applicable に隠さない。
+    """
+    rows = [(t("submit_runs_contract"), facts["contract"], facts["contract_detail"], "contract")]
+    if facts["branch"] != NOT_CHECKED:
+        rows.insert(0, (t("submit_runs_branch"), facts["branch"], facts["branch_detail"], "branch"))
+    for key, label in (("justfile", "submit_runs_justfile"), ("recipe_setup", "submit_runs_recipe_setup"),
+                       ("recipe_run", "submit_runs_recipe_run")):
+        if facts.get(key) is not None:
+            rows.append((t(label), CHECKED if facts[key] else FAILED, "", key))
+    return rows
+
+
+def _required_row(label: str, status: str, detail: str, key: str) -> str:
+    if key == "justfile":
+        return static_row(label, status == CHECKED, "submit_runs_found", "submit_runs_not_found")
+    if key.startswith("recipe"):
+        return static_row(label, status == CHECKED, "submit_runs_defined_static", "submit_runs_missing")
+    return run_row(label, status, detail)
+
+
+def runs_headline(rows: list[tuple[str, str, str, str]]) -> str:
+    """見出しの札：「N of M required checks passed」。全部通れば緑、失敗があれば赤、未実行が残れば黄。"""
+    passed = sum(1 for r in rows if r[1] == CHECKED)
+    kind = "ok" if passed == len(rows) else ("bad" if any(r[1] == FAILED for r in rows) else "warn")
+    return chip(kind, t("submit_runs_headline", n=passed, m=len(rows)))
 
 
 def runs_page(att: Any, facts: dict | None) -> str:
@@ -152,32 +171,20 @@ def runs_page(att: Any, facts: dict | None) -> str:
         return (summary_card(att, t("submit_what_repo"), chip("warn", t("submit_runs_not_submitted")), "submit_lead_runs_wait")
                 + card(link_button(t("submit_runs_go_submit"), f"/ui/attempts/{e(att.attempt_id)}/submit")))
 
-    def flag(found: bool | None, yes: str, no: str) -> str:
-        return NOT_CHECKED if found is None else (yes if found else no)
-
-    # 確かめた項目（just setup・just run は実行する仕組みがないので、別の欄に置く）
-    shown = [
-        run_row(t("submit_runs_branch"), facts["branch"], facts["branch_detail"]),
-        static_row(t("submit_runs_justfile"), facts.get("justfile"), "submit_runs_found", "submit_runs_not_found"),
-        static_row(t("submit_runs_recipe_setup"), facts.get("recipe_setup"),
-                   "submit_runs_defined_static", "submit_runs_missing"),
-        static_row(t("submit_runs_recipe_run"), facts.get("recipe_run"),
-                   "submit_runs_defined_static", "submit_runs_missing"),
-        run_row(t("submit_runs_contract"), facts["contract"], facts["contract_detail"]),
-    ]
-    hidden_rows = [run_row(t("submit_runs_setup"), NOT_CHECKED), run_row(t("submit_runs_run"), NOT_CHECKED)]
-    statuses = [facts["branch"], facts["contract"],
-                flag(facts.get("justfile"), CHECKED, FAILED),
-                flag(facts.get("recipe_setup"), CHECKED, FAILED), flag(facts.get("recipe_run"), CHECKED, FAILED),
-                NOT_CHECKED, NOT_CHECKED]
+    rows = required_checks(facts)
+    required_keys = {r[3] for r in rows}
+    # この段階で当てはまらない項目（理由つき）。just setup・just run は実行する仕組みがない。
+    na = [(t(label), t("submit_runs_na_upload")) for key, label in (
+        ("branch", "submit_runs_branch"), ("justfile", "submit_runs_justfile"),
+        ("recipe_setup", "submit_runs_recipe_setup"), ("recipe_run", "submit_runs_recipe_run"))
+        if key not in required_keys]
+    na += [(t("submit_runs_setup"), t("submit_runs_na_no_runner")), (t("submit_runs_run"), t("submit_runs_na_no_runner"))]
     intro = f'<p class="hint">{e(t("submit_runs_intro"))}</p>'
-    if any(x != NOT_CHECKED for x in statuses[:5]):
-        out = card(intro + _count_chips(statuses) + card_rows(shown), cls="submit-runs")
-        more_rows = hidden_rows
-    else:  # 何も確かめていないときは、札の羅列を出さず、1 文と折りたたみだけにする
-        out = card(intro + f'<p>{chip("na", t("submit_runs_none_checked"))}</p>', cls="submit-runs")
-        more_rows = shown + hidden_rows
-    more = f'<details class="card submit-runs"><summary>{e(t("submit_runs_more"))}</summary>{card_rows(more_rows)}</details>'
+    out = card(f'<p class="submit-counts">{runs_headline(rows)}</p>' + intro
+               + card_rows([_required_row(*r) for r in rows]), cls="submit-runs")
+    na_rows = [f'<span class="submit-run-name">{e(n)}</span><span class="submit-detail">{e(why)}</span>' for n, why in na]
+    more = (f'<details class="card submit-runs submit-na"><summary>{e(t("submit_runs_na_title"))}</summary>'
+            f'{card_rows(na_rows)}</details>')
     if facts["commit"]:
         more = (str(kv_table([(t("submit_runs_commit"), f'<span class="mono">{e(facts["commit"])}</span>')])) + more)
         more = f'<div class="submit-secondary">{more}</div>'
@@ -272,7 +279,6 @@ def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bo
     """5 段階目。code_done は P2 のコードを提出（凍結）済みであること。P2 の仕様、main の再提出（P2）、発表用スライドの PDF。変更票が先（interfaces §9.10）。"""
     attempt = e(att.attempt_id)
     status = chip("ok", t("submit_repo_done")) if code_done else chip("warn", t("submit_status_open"))
-    head = summary_card(att, t("submit_what_again"), status, "submit_lead_again")
     spec_block = spec_card(att, request_id, spec, save_connected=spec_connected) if spec_open else ""
     title = lambda key: f'<p class="card-title">{e(t(key))}</p>'  # noqa: E731
 
@@ -322,4 +328,5 @@ def again_page(att: Any, request_id: str, *, demo_request_id: str, code_open: bo
     if code_done:
         strip = common_stages.done_strip("", common_stages.next_button(att.attempt_id, _state(att), 5),
                                          t("submit_again_waiting"))
-    return head + strip + card(code) + card(slides_body) + spec_block
+    head = summary_card(att, t("submit_what_again"), status, "submit_lead_again", strip=strip)
+    return head + card(code) + card(slides_body) + spec_block

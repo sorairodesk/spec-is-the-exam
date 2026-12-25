@@ -71,3 +71,18 @@ textarea, .input { box-sizing: border-box; max-width: 100%; }
   .rule-pair { margin: var(--space-4) 0; gap: var(--space-4); }
   .stage-next { margin: var(--space-4) 0; gap: var(--space-3); }
 }
+
+/* 25 Quick check（提出済み）：出した答えを読むだけで並べる */
+.quick-review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-5); margin-top: var(--space-5); }
+.quick-review { margin: 0; }
+.quick-review dt { font-weight: var(--weight-strong); margin-top: var(--space-4); overflow-wrap: anywhere; }
+.quick-review dd { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quick-submitted { color: var(--ink-muted); font-size: var(--text-sm); }
+
+/* 27 Attempt overview：学生向けの 8 段階。終わった段階だけ緑 */
+.panel ol.steps li.done, .home-card ol.steps li.done { color: var(--ok); border-color: var(--ok); }
+.attempt-history { margin-top: var(--space-5); }
+.attempt-history > summary { cursor: pointer; color: var(--ink-muted); }
+.panel ol.steps + table, .panel ol.steps + .kv { margin-top: var(--space-5); }
+.home-card ol.steps { margin: var(--space-5) 0; }
+.home-task { margin: 0 0 var(--space-5); color: var(--ink-muted); }

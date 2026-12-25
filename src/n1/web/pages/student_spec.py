@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from n1.api.render import Raw, escape as e, join_raw
+from n1.web.render import Raw, escape as e, join_raw
 from n1.web.components import (
     advance_button, button, field_label, hidden, hint, not_connected, status_badge, table, textarea,
 )

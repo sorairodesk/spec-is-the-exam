@@ -300,7 +300,7 @@ class TicketModuleTest(TicketBase):
         self.assertIn("変更票", attempts.missing_evidence(self.conn, "a2", attempts.AttemptState.PREDICTING))
 
     def test_decisions_public_validation_names(self):
-        from n1.specgate import decisions
+        from n1.core import decisions
         self.assertTrue(decisions.is_empty_value("なし"))
         self.assertEqual(decisions.unknown_requirement_refs("R3 と R99", {"R3"}), ["R99"])
         self.assertEqual(decisions.normalize_text(" ＡＢ "), "ab")

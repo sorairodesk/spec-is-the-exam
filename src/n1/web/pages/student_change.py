@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from n1.api.render import Raw, escape as e, join_raw
+from n1.web.render import Raw, escape as e, join_raw
 from n1.web.components import button, chip, hidden, hint, not_connected
 from n1.web.display_en import student_text as en
 from n1.web.format import jst

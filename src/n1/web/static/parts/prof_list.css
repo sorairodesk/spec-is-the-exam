@@ -101,3 +101,26 @@ details.fold table { overflow-wrap: anywhere; }
 .stat-alert { color: var(--danger); }
 .stat-calm { color: var(--ink-muted); }
 .no-score { color: var(--ink-muted); }
+
+/* 第2回レビュー（教授側 P2） */
+.exam-links .btn-advance { order: -1; }
+.page-tags { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: calc(-0.4em) 0 var(--space-4); }
+.points-card.is-locked { max-width: 640px; }
+.prof-points-grid td.num, .prof-points-grid td.points-cell { text-align: right; }
+.points-value { font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); }
+.prof-points-grid tr:last-child th, .prof-points-grid tr:last-child td.num { font-weight: var(--weight-strong); }
+.roster-table td.c-next .next-action { white-space: nowrap; }
+.roster-table td.c-next .btn-advance { pointer-events: none; }
+.tools-menu { display: none; }
+@media (max-width: 800px) {
+  .list-tools.tools-wide { display: none; }
+  .tools-menu { display: block; }
+  .tools-menu > summary { list-style: none; cursor: pointer; min-height: var(--size-control); display: flex; align-items: center; padding: 0 var(--space-5);
+    color: var(--ink-muted); border-radius: var(--radius-control); background: var(--surface-control); font-size: var(--text-sm); }
+  .tools-menu > summary::-webkit-details-marker { display: none; }
+  .tools-menu .tools-body { position: absolute; right: 0; top: calc(100% + var(--space-2)); z-index: 20; padding: var(--space-4);
+    background: var(--surface-panel); border: var(--border-hair) solid var(--line-strong); border-radius: var(--radius-card); box-shadow: var(--shadow-pop); }
+  .tools-menu { top: calc(var(--space-5) + 0.35em); }
+  .roster-table td.c-total::before { content: "Total: "; color: var(--ink-subtle); font-weight: var(--weight-normal); }
+}
+.prof-final { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }

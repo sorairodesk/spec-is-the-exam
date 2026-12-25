@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from n1.api.render import Raw, escape as e, join_raw
+from n1.web.render import Raw, escape as e, join_raw
 from n1.web.components import advance_button, button, hidden, hint, not_connected, select
 from n1.web.display_en import staff_text
-from n1.web.format import jst
+from n1.web.format import jst, level_options
 from n1.web.pages.prof_reasons import reason_text, score_label as score_text
 from n1.web.pages.student_change import MAX_REASON_CHARS  # noqa: F401  (再エクスポート用)
 from n1.web.services import get
@@ -186,18 +186,12 @@ def _fields_for(rubric: Any) -> list[tuple[str, str, Any, bool]]:
     """試験の rubric が持つ枠だけを、rubric の段階で出す。rubric が分からなければ v1 の固定の表。"""
     if rubric is None:
         return list(PROFESSOR_FIELDS)
-    from n1.api.ui.prof_data import level_options
-
     available = rubric.professor_fields()
     return [(name, label_key, tuple(level_options(available[name])), is_p2)
             for name, label_key, _levels, is_p2 in PROFESSOR_FIELDS if name in available]
 
 
 def professor_inputs_form(att: Any, request_id: str, *, include_p2: bool, rubric: Any = None) -> Raw:
-    if rubric is None:  # 呼び出し側が渡さないときは、今のリクエストの試験から読む（v2 の欄と段階を出すため）
-        from n1.api.ui.prof_data import rubric_of_current_request
-
-        rubric = rubric_of_current_request(att)
     rows = []
     for name, label_key, levels, is_p2 in _fields_for(rubric):
         if is_p2 and not include_p2:

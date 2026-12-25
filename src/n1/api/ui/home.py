@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from n1.api.deps import current_user, open_db
-from n1.api.render import Raw
+from n1.web.render import Raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.api.ui import _detail as detail_tools
 from n1.api.ui import prof_data
+from n1.api.ui.student_progress import done_stages
+from n1.core import attempts
 from n1.web import services as svc
 from n1.web import views
 from n1.web.pages import prof_home
@@ -72,20 +74,14 @@ def home(req: Request) -> Response:
                 "SELECT attempt_id, state, revision, deadline_utc FROM attempts WHERE student_id=? ORDER BY attempt_id",
                 (user.user_id,),
             ).fetchall()
-            main = str(views.student_attempts(rows))
-            return common.html_response(t("home_title_student"), main, user=user)
+            done = {r["attempt_id"]: done_stages(req, conn, attempts.get_attempt(conn, r["attempt_id"])) for r in rows}
+            main = str(views.student_attempts(rows, done))
+            return common.html_response(t("student_home_title"), main, user=user)
 
-        rows = conn.execute(
-            "SELECT a.attempt_id, a.state, a.revision, a.deadline_utc, u.display_name AS student_name"
-            " FROM attempts a JOIN enrollments e ON e.course_id=a.course_id AND e.user_id=? AND e.role='professor'"
-            " JOIN users u ON u.user_id=a.student_id ORDER BY a.attempt_id",
-            (user.user_id,),
-        ).fetchall()
         exam_versions = professor_exam_versions(conn, user.user_id)
         change = svc.for_ctx(req.ctx).change
-        main = prof_home.intro() + str(prof_home.exam_cards(
+        main = prof_home.intro(released=all(r["release"] for r in exam_versions) and bool(exam_versions)) + str(prof_home.exam_cards(
             exam_versions, release_connected=change.release is not None, request_id=common.new_request_id()))
-        main += views.card(f'<h2>{e(t("prof_home_students_head"))}</h2>{prof_home.student_rows(rows)}')
         main += (f'<details class="card fold"><summary><span class="fold-title">{e(t("panel_m9"))}</span></summary>'
                  f'{home_m9(conn, svc.for_ctx(req.ctx), exam_versions)}</details>')
         return common.html_response(t("home_title_professor"), main, user=user)

@@ -6,7 +6,7 @@ import dataclasses
 from typing import Any
 
 from n1.api.deps import open_db, require_user
-from n1.api.render import Raw, join_raw
+from n1.web.render import Raw, join_raw
 from n1.api.router import Request, Response, Router
 from n1.api.ui import _common as common
 from n1.contracts import AttemptState, InvalidRequest, StateConflict
@@ -123,7 +123,8 @@ def change_view(req: Request) -> Response:
         # 済んだことと、次にすること（最初の範囲に 1 つだけ置く）
         if open_now:
             nxt = f'<a class="btn btn-advance" href="#prediction">{e(t("student_rule_next_predict"))}</a>'
-            parts.append(f'<p class="stage-next"><span class="hint">{e(t("student_rule_intro"))}</span>{nxt}</p>')
+            strip = f'<p class="stage-next stage-done"><span class="hint">{e(t("student_rule_intro"))}</span>{nxt}</p>'
+            parts.insert(1, strip)  # 次へのボタンは、他の段階と同じ「リードの直下の右」に置く
         elif att.state != AttemptState.CHANGE_OPEN:
             done = [views.chip("ok", t("student_rule_done_prediction"))]
             if ticket is not None:
@@ -132,7 +133,7 @@ def change_view(req: Request) -> Response:
             else:
                 nxt = (f'<a class="btn btn-advance" href="/ui/attempts/{attempt}/ticket">{e(t("student_rule_next_ticket"))}</a>'
                        if att.state == AttemptState.REVISING and is_owner else "")
-            parts.append(f'<p class="stage-next stage-done">{"".join(done)}{nxt}</p>')
+            parts.insert(1, f'<p class="stage-next stage-done">{"".join(done)}{nxt}</p>')
         if card:
             parts.append(views.change_examples(card))
         if open_now:

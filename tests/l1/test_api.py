@@ -7,7 +7,7 @@ import unittest
 from n1.api.app import Config, make_app
 from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterialsError
 from n1.api.deps import sign_session, verify_session
-from n1.api.render import Raw, render
+from n1.web.render import Raw, render
 from n1.api.router import Response, Router
 from n1.api.testing import Client
 from n1.core import canonical, manifest
