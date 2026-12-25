@@ -17,7 +17,7 @@ from n1.api.ui.student_progress import done_stages
 from n1.contracts import Attempt, AttemptState, N1Error
 from n1.core.evidence import EvidenceError
 from n1.web import services as svc
-from n1.web import views
+from n1.web import spec_compare, views
 from n1.web.pages import common_stages
 from n1.web.format import jst
 from n1.web.ja_en import error_text
@@ -129,7 +129,8 @@ def professor_grading_parts(req: Request, conn, services: svc.Services, att: Att
             view = grading.grade_view(grading.current_grade(
                 conn, att.attempt_id, resolver=common.resolver(req), machine_inputs=common.machine_inputs(req)))
             trace, trace_note = p1_trace(conn, services, att.attempt_id)
-            parts.append(views.panel(grade_title, views.professor_grade(view, final, trace=trace, trace_note=trace_note)))
+            parts.append(views.panel(grade_title, views.professor_grade(view, final, trace=trace, trace_note=trace_note,
+                                                                    texts=stored_rule_texts(req, conn, att.attempt_id))))
         except N1Error as exc:
             parts.append(views.panel(grade_title, error_note(exc)))
 
@@ -213,6 +214,24 @@ def latest_gate(conn, attempt_id: str) -> dict | None:
     out["dictionary_version"] = row["dictionary_version"]
     out["created_at_utc"] = row["created_at_utc"]
     return out
+
+
+def stored_rule_texts(req: Request, conn, attempt_id: str) -> dict[str, str]:
+    """保存済みの Part 1 の仕様から {決まりの番号: 短い文}。読めなければ空（画面は番号だけを出す）。"""
+    snap = conn.execute("SELECT git_ref FROM snapshots WHERE attempt_id=? AND phase='P1'", (attempt_id,)).fetchone()
+    spec = read_spec(req, snap["git_ref"]) if snap is not None else None
+    return spec_compare.rule_texts(spec) if isinstance(spec, dict) else {}
+
+
+def version_compare_view(stored_specs: dict) -> Raw:
+    """保存済みの Part 1 と Part 2 の仕様を比べる。版が足りないとき、読めない版があるときの表示も返す。"""
+    p1, p2 = stored_specs.get("P1"), stored_specs.get("P2")
+    if p2 is None:
+        return views.version_compare(None, single=views.phase_label("P1" if p1 is not None else next(iter(stored_specs), None)))
+    if not isinstance(p1, dict) or not isinstance(p2, dict):
+        return views.version_compare(None, unreadable=True)
+    return views.version_compare(spec_compare.compare_specs(p1, p2),
+                                 before=views.phase_label("P1"), after=views.phase_label("P2"))
 
 
 def artifacts(conn, attempt_id: str) -> list:
@@ -321,7 +340,7 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
             (att.attempt_id,),
         ).fetchone()
         if pred is not None:
-            body += f"<h3>{e(t('detail_submitted_prediction'))}</h3>" + str(views.prediction_summary(pred))
+            body += f"<h3>{e(t('detail_submitted_prediction'))}</h3>" + str(views.prediction_summary(pred, stored_rule_texts(req, conn, att.attempt_id)))
         elif state == AttemptState.CHANGE_OPEN:
             body += f'<p class="hint">{e(t("detail_prediction_hint"))}</p>'
         parts.append(views.panel(t("detail_card_and_prediction"), Raw(body)))
@@ -346,11 +365,13 @@ def detail(req: Request, conn, user, att: Attempt, *, is_owner: bool, is_prof: b
     if runs:
         parts.append(views.panel(t("detail_runs"), views.runs_table(runs)))
 
-    # 版の一覧と、初稿・凍結版の並列表示
+    # 版の比較（変わった決まりだけ）、版の一覧、初稿・凍結版の並列表示（折りたたみ）
+    parts.append(views.panel(t("vc_title"), version_compare_view(stored_specs)))
     parts.append(views.panel(t("detail_snapshots"), views.snapshots_table(snaps)))
     labelled = [(t("detail_spec_of", phase=views.phase_label(phase)), spec) for phase, spec in stored_specs.items()]
     if labelled:
-        parts.append(views.panel(t("detail_side_by_side"), views.spec_views(labelled)))
+        parts.append(f'<details class="panel card full-versions" data-vc-full><summary>{e(t("vc_full"))}</summary>'
+                     f'{views.spec_views(labelled)}</details>')
 
     title = t("student_detail_title")
     return common.html_response(title, join_raw(parts), user=user, notice=notice)

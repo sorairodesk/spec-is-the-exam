@@ -7,6 +7,7 @@ from typing import Any, Iterable, Mapping
 
 from n1.web.render import Raw, escape as e
 from n1.web.components import card, chip, kv_table, readable, link_button, link_table, state_steps, table
+from n1.web import spec_compare
 from n1.web.pages import common_stages
 from n1.web.pages.student_progress import completed_stages
 from n1.web.format import jst, pretty_json, short, state_label
@@ -140,19 +141,109 @@ def phase_label(phase: str | None) -> str:
 
 
 def snapshots_table(snaps: list[Any]) -> Raw:
-    """保存した版の一覧。内部の ID の列は表に出さず、折りたたみの中に置く。"""
+    """保存した版の一覧。版の名前と受け取った時刻だけを表に出し、SHA と内部の ID は折りたたみの中に置く。"""
     if not snaps:
         return Raw(f"<p>{e(t('attempts_no_snapshots'))}</p>")
-    rows = [
-        [e(phase_label(s["phase"])), e(short(s["spec_sha"])), e(short(s["code_sha"])),
-         e(short(s["student_test_sha"])), e(jst(s["created_at_utc"]))]
-        for s in snaps
-    ]
-    main = table([t("attempts_snap_phase"), t("attempts_snap_spec"), t("attempts_snap_code"),
-                  t("attempts_snap_test"), t("attempts_snap_received")], rows, mono_cols=(1, 2, 3))
-    ids = table([t("attempts_snap_phase"), t("attempts_snap_id")],
-                [[e(phase_label(s["phase"])), e(s["snapshot_id"])] for s in snaps], mono_cols=(1,))
-    return Raw(str(main) + f'<details><summary>{e(t("attempts_snap_ids"))}</summary>{ids}</details>')
+    rows = [[e(phase_label(s["phase"])), e(jst(s["created_at_utc"]))] for s in snaps]
+    main = table([t("attempts_snap_phase"), t("attempts_snap_received")], rows)
+    tech = table(
+        [t("attempts_snap_phase"), t("attempts_snap_id"), t("attempts_snap_spec"), t("attempts_snap_code"),
+         t("attempts_snap_test")],
+        [[e(phase_label(s["phase"])), e(s["snapshot_id"]), e(short(s["spec_sha"])), e(short(s["code_sha"])),
+          e(short(s["student_test_sha"]))] for s in snaps], mono_cols=(1, 2, 3, 4))
+    return Raw(str(main) + f'<details data-snapshot-tech><summary>{e(t("attempts_snap_tech"))}</summary>{tech}</details>')
+
+
+# ---------------------------------------------------------------- 仕様の版の比較
+
+def _marked(parts: Iterable[tuple[str, bool]], tag: str) -> str:
+    """変わった箇所を <del>・<ins> で囲む（色だけに頼らず、取り消し線と下線で示す）。"""
+    return "".join(f"<{tag}>{e(text)}</{tag}>" if changed else e(text) for text, changed in parts)
+
+
+def _field_value(field: str, value: str) -> str:
+    if field == "stability":
+        try:
+            return t(f"spec_stability_{value}")
+        except KeyError:
+            return value
+    return value or "—"
+
+
+def _segment_html(seg: Any) -> str:
+    if seg.kind == spec_compare.REPLACE:
+        return (f'<p class="vc-pair" data-vc-pair><span class="vc-before" data-vc-before><del>{e(seg.before)}</del></span>'
+                f'<span class="vc-arrow" aria-hidden="true">&rarr;</span>'
+                f'<span class="vc-after" data-vc-after><ins>{e(seg.after)}</ins></span></p>')
+    if seg.kind == spec_compare.INSERT:
+        return (f'<p class="vc-note" data-vc-added><span class="vc-tag">+ {e(t("vc_seg_added"))}</span> '
+                f'<ins>{e(seg.after)}</ins></p>')
+    if seg.kind == spec_compare.DELETE:
+        return (f'<p class="vc-note" data-vc-removed><span class="vc-tag">&minus; {e(t("vc_seg_removed"))}</span> '
+                f'<del>{e(seg.before)}</del></p>')
+    if seg.field == "details":
+        return f'<p class="vc-note"><strong>{e(t("vc_field_details"))}.</strong> {e(t("vc_field_details_hint"))}</p>'
+    return (f'<p class="vc-field" data-vc-field="{e(seg.field)}"><span class="vc-tag">{e(t(f"vc_field_{seg.field}"))}</span> '
+            f'<del>{e(_field_value(seg.field, seg.before))}</del> <span aria-hidden="true">&rarr;</span> '
+            f'<ins>{e(_field_value(seg.field, seg.after))}</ins></p>')
+
+
+def _change_html(c: Any) -> str:
+    kind = t("vc_kind_rule" if c.kind == spec_compare.RULE else "vc_kind_check")
+    status = t(f"vc_status_{c.status}")
+    head = (f'<p class="vc-head"><span class="vc-status" data-vc-status>{e(status)}</span> '
+            f'<span class="vc-kind">{e(kind)}</span> <small class="vc-ref" data-vc-ref>{e(c.ref)}</small></p>')
+    if c.status == spec_compare.CHANGED:
+        before_parts, after_parts = spec_compare.inline_parts(c.before_text, c.after_text)
+        segments = sorted(c.segments, key=lambda s: s.kind != spec_compare.REPLACE)  # 前 → 後の対を先に出す
+        has_text_change = any(s.kind != spec_compare.FIELD for s in segments)
+        body = "".join(_segment_html(s) for s in segments if not (s.field == "details" and has_text_change))
+        body += (f'<dl class="vc-text"><dt>{e(t("vc_before"))}</dt><dd data-vc-text-before>{_marked(before_parts, "del")}</dd>'
+                 f'<dt>{e(t("vc_after"))}</dt><dd data-vc-text-after>{_marked(after_parts, "ins")}</dd></dl>')
+    elif c.status == spec_compare.ADDED:
+        body = f'<p class="vc-text-line"><ins>{e(c.after_text)}</ins></p>'
+    else:
+        body = f'<p class="vc-text-line"><del>{e(c.before_text)}</del></p>'
+    return (f'<li class="vc-change vc-{e(c.status)}" data-vc-change data-vc-kind="{e(c.kind)}" '
+            f'data-vc-status-value="{e(c.status)}" data-vc-id="{e(c.ref)}">{head}{body}</li>')
+
+
+def _unchanged_html(comparison: Any) -> str:
+    rules = comparison.unchanged_of(spec_compare.RULE)
+    checks = comparison.unchanged_of(spec_compare.CHECK)
+    if not rules and not checks:
+        return ""
+
+    def block(items: Iterable[Any]) -> str:
+        return "<ul>" + "".join(
+            f'<li>{e(i.text)} <small class="vc-ref">{e(i.ref)}</small></li>' for i in items) + "</ul>"
+
+    summary = (f'<span data-vc-unchanged-rules="{len(rules)}">{e(t("vc_unchanged_rules", n=len(rules)))}</span>'
+               f'<span class="vc-sep" aria-hidden="true"> &middot; </span>'
+               f'<span data-vc-unchanged-checks="{len(checks)}">{e(t("vc_unchanged_checks", n=len(checks)))}</span>')
+    return (f'<details class="vc-unchanged" data-vc-unchanged><summary>{summary}</summary>'
+            f'{block(rules)}{block(checks)}</details>')
+
+
+def version_compare(comparison: Any | None, *, before: str = "", after: str = "", single: str | None = None,
+                    unreadable: bool = False) -> Raw:
+    """仕様の版の比較。いちばん上に、変わった決まりだけを前 → 後の形で大きく見せる。
+
+    comparison が None のときは、比べられない理由（single＝版が 1 つ、unreadable＝読めない版がある）を出す。
+    """
+    attrs = "data-version-compare"
+    if comparison is None:
+        message = t("vc_unreadable") if unreadable else t("vc_single", phase=single or "—")
+        return Raw(f'<div class="version-compare" {attrs} data-vc-state="{"unreadable" if unreadable else "single"}">'
+                   f'<p class="hint" data-vc-empty>{e(message)}</p></div>')
+    if not comparison.changes:
+        return Raw(f'<div class="version-compare" {attrs} data-vc-state="same">'
+                   f'<p class="vc-none" data-vc-empty>{e(t("vc_none", before=before, after=after))}</p>'
+                   f'{_unchanged_html(comparison)}</div>')
+    lead = f'<p class="hint">{e(t("vc_lead", before=before, after=after))}</p>'
+    items = "".join(_change_html(c) for c in comparison.changes)
+    return Raw(f'<div class="version-compare" {attrs} data-vc-state="changed" data-vc-count="{len(comparison.changes)}">'
+               f'{lead}<ul class="vc-list">{items}</ul>{_unchanged_html(comparison)}</div>')
 
 
 SPEC_FIELDS = (("purpose", "spec_field_purpose"), ("io", "spec_field_io"), ("classes", "spec_field_classes"),

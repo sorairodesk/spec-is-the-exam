@@ -1,0 +1,41 @@
+/* 仕様の版の比較（詳細画面）。値は tokens.css の変数だけを使う。変わった箇所は色だけに頼らず、取り消し線・下線・記号でも示す。 */
+.version-compare { margin: 0; }
+.version-compare .hint { margin: 0 0 var(--space-5); }
+.vc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-5); }
+.vc-change { border: var(--border-hair) solid var(--line); border-left: var(--border-accent) solid var(--accent-line); border-radius: var(--radius-card); background: var(--surface-sunken); padding: var(--space-5) var(--space-6); }
+.vc-change.vc-added { border-left-style: double; }
+.vc-change.vc-removed { border-left-color: var(--danger); border-left-style: dashed; }
+.vc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4); margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-md); }
+.vc-status { font-weight: var(--weight-strong); color: var(--ink); border: var(--border-hair) solid var(--line-strong); border-radius: var(--radius-chip); padding: 0 var(--space-4); font-size: var(--text-sm); }
+.vc-ref { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-subtle); }
+.vc-pair { margin: var(--space-3) 0; font-size: calc(var(--text-change) * 0.5); line-height: var(--leading-tight); font-weight: var(--weight-strong); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-6); font-variant-numeric: tabular-nums; }
+.vc-pair .vc-before { color: var(--ink-subtle); }
+.vc-pair .vc-after { color: var(--accent-line); }
+.vc-pair .vc-arrow { color: var(--ink-subtle); }
+.vc-text-line { font-size: var(--text-lg); font-weight: var(--weight-normal); }
+.version-compare .vc-text-line ins, .version-compare .vc-text-line del { font-weight: var(--weight-normal); }
+.vc-note, .vc-field, .vc-text-line { margin: var(--space-3) 0; font-size: var(--text-lg); }
+.vc-tag { display: inline-block; font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--ink-muted); margin-right: var(--space-3); }
+.version-compare del { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--ink-subtle); background: none; }
+.version-compare ins { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; color: var(--ink); background: none; font-weight: var(--weight-strong); }
+.vc-text { display: grid; grid-template-columns: fit-content(30%) minmax(0, 1fr); gap: var(--space-2) var(--space-5); margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.vc-text dt { color: var(--ink-subtle); }
+.vc-text dd { margin: 0; overflow-wrap: anywhere; }
+.vc-none { font-size: var(--text-lg); margin: 0 0 var(--space-5); }
+.vc-unchanged { margin-top: var(--space-5); }
+.vc-unchanged summary { cursor: pointer; font-size: var(--text-md); color: var(--ink-muted); }
+.vc-unchanged ul { margin: var(--space-4) 0 0; padding-left: 1.2em; font-size: var(--text-sm); color: var(--ink-muted); }
+.full-versions { margin-top: var(--space-5); }
+.full-versions > summary { cursor: pointer; font-weight: var(--weight-strong); }
+.full-versions .side-by-side { margin-top: var(--space-5); }
+/* 影響予測の一覧：文を主、番号を従にする */
+.rule-text { color: var(--ink); }
+.rule-ref { color: var(--ink-subtle); font-size: var(--text-xs); white-space: nowrap; }
+ul.rule-id-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+@media (max-width: 800px) {
+  .vc-change { padding: var(--space-4) var(--space-5); }
+  .vc-pair { font-size: calc(var(--text-change) * 0.4); gap: var(--space-3) var(--space-4); }
+  .vc-text { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .vc-text dd { margin-bottom: var(--space-4); }
+}
+.rule-missing { color: var(--ink-subtle); font-size: var(--text-sm); }

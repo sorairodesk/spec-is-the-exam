@@ -156,16 +156,29 @@ def stats(items: Iterable[tuple[str, Any]]) -> str:
 
 
 def _label(key: Any) -> str:
-    """欄の名前を見出しにする。2文字目からは変えない（I/O などの略語を保つ）。"""
+    """欄の名前を見出しにする。仕様の欄は読める名前（spec_key_*）に直す。そうでなければ 2文字目からは変えない（I/O などの略語を保つ）。"""
+    try:
+        return t(f"spec_key_{key}")
+    except KeyError:
+        pass
     text = str(key).replace("_", " ")
     return text[:1].upper() + text[1:]
+
+
+def _stability(value: Any) -> str:
+    """requirements の stability（stable・volatile）を読める言葉にする。ほかの値はそのまま。"""
+    try:
+        return e(t(f"spec_stability_{value}"))
+    except KeyError:
+        return readable(value)
 
 
 def readable(value: Any) -> str:
     """JSON の値を、波かっこを使わずに見せる。dict は見出しと値、list は箇条書き。"""
     if isinstance(value, Mapping):
         return '<dl class="readable">' + "".join(
-            f'<dt>{e(_label(k))}</dt><dd>{readable(v)}</dd>' for k, v in value.items()) + "</dl>"
+            f'<dt>{e(_label(k))}</dt><dd>{_stability(v) if k == "stability" else readable(v)}</dd>'
+            for k, v in value.items()) + "</dl>"
     if isinstance(value, (list, tuple)):
         return '<ul class="readable">' + "".join(f"<li>{readable(v)}</li>" for v in value) + "</ul>"
     if isinstance(value, bool):
