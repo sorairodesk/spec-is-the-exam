@@ -306,7 +306,7 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 ### 9.4 L4（PR #6、head `d259f2b`。12:5x 追認）
 - `n1.change` の公開関数：`release(conn, exam_version_id, actor, *, expected_release_count=None, idempotency=None) -> ChangeRelease`、`record_view(conn, attempt_id) -> str`（初回閲覧の時刻。未公開は 409）、`card_for_attempt(conn, attempt_id) -> dict | None`、`submit_prediction(conn, attempt_id, *, change_set, keep_set, reasons, actor_id, request_id, expected_revision, none_change=False, none_keep=False) -> Attempt`、`require_prediction_fixed(conn, attempt_id)`。
 - 「なし」は `none_change`／`none_keep` で明示する。空の集合を「なし」と見なさない（設計 §3.2）。理由は ID ごとでも枠全体（`change`・`keep`）でもよく、1つ以上必須。
-- 学生向けのカードの項目は `card_id`・`title`・`variant`・`invariant`・`examples`（`input`・`before`・`after`）・`choice_ids`（提示順）・`prediction_fixed`。`options` は予測の確定後だけ。影響・維持の AC、適格の内訳は返さない。
+- 学生向けのカードの項目は `card_id`・`title`・`variant`・`invariant`・`examples`（`input`・`before`・`after`）・`choice_ids`（提示順）・`choice_labels`（番号ごとの公開用の文。§9.25）・`prediction_fixed`。`options` は予測の確定後だけ。影響・維持の AC、適格の内訳は返さない。
 - **Part 2 を開く層（L3 の生成・改訂、L4 の変異、L5）は、処理の前に `require_prediction_fixed` を呼ぶ。**
 - 型 `ChangeRelease`・`QuizPair`・`FallbackDecision` は当面 L4 が定義する。Day 3 に `n1.contracts` へ移す（L1）。
 - 束縛（カードと各 Attempt の P1）は専用の表を作らず、audit の `change.bind` に記録する。
@@ -749,3 +749,20 @@ P0 は 0件、#97（README）は指摘なし。#96 の P1 1件・P2 1件と #98 
 - **L7（#96）**：2件とも、残る点として記録する。
   - DOCTYPE のない文書で、分数の欄を「書き換えられる欄」に数えない。§9.23 で決めた動作である。レビューは §9.23 がないとしているが、§9.23 は `main` で先に書いたため、PR の head に入っていなかった。製品の画面のひな形には DOCTYPE がある。
   - `preflight.py` に `--max-median nan` を渡すと、中央値の比較が働かない。検収では既定の 15 秒を使い、この引数を渡さない。
+
+### 9.25 影響予測の番号に公開用の文を添える（2026-12-26 09:xx 決定、`2e2c584`）
+
+影響予測は教員の台帳の番号で採点する。学生の画面には番号しか出ず、Part 1 で違う番号を振った学生は、正しく理解していても点を失いえた。公平を現実の答案で誤らせるので、候補を固定したあとでも直した。
+
+- 学生向けのカードに `choice_labels`（番号から英文への対応）を足す。`GET /attempts/{id}/change` の応答にも出る。
+- 文は `src/n1/change/public_labels.py` に置く。どの変更カードでも同じ文で、正解の鍵は読まない。
+- 台帳の項目名は、答えの手がかりになるもの（「標準期間は版で変わる」など）があるので、学生に出さない。
+- 番号と台帳の項目名の両方が、文を書いたときと一致する番号にだけ文を出す。教材を替えたら、文も書き直す。
+- 採点の式、鍵、台帳、送信の形式は変えていない。
+- 残る点：予測を出したあとの一覧には、文を出していない。
+
+同じ回の独立レビュー（`4bb94f7` から `1f98cb5` まで）が挙げた表示の3件は、点や状態に影響しないので直さない。
+
+- 変更前後の仕様に同じ番号が2つあると、文は後のものだけが出る。
+- 仕様の `ops` が `null` から空の一覧に変わっただけでも、変更として出る。
+- 根拠の引用が一部だけ見つからないとき、教授の画面に「見つかった」と「見つからない」の表示が並ぶ。
