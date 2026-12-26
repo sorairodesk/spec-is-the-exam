@@ -83,7 +83,10 @@ class RoutesChangeTest(TempDirTest):
         self.assertEqual(body["card"]["card_id"], "C2")
         for hidden in ("affected_acs", "keep_acs", "eligibility", "options", "visibility", "order"):
             self.assertNotIn(hidden, body["card"])
-        self.assertNotIn("A8", str(body["card"]))  # 維持キーが文面に出ていない
+        # 維持キーが文面に出ていない。番号ごとの公開用の文は鍵に関係なく 14 個全部に付くので別に見る
+        card_text = {k: v for k, v in body["card"].items() if k != "choice_labels"}
+        self.assertNotIn("A8", str(card_text))
+        self.assertEqual(sorted(body["card"]["choice_labels"]), sorted(body["options_presented"]))
         self.assertEqual(len(body["options_presented"]), 14)
         first = body["first_viewed_at_utc"]
         self.assertEqual(self.client("s1").get("/attempts/a1/change").json()["first_viewed_at_utc"], first)

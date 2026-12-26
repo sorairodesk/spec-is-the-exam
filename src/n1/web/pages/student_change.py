@@ -115,28 +115,32 @@ def change_card(card: Any) -> Raw:
     return join_raw([rule_headline(card), change_pair(card)])
 
 
-def id_with_text(cid: str, texts: Mapping[str, str] | None, *, own: bool = True) -> str:
+def id_with_text(cid: str, texts: Mapping[str, str] | None, *, own: bool = True, label: str | None = None) -> str:
     """決まりの番号（教員の台帳の番号。採点もこの番号）を主に出す。
 
     学生が自分で振った Part 1 の仕様に同じ番号の文があれば、出どころを書いて従として添える。
     番号の意味は台帳と学生の仕様で違うことがあるので、同じ意味だとは言わない。
     仕様にない番号には、仕様にないことを書く。仕様が読めなければ番号だけ。
     own は、見ているのが学生本人か（教授の画面では「学生の仕様の」と書く）。
+    label は番号の意味を示す公開用の文。あれば番号のすぐ横に出す。
     """
     number = f'<span class="mono rule-ref" data-rule-ref>{e(cid)}</span>'
+    if label:
+        number += f' <span class="rule-public" data-rule-public>{e(label)}</span>'
     text = (texts or {}).get(cid)
     if not text:
         if not texts or cid in texts:   # 仕様が読めない、または番号はあるが文がない
             return number
         absent = t("rule_absent_own_spec" if own else "rule_absent_student_spec")
         return f'{number} <small class="rule-own"><span class="rule-own-label" data-rule-absent>{e(absent)}</span></small>'
-    label = t("rule_from_own_spec" if own else "rule_from_student_spec", cid=cid)
-    return (f'{number} <small class="rule-own"><span class="rule-own-label">{e(label)}</span> '
+    source = t("rule_from_own_spec" if own else "rule_from_student_spec", cid=cid)
+    return (f'{number} <small class="rule-own"><span class="rule-own-label">{e(source)}</span> '
             f'<span class="rule-text" data-rule-text>{e(text)}</span></small>')
 
 
 def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connected: bool,
-                    texts: Mapping[str, str] | None = None) -> Raw:
+                    texts: Mapping[str, str] | None = None,
+                    labels: Mapping[str, str] | None = None) -> Raw:
     """影響予測（M5）。ID ごとに change・keep・none の 1 つを選ぶので、両集合への重複は作れない。"""
     if not connected:
         return not_connected(t("pred_what"))
@@ -146,7 +150,7 @@ def prediction_form(att: Any, choice_ids: list[str], request_id: str, *, connect
     for cid in choice_ids:
         name = f"choice_{cid}"
         rows.append(
-            f'<tr><td data-choice-id="{e(cid)}">{id_with_text(cid, texts)}</td>'
+            f'<tr><td data-choice-id="{e(cid)}">{id_with_text(cid, texts, label=(labels or {}).get(cid))}</td>'
             + "".join(
                 f'<td><label><input type="radio" name="{e(name)}" value="{v}"{" checked" if v == "none" else ""}> {e(t(label_key))}</label></td>'
                 for v, label_key in (("change", "pred_change"), ("keep", "pred_keep"), ("none", "pred_none"))

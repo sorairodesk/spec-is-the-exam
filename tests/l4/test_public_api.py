@@ -8,7 +8,8 @@ from n1.core import db
 
 from l4_helpers import GOOD_TICKET, TempDirTest, add_attempt, seed_course, state_of
 
-STUDENT_KEYS = {"card_id", "title", "variant", "invariant", "examples", "choice_ids", "prediction_fixed"}
+STUDENT_KEYS = {"card_id", "title", "variant", "invariant", "examples", "choice_ids", "choice_labels",
+                "prediction_fixed"}
 
 
 class PublicApiTest(TempDirTest):

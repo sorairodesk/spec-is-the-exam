@@ -25,6 +25,7 @@ from typing import Any, Iterable, Mapping
 from n1.change import publication as release_mod
 from n1.change.eligibility import ledger_keys
 from n1.change.materials import ExamMaterials, Resolver
+from n1.change.public_labels import public_labels
 from n1.contracts import Attempt, AttemptState, Forbidden, InvalidRequest, StateConflict
 from n1.core import attempts, canonical
 from n1.core.db import new_id, utc_now
@@ -176,7 +177,7 @@ def card_for_attempt(conn: sqlite3.Connection, attempt_id: str, resolver: Resolv
     """公開後の学生向けカード（L6 の UI と HTTP で共通）。未公開か CHANGE_OPEN より前なら None。
 
     項目は card_id・title・variant・invariant・examples（各例は input・before・after）と、
-    変更票の確定後だけ options（変更票の導入前に P2 へ進んだ Attempt は予測の確定後）。ほかに choice_ids（提示した選択肢の ID、提示順）と prediction_fixed。
+    変更票の確定後だけ options（変更票の導入前に P2 へ進んだ Attempt は予測の確定後）。ほかに choice_ids（提示した選択肢の ID、提示順）、choice_labels（ID ごとの公開用の文）と prediction_fixed。
     影響する AC・維持する AC・適格の内訳・公開範囲・選択順は入れない。閲覧の記録は record_view が行う。
     """
     att = attempts.get_attempt(conn, attempt_id)
@@ -187,7 +188,9 @@ def card_for_attempt(conn: sqlite3.Connection, attempt_id: str, resolver: Resolv
     mats = ExamMaterials(ev.manifest, resolver)
     fixed = is_prediction_fixed(conn, attempt_id)
     out = release_mod.student_card(mats.card(rel["card"]), options_visible=_options_visible(conn, att, fixed))
-    out["choice_ids"] = list(ledger_keys(mats.ledger(), rel["card"])["options_presented"])
+    ledger = mats.ledger()
+    out["choice_ids"] = list(ledger_keys(ledger, rel["card"])["options_presented"])
+    out["choice_labels"] = public_labels(ledger, out["choice_ids"])
     out["prediction_fixed"] = fixed
     return out
 

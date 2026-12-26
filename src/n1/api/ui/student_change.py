@@ -50,6 +50,9 @@ def public_card(card: Any) -> tuple[Any, list[str]]:
                        if isinstance(options, (list, tuple)) else [])
     choice_ids = svc.get(card, "choice_ids") or []
     choices = [str(c) for c in choice_ids] if isinstance(choice_ids, (list, tuple)) else []
+    labels = svc.get(card, "choice_labels")
+    safe["choice_labels"] = ({c: str(labels[c]) for c in choices if c in labels}
+                             if isinstance(labels, dict) else {})
     return safe, choices
 
 
@@ -141,7 +144,8 @@ def change_view(req: Request) -> Response:
             connected = change.submit_prediction is not None and change.card_for_attempt is not None
             parts.append(views.panel(t("change_prediction_panel"), views.prediction_form(
                 att, choices, common.new_request_id(), connected=connected,
-                texts=stored_rule_texts(req, conn, att.attempt_id))))
+                texts=stored_rule_texts(req, conn, att.attempt_id),
+                labels=card["choice_labels"] if card else None)))
         if card:
             parts.append(views.change_options(card))
         parts.append(f'<p><a href="/ui/attempts/{attempt}">{e(t("student_back_attempt"))}</a></p>')

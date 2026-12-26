@@ -30,6 +30,7 @@
 .full-versions .side-by-side { margin-top: var(--space-5); }
 /* 影響予測の一覧：番号（教員の台帳の番号）が主、学生の仕様の文は従 */
 .rule-ref { font-weight: var(--weight-strong); white-space: nowrap; }
+.rule-public { margin-left: var(--space-3); }
 .rule-own { display: block; color: var(--ink-muted); font-size: var(--text-sm); }
 .rule-own-label { color: var(--ink-subtle); }
 ul.rule-id-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
