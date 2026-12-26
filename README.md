@@ -126,7 +126,7 @@ flowchart TD
 ## Limits and known failures
 
 - **Load can change a score.** On a busy server, a correct answer once hit the 3-second case timeout (3001 ms) and lost points, and a run hit its 30-second CPU limit (`infra_error`). We added one rerun for timed-out cases. It has not been verified under load, and if load continues both attempts can fail.
-- **False warnings and misses** of the format checks have not been measured yet. An independent holdout set is still unopened.
+- **False warnings and misses** of the format checks were measured once on a small independent holdout, and that gate (G1) failed. F08 missed the only positive example left for it (recall 0). F09 and F14 had no positive examples left, so they could not be evaluated, and F14 raised 2 false warnings. See [Evaluation status](#evaluation-status).
 - **The trace** does not resolve names bound through `with`, tuple or starred assignment, `:=`, `match` captures, `for` targets or augmented assignment. It marks them as unresolved instead of linking them to a possibly wrong definition. A link shows that names connect, not that the behavior is correct.
 - **Mutation questions** are made by four fixed code transforms. If they cannot be verified on a student's code, both questions fall back to an approved reference program, shown with the reason. If that also fails, the quiz is held.
 - **`just setup` / `just run`** are only checked statically. The app does not run them, and the screen says "Not checked".
@@ -139,16 +139,38 @@ flowchart TD
 
 ## Evaluation status
 
-Four required gates were fixed in the design. **None has been judged yet.** Independent acceptance is planned for December 26.
+Four required gates were fixed in the design. **G1 and G6 failed, so we do not claim the project is complete.**
+
+The gates were judged on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256bf6a0d9fd`. The judge was a separate Claude Opus agent that had not worked on the implementation, the course materials or the holdout. It was not a human third party.
 
 | Gate | What it checks | Result |
 | --- | --- | --- |
-| G1 | Format checks against an independent, unopened holdout | to be filled |
-| G2 | 57 fixed cases | to be filled |
-| G4 | 5 fixed mutation examples | to be filled |
-| G6 | One full draft-to-final loop with both roles | to be filled |
+| G1 | Format checks against an independent holdout, sealed until acceptance | **FAIL** (both runs) |
+| G2 | 57 fixed cases | PASS (57/57) |
+| G4 | 5 fixed mutation examples | PASS (5/5) |
+| G6 | One full draft-to-final loop with both roles | **FAIL** overall: 10 items passed, 0 failed, 2 not evaluated |
 
-A trial run by the implementation side (not a judgment) gave G2 57/57 and G4 5/5. G6 had 10 passes, 0 failures and 2 items not evaluated (claims in the presentation and README, and a real browser recording), so its overall result still reads FAIL.
+The two G6 items not evaluated are a human check of the claims in the README and the presentation, and a real browser recording.
+
+**G1, first run.** This was the first opening of the holdout. A field name in the sealed annotations differed from the evaluation script's default, so 0 of the 84 planned judgments could be made.
+
+**G1, second run.** The only change was the script arguments that say how to read the annotations. The rules, dictionary, annotations, evaluation script and candidate were the same. The argument that names the stage (Part 1) was not recorded in the documents written at sealing; it was decided after the first run. All 84 judgments could be made, and the gate still failed:
+
+- In the overlap check, the counts in the ledger published at sealing (146 sentences, 46 structured inputs) did not match a recount (142 and 43). The sealed lists themselves matched the recount. The cause of the discrepancy is unknown.
+- F09 and F14 had no positive examples left after overlapping specs were removed, so they could not be evaluated and count as not met.
+
+3 of the 6 holdout specs shared a sentence or an input with the development examples. As decided in advance, each of them was removed as a whole. This left 3 specs and 14 rules, or 42 judgments:
+
+| TP | FP | FN | TN | Precision | Recall |
+| --- | --- | --- | --- | --- | --- |
+| 15 | 2 | 3 | 22 | 0.882 | 0.833 |
+
+- The 3 misses were one each in F01, F05 and F08. F08 missed the only positive example left for it (recall 0).
+- Both false warnings were in F14, which had no positive example among the 3 specs.
+- With only 3 specs left, these are figures for a small sample. They do not show general accuracy.
+- The rules were not changed after the results were seen.
+
+The per-rule table is in `STATUS.md` on the `main` branch (in Japanese).
 
 ## Reuse and AI tools
 
