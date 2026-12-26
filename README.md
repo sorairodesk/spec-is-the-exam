@@ -167,6 +167,7 @@ The two G6 items not evaluated are a human check of the claims in the README and
 
 - The 3 misses were one each in F01, F05 and F08. F08 missed the only positive example left for it (recall 0).
 - Both false warnings were in F14, which had no positive example among the 3 specs.
+- In one F12 case, both the annotation and the evaluation result were positive, but their status values differed. It is counted as a TP.
 - With only 3 specs left, these are figures for a small sample. They do not show general accuracy.
 - The rules were not changed after the results were seen.
 
