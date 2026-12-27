@@ -16,7 +16,7 @@ The classes, names and data in the demo are synthetic.
 | --- | --- | --- |
 | 1 | Writes a short spec (requirements and acceptance criteria) and decisions | Format-check results and a requirement-to-code trace |
 | 2 | Submits code and tests (folder, ZIP or public GitHub URL), then freezes Part 1 | Exact version (commit SHA), contract-test results |
-| 3 | Sees one rule change, for example the loan period goes from 14 to 21 days while existing due dates stay | |
+| 3 | Sees one rule change, for example late fees start for new loans (three free days, then 100 yen a day, up to 1,000 yen a book) while books already on loan stay free | |
 | 4 | Predicts what changes and what stays, then revises spec, code and tests, and uploads slides | Tests for the new rule and for unchanged behavior |
 | 5 | Quick check: one line of the code is changed; what happens now? | Changed code is actually run |
 | 6 | Books a slot: 5 minutes of slides, 5 minutes of questions | Professor's record |
@@ -73,6 +73,15 @@ curl http://127.0.0.1:8765/healthz   # {"ok": true}
 
 To keep the data, pass a directory under your own home to `--data` instead.
 
+The demo has two rule changes, chosen when the server starts:
+
+| Option | Rule change | What must stay the same |
+| --- | --- | --- |
+| `--demo-card C7` | Late fees start for new loans | Books already on loan owe no fee |
+| `--demo-card C2` (default) | The loan period goes from 14 to 21 days | Due dates already set |
+
+The demo video uses C7. Add `--demo-card C7` to the command above to see the same screens. C7 needs a new data directory: one created by an older version stops with an error that says so.
+
 Open `http://127.0.0.1:8765/` and use the demo sign-in as a student or a professor.
 
 Real test runs need rootless podman (the default runner):
@@ -125,6 +134,7 @@ flowchart TD
 
 ## Limits and known failures
 
+- **The late-fee tests do not catch every wrong program.** In a review, we put one mistake at a time into the reference solution. Examples of mistakes that were not caught: checking the return date before checking for a second return, capping the fee per borrower instead of per book, exempting only the first of several existing loans, and being wrong only on the day the fee reaches the cap. The same date-order gap exists in the Part 1 tests.
 - **Load can change a score.** On a busy server, a correct answer once hit the 3-second case timeout (3001 ms) and lost points, and a run hit its 30-second CPU limit (`infra_error`). We added one rerun for timed-out cases. It has not been verified under load, and if load continues both attempts can fail.
 - **False warnings and misses** of the format checks were measured once on a small independent holdout, and that gate (G1) failed. F08 missed the only positive example left for it (recall 0). F09 and F14 had no positive examples left, so they could not be evaluated, and F14 raised 2 false warnings. See [Evaluation status](#evaluation-status).
 - **The trace** does not resolve names bound through `with`, tuple or starred assignment, `:=`, `match` captures, `for` targets or augmented assignment. It marks them as unresolved instead of linking them to a possibly wrong definition. A link shows that names connect, not that the behavior is correct.
