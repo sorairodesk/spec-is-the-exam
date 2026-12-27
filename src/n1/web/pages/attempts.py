@@ -170,6 +170,13 @@ def _field_value(field: str, value: str) -> str:
     return value or "—"
 
 
+LARGE_PAIR_MAX = 80  # 前と後を合わせた文字数。これより長い対は大きい字にせず、前後の文を読める大きさで出す
+
+
+def _is_long_pair(seg: Any) -> bool:
+    return seg.kind == spec_compare.REPLACE and len(seg.before) + len(seg.after) > LARGE_PAIR_MAX
+
+
 def _segment_html(seg: Any) -> str:
     if seg.kind == spec_compare.REPLACE:
         return (f'<p class="vc-pair" data-vc-pair><span class="vc-before" data-vc-before><del>{e(seg.before)}</del></span>'
@@ -188,8 +195,8 @@ def _segment_html(seg: Any) -> str:
             f'<ins>{e(_field_value(seg.field, seg.after))}</ins></p>')
 
 
-def _before_after_html(c: Any) -> str:
-    return (f'<dl class="vc-text"><dt>{e(t("vc_before"))}</dt><dd data-vc-text-before>{_marked(c.before_parts, "del")}</dd>'
+def _before_after_html(c: Any, large: bool = False) -> str:
+    return (f'<dl class="vc-text{" vc-text-large" if large else ""}"><dt>{e(t("vc_before"))}</dt><dd data-vc-text-before>{_marked(c.before_parts, "del")}</dd>'
             f'<dt>{e(t("vc_after"))}</dt><dd data-vc-text-after>{_marked(c.after_parts, "ins")}</dd></dl>')
 
 
@@ -202,7 +209,8 @@ def _change_html(c: Any) -> str:
         segments = sorted(c.segments, key=lambda s: s.kind != spec_compare.REPLACE)  # 前 → 後の対を先に出す
         if c.whole:  # 差を計算せずに文ぜんたいを並べたとき。大きい対は出さず、前後の文だけを出す
             segments = [s for s in segments if s.kind != spec_compare.REPLACE]
-        body = "".join(_segment_html(s) for s in segments) + _before_after_html(c)
+        shown = [s for s in segments if not _is_long_pair(s)]
+        body = "".join(_segment_html(s) for s in shown) + _before_after_html(c, large=len(shown) < len(segments))
     elif c.status == spec_compare.RENUMBERED:
         body = (f'<p class="vc-field" data-vc-renumber><span class="vc-tag">{e(t("vc_renumber"))}</span> '
                 f'<del>{e(c.old_ref)}</del> <span aria-hidden="true">&rarr;</span> <ins>{e(c.ref)}</ins></p>'

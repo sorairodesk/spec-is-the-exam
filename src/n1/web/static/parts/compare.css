@@ -19,6 +19,7 @@
 .version-compare del { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--ink-subtle); background: none; }
 .version-compare ins { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; color: var(--ink); background: none; font-weight: var(--weight-strong); }
 .vc-text { display: grid; grid-template-columns: fit-content(30%) minmax(0, 1fr); gap: var(--space-2) var(--space-5); margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.vc-text-large { font-size: var(--text-lg); gap: var(--space-4) var(--space-5); }
 .vc-text dt { color: var(--ink-subtle); }
 .vc-text dd { margin: 0; overflow-wrap: anywhere; }
 .vc-none { font-size: var(--text-lg); margin: 0 0 var(--space-5); }

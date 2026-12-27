@@ -113,6 +113,13 @@ class VersionCompareContentTest(unittest.TestCase):
         self.assertIn("data-vc-text-before", html)
         self.assertIn("data-vc-text-after", html)
 
+    def test_long_replacement_is_shown_as_readable_sentences_without_the_large_pair(self):
+        after = "Return the late fee. " + "A new loan is free up to 3 days after the due date. " * 3
+        html = compare_html(spec([req("R4", "Return the late fee")]), spec([req("R4", after.strip())]))
+        self.assertNotIn("data-vc-pair", html)
+        self.assertIn("vc-text-large", html)
+        self.assertIn("data-vc-text-after", html)
+
     def test_big_number_pair_is_kept(self):
         html = compare_html(spec([req("R3", "Loan period is 14 days.")]), spec([req("R3", "Loan period is 21 days.")]))
         self.assertIn('data-vc-before><del>14 days</del>', html)
