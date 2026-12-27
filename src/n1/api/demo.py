@@ -44,7 +44,12 @@ DEMO_RUNNER = {
     "scorer_commit": DEFAULT_MATERIALS_COMMIT,
 }
 
-DEMO_SELECTED_CARD = "C2"
+DEMO_SELECTED_CARD = "C2"  # 既定のカード
+
+# カードごとの教材の固定 commit
+DEMO_CARD_COMMITS: dict[str, str] = {"C2": DEFAULT_MATERIALS_COMMIT,
+                                            "C7": "bf04c33ee8ea790cdbdb90d803ea2673c49c3bd1"}
+DEMO_CARDS = tuple(DEMO_CARD_COMMITS)
 
 
 class DemoMaterialsError(RuntimeError):
@@ -79,7 +84,10 @@ def _shared_resolver(repo_dir: Path, commit: str) -> manifest.GitResolver:
 class DemoMaterials:
     """固定 commit の資産を読む resolver と、登録用のマニフェスト本体を持つ。"""
 
-    def __init__(self, repo_dir: str | Path | None = None, commit: str = DEFAULT_MATERIALS_COMMIT):
+    def __init__(self, repo_dir: str | Path | None = None, commit: str | None = None, card: str = DEMO_SELECTED_CARD):
+        if card not in DEMO_CARD_COMMITS:
+            raise DemoMaterialsError(f"デモで選べないカード: {card}（{'・'.join(DEMO_CARDS)} のどれか）")
+        commit = commit or DEMO_CARD_COMMITS[card]
         repo_dir = default_repo() if repo_dir is None else Path(repo_dir)
         try:
             self.resolver = _shared_resolver(repo_dir, commit)
@@ -93,13 +101,17 @@ class DemoMaterials:
             raise DemoMaterialsError(f"{commit} に {manifest.ASSET_LIST_REF} がない")
         try:
             assets = json.loads(data.decode("utf-8"))
-            self.manifest = manifest.build_from_assets(assets, m9=DEMO_M9, runner=DEMO_RUNNER)
+            # C2 の runner はこれまでと同じ。ほかのカードの scorer_commit は、そのカードの教材の commit を置く
+            runner = DEMO_RUNNER if card == DEMO_SELECTED_CARD else {**DEMO_RUNNER, "scorer_commit": commit}
+            self.manifest = manifest.build_from_assets(assets, m9=DEMO_M9, runner=runner)
         except (ValueError, TypeError) as exc:
             raise DemoMaterialsError(f"資産一覧からマニフェストを作れない: {exc}") from exc
         # 起動時の事前確認。承認のたびに approve が同じ検証をもう一度行う。
-        problems = manifest.verify(self.manifest, self.resolver)
+        problems = manifest.verify(
+            self.manifest, self.resolver,
+            required_items=manifest.REQUIRED_ITEMS + manifest.CARD_REQUIRED_ITEMS.get(card, ()))
         if problems:
             summary = "; ".join(f"{p.code}:{p.item_id}" for p in problems[:10])
             raise DemoMaterialsError(f"デモの教材の検証に失敗（{len(problems)} 件）: {summary}")
         self.commit = commit
-        self.selected_card = DEMO_SELECTED_CARD
+        self.selected_card = card

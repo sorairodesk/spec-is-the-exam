@@ -21,6 +21,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from n1.contracts import (
     MANIFEST_SCHEMA,
+    Card,
     ExamVersion,
     Forbidden,
     InvalidRequest,
@@ -65,10 +66,12 @@ REQUIRED_ITEMS = (
     "oral/oral-bank.json",
     "ledger/teacher-ledger.json",
 )
+# 選んだカードだけに要る資産。自動の採択の列にない C7 は、選んだときだけ必須にする（古いマニフェストは通る）
+CARD_REQUIRED_ITEMS = {"C7": ("cards/C7.json", "ledger/c7.json", "oral/c7.json")}
 # 少なくとも 1 件は要る資産の群（ケース台本、期待値、変異テンプレート、参照実装）。
 REQUIRED_PREFIXES = ("cases/", "expected/", "mutation/templates/", "reference/")
 # 学生に出さない資産の群。ここが public なら承認しない（設計 §3.1、interfaces §5・§9.2）。
-STAFF_ONLY_PREFIXES = ("expected/", "cards/", "reference/", "mutation/", "ledger/", "oral/", "staff/")
+STAFF_ONLY_PREFIXES = ("expected/", "cards/", "reference/", "mutation/", "ledger/", "oral/", "staff/", "c7/")
 
 
 def ref_path(ref: Any) -> tuple[str | None, str] | None:
@@ -409,10 +412,22 @@ def get_exam_version(conn: sqlite3.Connection, exam_version_id: str) -> ExamVers
     return _to_exam_version(_load(conn, exam_version_id))
 
 
+def check_card_storable(conn: sqlite3.Connection, card: str) -> None:
+    """この DB の表の CHECK がカードを受け付けるか。古い形式の DB は移行せず、分かる文で断る。"""
+    if card != Card.C7.value:
+        return
+    for table in ("exam_versions", "change_releases"):
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        if row is None or f"'{card}'" not in row[0]:
+            raise InvalidRequest(
+                f"このデータフォルダの DB は古い形式で、カード {card} を登録できない。新しいデータフォルダ（--data）で起動する")
+
+
 def register(conn: sqlite3.Connection, *, exam_version_id: str, course_id: str, manifest: Mapping, selected_card: str) -> ExamVersion:
     """未承認の ExamVersion 行を作る（interfaces.md §7 にない補助。approve の前提）。"""
-    if selected_card not in ("C2", "C1", "C6"):
+    if selected_card not in {c.value for c in Card}:
         raise InvalidRequest("selected_card が不正")
+    check_card_storable(conn, selected_card)
     try:
         text = canonical.dumps(manifest).decode("utf-8")
         sha = manifest_sha(manifest)
@@ -460,13 +475,14 @@ def approve(
     """
     if conn.in_transaction:
         raise RuntimeError("approve は取引の外から呼ぶ")
-    req = dict(required_items=required_items, required_prefixes=required_prefixes)
 
     # 資産の読み出しは時間がかかるので、書き込みロックの外で検証する。
     row = _check_approvable(conn, exam_version_id, approver)
     if resolver is None:
         raise InvalidRequest("資産を検証する resolver がないため承認できない")
     registered = json.loads(row["manifest_json"])
+    req = dict(required_items=required_items + CARD_REQUIRED_ITEMS.get(row["selected_card"], ()),
+               required_prefixes=required_prefixes)
     if manifest_sha(registered) != row["manifest_sha256"]:
         raise InvalidRequest("保存したマニフェストの SHA が一致しない")
     _raise_problems(verify(registered, resolver, **req))

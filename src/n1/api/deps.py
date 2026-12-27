@@ -17,10 +17,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from n1.api.demo import DEFAULT_MATERIALS_COMMIT, DemoMaterials
+from n1.api.demo import DEMO_SELECTED_CARD, DemoMaterials, DemoMaterialsError
 from n1.api.router import Request
 from n1.contracts import RUNNER_MODES, InvalidRequest, Unauthenticated
-from n1.core import db
+from n1.core import db, manifest
 from n1.core.evidence import EvidenceStore
 from n1.runner import service as runner_service
 
@@ -42,10 +42,12 @@ class Config:
     # 12 MiB：ZIP（8 MiB まで）の multipart と、URL エンコードした貼り付けが入る大きさ（interfaces §9.8）
     max_body_bytes: int = 12 << 20
     # 合成デモ（n1.api.demo）。止めるのは demo_enabled=False のときだけ。
-    # 教材のリポジトリは None なら n1 パッケージの位置から探す（src/n1 の 2 つ上）。commit は固定。
+    # 教材のリポジトリは None なら n1 パッケージの位置から探す（src/n1 の 2 つ上）。
+    # commit は None ならカードごとの固定 commit（n1.api.demo の DEMO_CARD_COMMITS）。
     demo_enabled: bool = True
     demo_materials_repo: Path | None = None
-    demo_materials_commit: str = DEFAULT_MATERIALS_COMMIT
+    demo_materials_commit: str | None = None
+    demo_card: str = DEMO_SELECTED_CARD
     # 契約 Run の実行方式（interfaces §9.6）。テストで Podman を要らないよう、ここの既定は fake。
     # 本番の起動（serve.py）の既定は podman。
     runner_mode: str = "fake"
@@ -87,15 +89,19 @@ class AppContext:
             self.secret = _check_secret(config.secret, "Config.secret")
         else:
             self.secret = self._load_secret(config.data_dir / "secret.key")
-        with contextlib.closing(db.connect(self.db_path)):
-            pass  # スキーマを先に適用しておく
+        with contextlib.closing(db.connect(self.db_path)) as conn:  # スキーマを先に適用しておく
+            if config.demo_enabled:
+                try:
+                    manifest.check_card_storable(conn, config.demo_card)
+                except InvalidRequest as exc:
+                    raise DemoMaterialsError(str(exc)) from exc
         # contract_run(runner=None) の実行方式を決める（interfaces §9.6）。
         # 呼ばなければ L2 の既定の fake のままになり、本番でも Podman を使わない。
         runner_service.configure(config.runner_mode)
         # 教材を読めなければ DemoMaterialsError で起動を止める
         self.demo: DemoMaterials | None = None
         if config.demo_enabled:
-            self.demo = DemoMaterials(config.demo_materials_repo, config.demo_materials_commit)
+            self.demo = DemoMaterials(config.demo_materials_repo, config.demo_materials_commit, config.demo_card)
 
     @staticmethod
     def _load_secret(path: Path) -> bytes:

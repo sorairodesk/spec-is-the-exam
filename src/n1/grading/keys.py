@@ -6,7 +6,8 @@
     score_m5(conn, attempt_id, resolver=None) -> dict | None
 
 鍵は上書きしない。台帳（manifest の版固定の教材）はそのままで、追記の行を記録順に重ねて今の鍵を作る。
-今の鍵の版（key_version）は、最後の追記の amendment_id（追記が無ければ台帳の answer_key_version）。
+今の鍵の版（key_version）は、最後の追記の amendment_id（追記が無ければ台帳の answer_key_version。
+台帳の追補で足したカード（C7）は追補の answer_key_version）。
 M5 の点の式は L4 の `score_prediction`（各枠 5 点 × |S∩K| / |S∪K|）をそのまま使う。
 """
 
@@ -59,7 +60,7 @@ def amendments(conn: sqlite3.Connection, exam_version_id: str, item_id: str | No
 
 def base_key_version(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolver | None = None) -> str | None:
     ev = get_exam_version(conn, exam_version_id)
-    return ExamMaterials(ev.manifest, resolver).ledger().get("answer_key_version")
+    return ExamMaterials(ev.manifest, resolver).key_version(ev.selected_card)
 
 
 def key_version(conn: sqlite3.Connection, exam_version_id: str, resolver: Resolver | None = None) -> str | None:

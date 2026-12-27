@@ -1,7 +1,8 @@
 """L0 の台本・期待値で Run を採点する（監督側だけ）。P2-4 の前倒し：F2P/P2P の隔離実行。
 
 - 台本（materials/cases/<suite>/<case_id>.case.json）だけを worker に渡す。期待値
-  （materials/expected/cases/<suite>/<case_id>.expected.json）はこのモジュールが読み、compare で照合する。
+  （materials/expected/cases/<suite>/<case_id>.expected.json。索引の項目に "expected" があれば、その場所）は
+  このモジュールが読み、compare で照合する。
 - 元版と変更版は別の Run にする（設計 §3.2）。run_pair は 2 つの Run を並行に動かし、イメージ digest と
   limits_id が同じであることを確かめる。違えば比較できないので、分類を出さない。
 - 学生コードはここでは import も exec もしない。code_files のバイト列を run_cases へ渡すだけ。
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
+from typing import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from .compare import CaseVerdict, classify, compare
 from .supervisor import REPO_ROOT, RunMeta, run_cases
 
 MATERIALS = REPO_ROOT / "materials"
-INDEX = MATERIALS / "cases" / "index.v2.json"
+INDEX = MATERIALS / "cases" / "index.v3.json"
 
 
 @dataclass(frozen=True)
@@ -35,14 +37,26 @@ def load_index(index_path: Path = INDEX) -> dict:
     return json.loads(Path(index_path).read_text(encoding="utf-8"))
 
 
+def expected_ref(entry: Mapping, suite: str, case_id: str) -> str:
+    """期待値の場所（materials からの相対パス）。索引の "expected" は materials の中に限る。違えば ValueError。"""
+    if "expected" not in entry:
+        return "expected/cases/%s/%s.expected.json" % (suite, case_id)
+    ref = entry["expected"]
+    if not isinstance(ref, str) or "\\" in ref or "\0" in ref or any(p in ("", ".", "..") for p in ref.split("/")):
+        raise ValueError("index expected path must be inside materials: %r" % (ref,))
+    return ref
+
+
 def load_suite(suite: str, *, materials: Path = MATERIALS, index_path: Path = INDEX) -> list[SuiteCase]:
     """索引の順に台本と期待値を読む。索引と台本の case_id・purpose が食い違えば ValueError。"""
     out = []
     for e in load_index(index_path)["suites"][suite]:
         cid = e["case_id"]
         script = json.loads((materials / "cases" / suite / ("%s.case.json" % cid)).read_text(encoding="utf-8"))
-        expected = json.loads((materials / "expected" / "cases" / suite / ("%s.expected.json" % cid))
-                              .read_text(encoding="utf-8"))
+        path = (materials / expected_ref(e, suite, cid)).resolve()
+        if materials.resolve() not in path.parents:
+            raise ValueError("index expected path must be inside materials: %s" % cid)
+        expected = json.loads(path.read_text(encoding="utf-8"))
         if script.get("case_id") != cid or expected.get("case_id") != cid or script.get("purpose") != e["purpose"]:
             raise ValueError("index and case files disagree: %s" % cid)
         out.append(SuiteCase(cid, e["purpose"], e.get("card"), script, expected))

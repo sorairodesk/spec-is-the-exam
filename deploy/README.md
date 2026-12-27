@@ -55,6 +55,8 @@
 - 教材は、既定では n1 パッケージのあるリポジトリ（`src/n1` の2つ上）の git から読む。別の場所なら `--materials-repo <path>`、別の commit なら `--materials-commit <sha>` を付ける（Config では `demo_materials_repo`・`demo_materials_commit`）。作業ツリーの変更は読まない。
 - 固定 commit を読めない、または資産一覧を検証できないときは、`DemoMaterialsError` で起動を止める。checkout 先に固定 commit がなければ `git fetch` してから起動し直す。
 - 検証した資産の SHA-256 は、同じプロセスの中で教材リポジトリと commit ごとに使い回す。ログインのたびの承認でも照合はするが、実体のハッシュは計算し直さない。
+- デモの授業で選ぶ変更カードは `--demo-card {C2,C7}`（Config では `demo_card`、既定は C2）で決める。教材の固定 commit はカードごとに持ち（`src/n1/api/demo.py` の `DEMO_CARD_COMMITS`）、`--materials-commit` を付けるとそれより優先する。C2 は上の commit のまま、C7 は `bf04c33ee8ea790cdbdb90d803ea2673c49c3bd1` を使う。
+- C7（延滞料の導入）は新しいデータフォルダで動かす。`--data` に、C2 で使っているフォルダとは別のフォルダを指定する（例: `python3 -m n1.api.serve --data ~/.local/state/n1-c7 --port 8766 --demo-card C7`）。既存の DB は表の CHECK が古く C7 を登録できないので、移行はせず、起動時にエラーで止まる。
 - デモを止めるのは `--no-demo`（Config では `demo_enabled=False`）を付けたときだけである。このとき `/demo/login` と `/demo/switch` は 404 を返す。
 
 ## 契約 Run の実行方式
