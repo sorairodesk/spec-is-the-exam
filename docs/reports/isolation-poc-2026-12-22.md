@@ -70,7 +70,7 @@ container 内で実測した状態（`test_network_blocked_and_readonly`）：
 
 ## 改訂（Day 2、L-2026.12.22-2）
 
-PR #2 の自動レビューの指摘（P0 の 1〜4、P1 の 5〜14、あわせて 15・16）を直した。上の Day 1 の節は当時の記録として残す。実測は 2026-12-22 11:58〜12:00 JST に thinkpad-server で行った。
+PR #2 の自動レビューの指摘（P0 の 1〜4、P1 の 5〜14、あわせて 15・16）を直した。上の Day 1 の節は当時の記録として残す。実測は 2026-12-22 11:58〜12:00 JST に 作業用 PC で行った。
 
 イメージは `localhost/n1-worker:d2`、digest は `sha256:e04e987d69d7244339fae34eb5b63df60f29dbc7be7e14fe52819aca06dd37ad`。試験は `python3 -m unittest discover -s tests/l2 -t .` で 53 件、すべて成功した。うち `test_isolation.py` の統合試験は 29 件で、各試験の後に `podman ps -a` が空であることを確かめた。
 
