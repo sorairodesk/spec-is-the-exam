@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import unittest.mock
 import uuid
@@ -1509,6 +1510,26 @@ class G6Rules(unittest.TestCase):
                 with self.subTest(doctype=doctype, wrap=wrap):
                     self.assertFalse(editable(wrap, doctype))
         self.assertEqual(g6_readings.reading_forms(head + field + "</form>", "a"), {"prep": {"kind": "prep", "minutes": "5"}})
+
+    def test_changed_names_the_removed_file_even_if_a_similar_one_was_added(self):
+        """消した教材と似たファイルが足されていても、改名とみなさず、消したほうの名前を返す。"""
+        body = "".join(f"line {i}\n" for i in range(30))
+        with tempfile.TemporaryDirectory(prefix="n1-l7-changed-") as d:
+            repo = Path(d)
+            who = ("-c", "user.name=n1-l7", "-c", "user.email=l7@invalid", "-c", "commit.gpgsign=false")
+            c.git(repo, "init", "-q")
+            (repo / "materials").mkdir()
+            (repo / "materials/old.json").write_text(body)
+            c.git(repo, "add", "-A")
+            c.git(repo, *who, "commit", "-q", "--no-verify", "-m", "base")
+            base = c.git(repo, "rev-parse", "HEAD").strip()
+            (repo / "materials/old.json").unlink()
+            (repo / "materials/new.json").write_text(body + "one more\n")
+            c.git(repo, "add", "-A")
+            c.git(repo, *who, "commit", "-q", "--no-verify", "-m", "next")
+            demo = types.SimpleNamespace(DEFAULT_MATERIALS_COMMIT=base)  # 製品は import しない
+            with unittest.mock.patch.dict(sys.modules, {"n1": types.ModuleType("n1"), "n1.api": types.ModuleType("n1.api"), "n1.api.demo": demo}):
+                self.assertEqual(g6_class.changed(repo, "HEAD"), ["materials/old.json"])
 
     def test_rejected_log(self):
         """改変した教材の拒否は、検証の失敗のログだけを証拠にする。"""
