@@ -2,6 +2,15 @@
 
 鍵の版（`answer_key_version`）ごとに、足したファイル、置き換えた旧版、理由を書く。旧版のファイルは消さず、内容も変えない。旧版の sha256（ファイルのバイト列）は `MANIFEST-ASSETS.json` の `x_superseded` と、各訂正版の `x_supersedes` に記録している。
 
+## K-2026.12.27-1（2026-12-27）C7「延滞料の導入」の追補
+
+生成器は `tools/build_v4.py` で、最初に `tools/build_v3.py` を走らせて固定資産が変わらないことを確かめる。`expected/` と C1・C2・C6 の資産は変えていない。
+
+- 追加：`cards/C7.json`、`reference/c7/`、`cases/c7/`（14本）、`cases/mutation/MUT-C7-A3-01-*`（3本）、`c7/expected/`、`ledger/c7.json`、`mutation/q3-pool-c7.json`、`mutation/templates/MUT-C7-A3-01.json`、`fixtures/demo/spec-c7-p2.json`、`generation/replay/demo-c7-p2.json`、`tools/case_defs_c7.py`、`tools/build_v4.py`。
+- 置き換え：`cases/index.v2.json` は `cases/index.v3.json` に、`oral/oral-bank.v2.json` は `oral/oral-bank.v3.json` に置き換えた。旧版は残す。
+- 変更：`tools/teacher_model.py` に C7 の猶予・上限・初期貸出の扱いを足した（P1・C2・C1・C6 の結果は同じ）。`tools/manifest.py` の鍵の版を上げた。
+- C7 は自動採択の列に入れない。G2 の57件とは別に数える。
+
 ## 表示用の英訳の追加（2026-12-22、鍵の版は変えない）
 
 - 追加：`display/en-student.json`（103件）、`display/en-staff.json`（61件）、`tools/build_display.py`（検査用）。

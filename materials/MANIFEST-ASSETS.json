@@ -1,7 +1,7 @@
 {
   "manifest_schema": "n1.manifest/v2",
   "manifest_version": "2",
-  "answer_key_version": "K-2026.12.22-3",
+  "answer_key_version": "K-2026.12.27-1",
   "entries": [
     {
       "item_id": ".gitignore",
@@ -18,7 +18,7 @@
       "version": "1",
       "path": "CHANGELOG.md",
       "immutable_ref": "path:materials/CHANGELOG.md",
-      "sha256": "13ecda1c580c2b96d1df956b5117bcd504c8950292dfa3523ab28069676e7693",
+      "sha256": "03e54a690d9a425670664332700d376a664ddf055da92920e00de19387b1920f",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -28,10 +28,197 @@
       "version": "1",
       "path": "README.md",
       "immutable_ref": "path:materials/README.md",
-      "sha256": "5f1ae412777905c77687cae693ec414fc13e1b7408669b5c5c86772fb08cb28b",
+      "sha256": "3e92795e080f2201cc68344ba1d0b96db83b37db32839cbcfaea6bcef14fa03d",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-01.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-01.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-01.expected.json",
+      "sha256": "1f86f0009001db6b54b88baa9c371682a19f73b5ab4a9c8664bd4c052bf5d786",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-02.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-02.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-02.expected.json",
+      "sha256": "b8a64f669d41bad9cb1d4af7cd7364d7428dcde097b5a1297950131947416367",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-03.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-03.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-03.expected.json",
+      "sha256": "0d70b15826b31da624b179410a6963ec5e888d63821a8d340dc118e748537bb0",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-04.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-04.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-04.expected.json",
+      "sha256": "f0a732147796c51d419dceecc73ed0db3ab5e29073bab49ec3e4df5ca10126bd",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-05.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-05.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-05.expected.json",
+      "sha256": "c91246878849fb2244f1c770b3f3b3fdc654b79b0fb500e6dcfb968e3ec6bbd8",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-F2P-06.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-F2P-06.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-F2P-06.expected.json",
+      "sha256": "eeb501e194f07c5e95d3320c7edfdbd74291e59c63360bfff3e9565bf5d8da93",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-01.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-01.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-01.expected.json",
+      "sha256": "e4c7298735a2ce9927c5c769fdb07b1c3610af90f54e5c2e37bf44ea376ddcc8",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-02.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-02.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-02.expected.json",
+      "sha256": "4e1656d638114bb1ae075ac68d644d8f69333cc73171536b53dac0517df2af95",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-03.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-03.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-03.expected.json",
+      "sha256": "cc0a2ec865ce68073f0e20eda105d0c7d91e89b0be56794ab871fdc9aa4c14bb",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-04.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-04.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-04.expected.json",
+      "sha256": "f6a2c29d8e2c79f53864b1bd946bd34115c2469fe558303b135c2b9c00be312d",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-05.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-05.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-05.expected.json",
+      "sha256": "42cfe5da47be47be774016f05655f4a1c3241dc66f38e0da65d250a6d07c45c1",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-06.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-06.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-06.expected.json",
+      "sha256": "3b408b59428f810bca7c9bbae1415b9683322937cad1fa4acb0ab20f3e6bea9f",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-07.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-07.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-07.expected.json",
+      "sha256": "51c14537d60f2a1cb78fb8759f0f59b2a9af1aa54d7a3e9bff8f9cdd7ccced4e",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/c7/C7-P2P-08.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/c7/C7-P2P-08.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/c7/C7-P2P-08.expected.json",
+      "sha256": "c501aa17d14a8a698ec3d361c0af16b6bdd1c8007745c2ff46c45e30c0d69850",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/mutation/MUT-C7-A3-01-NO.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/mutation/MUT-C7-A3-01-NO.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/mutation/MUT-C7-A3-01-NO.expected.json",
+      "sha256": "3b309a0f0c1ae70eb0656bb33dd9c0d9009d05456642ac7ad4722c9e838fe005",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/mutation/MUT-C7-A3-01-WITNESS.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/mutation/MUT-C7-A3-01-WITNESS.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/mutation/MUT-C7-A3-01-WITNESS.expected.json",
+      "sha256": "d4079231d3f2dd81b451c88c6768272ab93a2aab9684fb6f7a60dbc37fc66047",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
+      "item_id": "c7/expected/cases/mutation/MUT-C7-A3-01-YES.expected.json",
+      "version": "1",
+      "path": "c7/expected/cases/mutation/MUT-C7-A3-01-YES.expected.json",
+      "immutable_ref": "path:materials/c7/expected/cases/mutation/MUT-C7-A3-01-YES.expected.json",
+      "sha256": "1a7a8d697b38447bebc6a7c8406e56e52e7cf742bddd69e9fbc0a1c70f0ff502",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
     },
     {
       "item_id": "cards/C1.json",
@@ -59,6 +246,16 @@
       "path": "cards/C6.json",
       "immutable_ref": "path:materials/cards/C6.json",
       "sha256": "7053f937cd15e6481c9edb1995b122c4642f51e7c934f2d7bb27178798594391",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cards/C7.json",
+      "version": "1",
+      "path": "cards/C7.json",
+      "immutable_ref": "path:materials/cards/C7.json",
+      "sha256": "6928498ebde7c9522f9fcd06b697e6f29c7e673e241d3c87534261d429e89339",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -294,16 +491,156 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "cases/c7/C7-F2P-01.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-01.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-01.case.json",
+      "sha256": "19e3478a153d14c29f10862e916cc96169389a7d6f5f46c5dc0096b0b89de54f",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-F2P-02.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-02.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-02.case.json",
+      "sha256": "9fe8014b96c9304d3b611e64bea61c6ad46a50b63fdf160356a707ed94ce8e4a",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-F2P-03.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-03.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-03.case.json",
+      "sha256": "dc4a4ee7f1f6f59feab6fcc68f5184d7e8eb68e630de8d27c80478333aee6873",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-F2P-04.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-04.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-04.case.json",
+      "sha256": "497c7cbea12fb1a0ff3f31e18061aa03f64926c94e1789bc25a243b020b59473",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-F2P-05.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-05.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-05.case.json",
+      "sha256": "adc23ed9ae93bc4cb3c135f7216efdd005b18362989b3b337950a05ef4078365",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-F2P-06.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-F2P-06.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-F2P-06.case.json",
+      "sha256": "60dbd6bad309cfd271083d7e5cfca8ee5e23ef00c3f0dcf8a65cbc663ec70b7d",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-01.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-01.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-01.case.json",
+      "sha256": "1045d6c981c7168b8494df920bb9911c3d6ab1546d3f4f81f5c1be7ab871ad32",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-02.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-02.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-02.case.json",
+      "sha256": "cf5cec2985b52b8840ccab80a8e0aa653749eab74a133cfcd15e577201ab39cd",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-03.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-03.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-03.case.json",
+      "sha256": "243102ff405dd49886fa4af32549b2f01581b79ebda4d34b69d9bfab22475e3e",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-04.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-04.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-04.case.json",
+      "sha256": "80d2c6efb547e67eb946b873108c9c6c1314ed384dccc4f8619ad664be0fe6a1",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-05.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-05.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-05.case.json",
+      "sha256": "a70a2b3fcbb3e8014b9a3cf899b0efad577fa7181803ec22e5f7cd4678de0b69",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-06.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-06.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-06.case.json",
+      "sha256": "a464f1bf31e77a79630e0ac13bfae631d010409d2a83dae5745e8db02ddf203d",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-07.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-07.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-07.case.json",
+      "sha256": "401ed21bc999ac117085acd8b41686c4a8e1b352c6b0337435aebc54df111193",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/c7/C7-P2P-08.case.json",
+      "version": "1",
+      "path": "cases/c7/C7-P2P-08.case.json",
+      "immutable_ref": "path:materials/cases/c7/C7-P2P-08.case.json",
+      "sha256": "3356d64473aa53994bbdf5328227926969edb51b212b6139e5ac840563f52c8e",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "cases/index.json",
-      "version": "2",
-      "path": "cases/index.v2.json",
-      "immutable_ref": "path:materials/cases/index.v2.json",
-      "sha256": "83e3d1cae629404898952b4fe043185e04d419f79ced016174967be373c1b431",
+      "version": "3",
+      "path": "cases/index.v3.json",
+      "immutable_ref": "path:materials/cases/index.v3.json",
+      "sha256": "5d3de8a8cceda3ab49dd786d3a2849c95d145570e6e54cc57a9cf547124e07ce",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "cases/index.json"
+        "cases/index.v2.json"
       ]
     },
     {
@@ -392,6 +729,36 @@
       "path": "cases/mutation/MUT-C6-A4-01-YES.case.json",
       "immutable_ref": "path:materials/cases/mutation/MUT-C6-A4-01-YES.case.json",
       "sha256": "a4a6a550a867193afb686bffd8c4313693d5bb1ca9c2e614cff239c86f2b2f2c",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C7-A3-01-NO.case.json",
+      "version": "1",
+      "path": "cases/mutation/MUT-C7-A3-01-NO.case.json",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C7-A3-01-NO.case.json",
+      "sha256": "e30815a9308cfbf87ee3a3077608af85c6cc23fe1e20e097699900052bf2aa11",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C7-A3-01-WITNESS.case.json",
+      "version": "1",
+      "path": "cases/mutation/MUT-C7-A3-01-WITNESS.case.json",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C7-A3-01-WITNESS.case.json",
+      "sha256": "e52a9a6394d237655617ae477077d1c64a35ed25d7e5c9a460ffefe8b9441d09",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "cases/mutation/MUT-C7-A3-01-YES.case.json",
+      "version": "1",
+      "path": "cases/mutation/MUT-C7-A3-01-YES.case.json",
+      "immutable_ref": "path:materials/cases/mutation/MUT-C7-A3-01-YES.case.json",
+      "sha256": "e45c8acaf812ca33a2488f10d308961140b0966c05c9a03a6a66feaeb34dd2e1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -785,6 +1152,26 @@
       "x_hash_basis": "canonical_json",
       "visibility": "public",
       "x_visibility": "public"
+    },
+    {
+      "item_id": "display/en-staff.json",
+      "version": "1",
+      "path": "display/en-staff.json",
+      "immutable_ref": "path:materials/display/en-staff.json",
+      "sha256": "0488641972bad11161623e22de1232063254c4776cb8f7891bdd78ecde43ccdc",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "display/en-student.json",
+      "version": "1",
+      "path": "display/en-student.json",
+      "immutable_ref": "path:materials/display/en-student.json",
+      "sha256": "2d6535c789bbd6ffef1094cb7ca53614ab4f697c9383b7a8ed97a9a726b7d642",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
     },
     {
       "item_id": "expected/cases/c1/C1-F2P-01.expected.json",
@@ -2256,6 +2643,26 @@
       "x_issued_in_key": "K-2026.12.22-1"
     },
     {
+      "item_id": "fixtures/demo/claims/decision.json",
+      "version": "1",
+      "path": "fixtures/demo/claims/decision.json",
+      "immutable_ref": "path:materials/fixtures/demo/claims/decision.json",
+      "sha256": "349e0f4197a33f121d6312037cc4053fed79ca46887503a13e7de442c7fa3d2f",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "fixtures/demo/claims/stack-rationale.txt",
+      "version": "1",
+      "path": "fixtures/demo/claims/stack-rationale.txt",
+      "immutable_ref": "path:materials/fixtures/demo/claims/stack-rationale.txt",
+      "sha256": "c57ee6d8eb88fad94aea31ce17c8567c0b47222d56bc9a530442f595250d972f",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "fixtures/demo/decision-demo.json",
       "version": "1",
       "path": "fixtures/demo/decision-demo.json",
@@ -2263,8 +2670,7 @@
       "sha256": "eed00647e37edd117ae01473cd82a03ea5b6b0170b4bd917f3609255af327d94",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "fixtures/demo/spec-c2-p2.json",
@@ -2277,15 +2683,24 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "fixtures/demo/spec-c7-p2.json",
+      "version": "1",
+      "path": "fixtures/demo/spec-c7-p2.json",
+      "immutable_ref": "path:materials/fixtures/demo/spec-c7-p2.json",
+      "sha256": "8e26a10f57d9f63d8a7ad88bc20c194bb0ef24c9caf955cdd46342f4272f64c0",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "fixtures/dev/decision-1.json",
       "version": "1",
       "path": "fixtures/dev/decision-1.json",
       "immutable_ref": "path:materials/fixtures/dev/decision-1.json",
       "sha256": "6178797b3b738349d52b3ceb24a0dbc97fee02a64c1ba9fb4310e794f116d0cd",
       "x_hash_basis": "canonical_json",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/dev/decision-2.json",
@@ -2294,9 +2709,8 @@
       "immutable_ref": "path:materials/fixtures/dev/decision-2.json",
       "sha256": "7e3c4435ef3a49c988a5d52098a1e13c64dc8aa455fc5bca870994b19b163257",
       "x_hash_basis": "canonical_json",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/dev/decision-3.json",
@@ -2305,9 +2719,8 @@
       "immutable_ref": "path:materials/fixtures/dev/decision-3.json",
       "sha256": "b581103c24c03266fe822eaf1c9d870ebc6adffcc804cc2ac364c676731ed2a8",
       "x_hash_basis": "canonical_json",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/dev/spec-1.json",
@@ -2346,9 +2759,8 @@
       "immutable_ref": "path:materials/fixtures/dev/stack-rationale-1.txt",
       "sha256": "3ec80f502fe1e8ed2a0bbfffc5f3dc97ec1c02af58f20658758bd23232e77fd8",
       "x_hash_basis": "file_bytes",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/dev/stack-rationale-2.txt",
@@ -2357,9 +2769,8 @@
       "immutable_ref": "path:materials/fixtures/dev/stack-rationale-2.txt",
       "sha256": "76c8288762b9f308ae70899f423c2a6519d8ffab7a484e35bbd6bdb8505a7e57",
       "x_hash_basis": "file_bytes",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/dev/stack-rationale-3.txt",
@@ -2368,9 +2779,8 @@
       "immutable_ref": "path:materials/fixtures/dev/stack-rationale-3.txt",
       "sha256": "e8bc067832619a4d05c558ae54a1574a1e9d924712d4ae1e7f8e57b4e27fcb2c",
       "x_hash_basis": "file_bytes",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "visibility": "public",
+      "x_visibility": "public"
     },
     {
       "item_id": "fixtures/quiz/quiz-1.json",
@@ -2435,11 +2845,41 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "generation/replay/demo-c7-p2.json",
+      "version": "1",
+      "path": "generation/replay/demo-c7-p2.json",
+      "immutable_ref": "path:materials/generation/replay/demo-c7-p2.json",
+      "sha256": "822776fd7b2087ce5522078f60e4754d2baeee5c4a5b6903f32df77d50d9ecec",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "generation/replay/dev1-p1.json",
       "version": "1",
       "path": "generation/replay/dev1-p1.json",
       "immutable_ref": "path:materials/generation/replay/dev1-p1.json",
       "sha256": "bc60fa4581d8662d578f8359cc352828b303007f90ab53fb3cdf66562761ba05",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "grading/claim-checks/96c088831922a9549ae811d126978db59c14cb26e2377dd4c336ace3b22b7c31.json",
+      "version": "1",
+      "path": "grading/claim-checks/96c088831922a9549ae811d126978db59c14cb26e2377dd4c336ace3b22b7c31.json",
+      "immutable_ref": "path:materials/grading/claim-checks/96c088831922a9549ae811d126978db59c14cb26e2377dd4c336ace3b22b7c31.json",
+      "sha256": "547e15703f7474c010d0c5020116453ecdf5bcefd665d8ba3343c52ba1fd992f",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "grading/claim-checks/dee160d1d2d65a6710b6f450bd6ca748bef53bbafe94502fcb35d5127c67a047.json",
+      "version": "1",
+      "path": "grading/claim-checks/dee160d1d2d65a6710b6f450bd6ca748bef53bbafe94502fcb35d5127c67a047.json",
+      "immutable_ref": "path:materials/grading/claim-checks/dee160d1d2d65a6710b6f450bd6ca748bef53bbafe94502fcb35d5127c67a047.json",
+      "sha256": "3938c8b3df06590bee76429ca953d1e5482de065fbc92de678509d86429fd6d1",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2452,8 +2892,7 @@
       "sha256": "7d96e76ae4a80b4f22498c37e6e94e39ebc4f331b5257b46d76b12d2650fdd90",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/design_intent-demo.json",
@@ -2463,8 +2902,7 @@
       "sha256": "6125a4700262f6dcba9a4e99f3b3ac65cc753b394ef122e7a970383023ef2a8b",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/design_intent-dev-1.json",
@@ -2474,8 +2912,7 @@
       "sha256": "5b6057c60f8c08426805e11ba764fc438248e66a48bdfd469fa761ffb32b23e5",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/design_intent-dev-2.json",
@@ -2485,8 +2922,7 @@
       "sha256": "01fbbe97efd300452059d63a3d3864c56025d3964807d4a0ba9271ad6bd57f36",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/design_intent-dev-3.json",
@@ -2496,8 +2932,7 @@
       "sha256": "30ee7fbdae2c9cf0f53bfd95d9bc72ae1c606ab7658e2bfc3b41f90a5dfc8395",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/stack_rationale-dev-1.json",
@@ -2507,8 +2942,7 @@
       "sha256": "8a5495619ff7fd70433c0c2bb0890cdab31a426623408ee962a18bf6ee5eb731",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/stack_rationale-dev-2.json",
@@ -2518,8 +2952,7 @@
       "sha256": "59227a2c18ef78baed4e742ac5dcc74465fbce2eb57f43fdf4ff78e94baac4e4",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "grading/proposals/stack_rationale-dev-3.json",
@@ -2529,8 +2962,18 @@
       "sha256": "6acae190bd03e547accf2f95b6bbe6ccbed4d471f3200b1234b2438551115cd4",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "ledger/c7.json",
+      "version": "1",
+      "path": "ledger/c7.json",
+      "immutable_ref": "path:materials/ledger/c7.json",
+      "sha256": "e0773a2a8480d4ca9042e16007ace525004fc200d7210ab994a42e00dbcd8376",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
       "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_issued_in_key": "K-2026.12.27-1"
     },
     {
       "item_id": "ledger/teacher-ledger.json",
@@ -2552,6 +2995,17 @@
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
+    },
+    {
+      "item_id": "mutation/q3-pool-c7.json",
+      "version": "1",
+      "path": "mutation/q3-pool-c7.json",
+      "immutable_ref": "path:materials/mutation/q3-pool-c7.json",
+      "sha256": "67ffda3406a3bda23fbd1b0e8e4f990169a887fb5cd95f674c494054d1223af0",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
     },
     {
       "item_id": "mutation/q3-pool.json",
@@ -2610,6 +3064,17 @@
       "x_issued_in_key": "K-2026.12.22-3"
     },
     {
+      "item_id": "mutation/templates/MUT-C7-A3-01.json",
+      "version": "1",
+      "path": "mutation/templates/MUT-C7-A3-01.json",
+      "immutable_ref": "path:materials/mutation/templates/MUT-C7-A3-01.json",
+      "sha256": "b69f22cd8223e0d6ea2f118e66150e4f08f22231a3a103602dc05b5db697707c",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
       "item_id": "mutation/templates/MUT-SH-A1-01.json",
       "version": "3",
       "path": "mutation/templates/MUT-SH-A1-01.v3.json",
@@ -2653,17 +3118,17 @@
     },
     {
       "item_id": "oral/oral-bank.json",
-      "version": "2",
-      "path": "oral/oral-bank.v2.json",
-      "immutable_ref": "path:materials/oral/oral-bank.v2.json",
-      "sha256": "0b2341658daeaa4a9c6969857af2d4f899e114c939da8a996d7fb94f1370cd2f",
+      "version": "3",
+      "path": "oral/oral-bank.v3.json",
+      "immutable_ref": "path:materials/oral/oral-bank.v3.json",
+      "sha256": "d92b21f026e2c6c13a9fcf6ba111fa0120848f0e5d856a5492b1d46b54bb87a4",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "oral/oral-bank.json"
+        "oral/oral-bank.v2.json"
       ],
-      "x_issued_in_key": "K-2026.12.22-2"
+      "x_issued_in_key": "K-2026.12.27-1"
     },
     {
       "item_id": "public/README.md",
@@ -2732,6 +3197,16 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "reference/c7/library_submission.py",
+      "version": "1",
+      "path": "reference/c7/library_submission.py",
+      "immutable_ref": "path:materials/reference/c7/library_submission.py",
+      "sha256": "a9d97d1393591cf7c5dd81c6aa3fcd5c2a3667b8b018d2d6bd5b9697d2441c30",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "reference/p1/library_submission.py",
       "version": "1",
       "path": "reference/p1/library_submission.py",
@@ -2773,7 +3248,7 @@
     },
     {
       "item_id": "staff/rubric-internal-v2.json",
-      "version": "3",
+      "version": "1",
       "path": "staff/rubric-internal-v2.json",
       "immutable_ref": "path:materials/staff/rubric-internal-v2.json",
       "sha256": "1c2490396f56bafd20aad95c4386305a210681efc864cbaf63929745e753d42e",
@@ -2807,15 +3282,34 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "tools/build_claim_checks.py",
+      "version": "1",
+      "path": "tools/build_claim_checks.py",
+      "immutable_ref": "path:materials/tools/build_claim_checks.py",
+      "sha256": "b65f4ca9911780864388903e3ee5dd8c2f966213b84203e6322360be768bb4b2",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "tools/build_display.py",
+      "version": "1",
+      "path": "tools/build_display.py",
+      "immutable_ref": "path:materials/tools/build_display.py",
+      "sha256": "72106b72cb7683071ed184fb3c64db68cfe475658e0aaeb1ef77d3401560de94",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "tools/build_proposals.py",
       "version": "1",
       "path": "tools/build_proposals.py",
       "immutable_ref": "path:materials/tools/build_proposals.py",
-      "sha256": "3b355e2eb184457e8f9c63889f287f73263a66211476d536417d37cc55a3e7dd",
+      "sha256": "8363578fc2291062c21105273d570c7b3e445b3c68934d352d922079871b3469",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
-      "x_visibility": "staff",
-      "x_issued_in_key": "K-2026.12.22-3"
+      "x_visibility": "staff"
     },
     {
       "item_id": "tools/build_v2.py",
@@ -2833,6 +3327,16 @@
       "path": "tools/build_v3.py",
       "immutable_ref": "path:materials/tools/build_v3.py",
       "sha256": "fbaa3b83d56b1c784285db08ed7d4f5fbd070e193f2d0c672e9e1109a8ecd953",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
+      "item_id": "tools/build_v4.py",
+      "version": "1",
+      "path": "tools/build_v4.py",
+      "immutable_ref": "path:materials/tools/build_v4.py",
+      "sha256": "41b15b25259679a6684b716254338b3b207845bfeea731a25348d1af4c6e82aa",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2858,6 +3362,16 @@
       "x_visibility": "staff"
     },
     {
+      "item_id": "tools/case_defs_c7.py",
+      "version": "1",
+      "path": "tools/case_defs_c7.py",
+      "immutable_ref": "path:materials/tools/case_defs_c7.py",
+      "sha256": "36de29d6a97d348ca95d706b55e3c5f737651e604088f172b73ae7c620f9ca53",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff"
+    },
+    {
       "item_id": "tools/gate_oracle.py",
       "version": "1",
       "path": "tools/gate_oracle.py",
@@ -2872,7 +3386,7 @@
       "version": "1",
       "path": "tools/manifest.py",
       "immutable_ref": "path:materials/tools/manifest.py",
-      "sha256": "936335fbddb62f7b808886a10d6440d2421796ec787736a53242e004f471c171",
+      "sha256": "76a3e61deeaaa8503358f7dc44a4f50bfface4755340b0df591b90b28ecce954",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2882,7 +3396,7 @@
       "version": "1",
       "path": "tools/teacher_model.py",
       "immutable_ref": "path:materials/tools/teacher_model.py",
-      "sha256": "0c05b2418ade4252a55f6996f67c7b834636f16e397776419813513c890bf833",
+      "sha256": "f89dbe15d5285b4caeb756909808a60bb32e4b5caa287f007c9203b46c07d012",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -2899,6 +3413,17 @@
         "cases/index.v2.json"
       ],
       "immutable_ref": "path:materials/cases/index.json"
+    },
+    {
+      "path": "cases/index.v2.json",
+      "sha256": "438244fa576f303babde82c5d6b3ffc8bac52905b01a380ece225713adc64007",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "cases/index.v3.json"
+      ],
+      "immutable_ref": "path:materials/cases/index.v2.json"
     },
     {
       "path": "expected/g2/G2-Q1-quiz1.json",
@@ -3252,6 +3777,17 @@
         "oral/oral-bank.v2.json"
       ],
       "immutable_ref": "path:materials/oral/oral-bank.json"
+    },
+    {
+      "path": "oral/oral-bank.v2.json",
+      "sha256": "d038017a2a700b21384717e9def4019ada8dc306233782116e9d1b8c21e528b2",
+      "x_hash_basis": "file_bytes",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "superseded_by": [
+        "oral/oral-bank.v3.json"
+      ],
+      "immutable_ref": "path:materials/oral/oral-bank.v2.json"
     }
   ],
   "rules": {

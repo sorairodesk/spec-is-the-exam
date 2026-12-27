@@ -1,0 +1,61 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "C7-F2P-06",
+  "purpose": "F2P",
+  "card": "C7",
+  "ac_ids": [
+    "A3"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 7
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": [
+          {
+            "loan_id": "X1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        ]
+      },
+      "bind": "S"
+    },
+    {
+      "call": "return_book",
+      "args": {
+        "state": "$S",
+        "loan_id": "X1",
+        "on": "2026-12-10"
+      }
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B01",
+        "borrower_id": "U1",
+        "on": "2026-12-11"
+      },
+      "bind": "L1"
+    },
+    {
+      "call": "return_book",
+      "args": {
+        "state": "$S",
+        "loan_id": "$L1.loan_id",
+        "on": "2026-12-23"
+      }
+    }
+  ]
+}
