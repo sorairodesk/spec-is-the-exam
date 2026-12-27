@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "stack_rationale",
+  "answer_sha256": "3ec80f502fe1e8ed2a0bbfffc5f3dc97ec1c02af58f20658758bd23232e77fd8",
+  "suggestion": "right",
+  "rationale": "The reasons are specific to this project: four operations, in-memory state, a short deadline, and the student's own experience. Two real alternatives are named with why each was rejected (Django adds an ORM, admin and a database that the setup rule makes harder; the standard library would mean writing routing by hand). The cost is stated (no built-in structure) together with how it is handled and when the choice would be revisited.",
+  "correct_example": "Flask, because the service has four operations and no storage, and Django's ORM and admin would go unused; the cost is no built-in structure, so rules stay in plain classes.",
+  "wrong_example": "Flask, because it is popular and easy.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/stack-rationale-1.txt"
+}

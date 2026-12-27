@@ -1,0 +1,38 @@
+{
+  "ledger_schema": "n1.ledger/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "visibility": "staff",
+  "requirements": [
+    {"id": "R1", "title": "貸出登録", "acs": ["A1", "A6"], "ops": ["OP-borrow"]},
+    {"id": "R2", "title": "初期状態", "acs": ["A9"], "ops": ["OP-init"]},
+    {"id": "R3", "title": "貸出期間", "acs": ["A2", "A4"], "ops": ["OP-borrow", "OP-due", "OP-init"]},
+    {"id": "R4", "title": "返却", "acs": ["A3", "A7"], "ops": ["OP-return"]},
+    {"id": "R5", "title": "照会", "acs": ["A5", "A8"], "ops": ["OP-active", "OP-due"]}
+  ],
+  "acceptance_criteria": [
+    {"id": "A1", "requirement": "R1", "title": "貸出中の本の重複貸出を AlreadyLoaned で拒否する", "ops": ["OP-borrow"]},
+    {"id": "A2", "requirement": "R3", "title": "期限は貸出日に期間の日数を足した日。標準期間は版で変わる", "ops": ["OP-borrow", "OP-due"]},
+    {"id": "A3", "requirement": "R4", "title": "期限を超えた日数に応じた延滞料を返す。期限当日以前は0円", "ops": ["OP-return"]},
+    {"id": "A4", "requirement": "R3", "title": "期間の誤り。負数は InvalidPeriod、0日は版により貸出可または ZeroPeriod", "ops": ["OP-init", "OP-borrow"]},
+    {"id": "A5", "requirement": "R5", "title": "貸出中一覧は copy_id の昇順", "ops": ["OP-active"]},
+    {"id": "A6", "requirement": "R1", "title": "未知の蔵書・利用者は UnknownCopy・UnknownBorrower", "ops": ["OP-borrow"]},
+    {"id": "A7", "requirement": "R4", "title": "再返却は AlreadyReturned、貸出日より前の返却は InvalidDate", "ops": ["OP-return"]},
+    {"id": "A8", "requirement": "R5", "title": "期限照会は貸出時に確定した期限を返す", "ops": ["OP-due"]},
+    {"id": "A9", "requirement": "R2", "title": "初期化ごとに独立した状態を作り、初期貸出を反映する", "ops": ["OP-init"]}
+  ],
+  "operations": [
+    {"id": "OP-init", "call": "init_library"},
+    {"id": "OP-borrow", "call": "borrow"},
+    {"id": "OP-return", "call": "return_book"},
+    {"id": "OP-due", "call": "due_date"},
+    {"id": "OP-active", "call": "active_loans"}
+  ],
+  "option_universe": ["R1", "R2", "R3", "R4", "R5", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"],
+  "cards": {
+    "C2": {"change_keys": ["R3", "A2"], "keep_keys": ["A8", "A9"], "options_presented": ["R1", "R2", "R3", "R4", "R5", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]},
+    "C1": {"change_keys": ["R4", "A3"], "keep_keys": ["A2", "A7"], "options_presented": ["R1", "R2", "R3", "R4", "R5", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]},
+    "C6": {"change_keys": ["R3", "A4"], "keep_keys": ["A1", "A2"], "options_presented": ["R1", "R2", "R3", "R4", "R5", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]}
+  },
+  "scoring": {"m5_each": 5, "formula": "5 * |S∩K| / |S∪K|; both empty = 5; one empty = 0"},
+  "notes": "操作IDは正解IDの説明用で、点を重ねて付けない。変更キーと維持キーは各カードで交わらない。"
+}

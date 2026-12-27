@@ -1,0 +1,248 @@
+{
+  "template_schema": "n1.mutation-template/v1",
+  "answer_key_version": "K-2026.12.27-1",
+  "visibility": "staff",
+  "template_id": "MUT-C7-A3-01",
+  "ac_id": "A3",
+  "card": "C7",
+  "target_op": "return_book",
+  "ast_transform": {
+    "kind": "initial_value",
+    "from": "late_fee_applies = False",
+    "to": "late_fee_applies = True"
+  },
+  "position_match": {
+    "location": "init_library",
+    "anchor": "late_fee_applies = False",
+    "must_match_exactly_once": true,
+    "checked_references": [
+      "reference/c7/library_submission.py"
+    ]
+  },
+  "pair_unit": {
+    "unit": "pair",
+    "mutations_per_template": 1,
+    "scripts": [
+      "yes",
+      "no",
+      "witness"
+    ],
+    "fallback_unit": "pair",
+    "fallback_reasons": [
+      "p2_contract_fail",
+      "ast_unmatched",
+      "witness_fail"
+    ],
+    "rule": "YES と NO は同じ変異の対で、1組として採用か参照問題への切替を決める。片方だけ学生版にしない。"
+  },
+  "scripts": {
+    "yes": {
+      "case_id": "MUT-C7-A3-01-YES",
+      "script": "cases/mutation/MUT-C7-A3-01-YES.case.json",
+      "expected": "c7/expected/cases/mutation/MUT-C7-A3-01-YES.expected.json"
+    },
+    "no": {
+      "case_id": "MUT-C7-A3-01-NO",
+      "script": "cases/mutation/MUT-C7-A3-01-NO.case.json",
+      "expected": "c7/expected/cases/mutation/MUT-C7-A3-01-NO.expected.json"
+    },
+    "witness": {
+      "case_id": "MUT-C7-A3-01-WITNESS",
+      "script": "cases/mutation/MUT-C7-A3-01-WITNESS.case.json",
+      "expected": "c7/expected/cases/mutation/MUT-C7-A3-01-WITNESS.expected.json"
+    }
+  },
+  "expectations": {
+    "yes": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "X1",
+            "returned_on": "2026-12-20",
+            "fee_yen": 0
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "X1",
+            "returned_on": "2026-12-20",
+            "fee_yen": 200
+          }
+        }
+      ]
+    },
+    "no": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-20",
+            "fee_yen": 200
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-20",
+            "fee_yen": 200
+          }
+        }
+      ]
+    },
+    "witness": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "X2",
+            "returned_on": "2026-12-24",
+            "fee_yen": 0
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "X2",
+            "returned_on": "2026-12-24",
+            "fee_yen": 400
+          }
+        }
+      ]
+    }
+  },
+  "q2": {
+    "projection": {
+      "kind": "field",
+      "step": -1,
+      "field": "fee_yen"
+    },
+    "yes_key": [
+      200
+    ],
+    "no_key": [
+      200
+    ],
+    "prompt": "変異版の出力は何か（両問とも同じ文面）"
+  },
+  "q3": {
+    "condition_id": "COND-C7-A3-01",
+    "pool_ref": "mutation/q3-pool-c7.json",
+    "accepted": {
+      "yes": [
+        "O10"
+      ],
+      "no": [
+        "O10"
+      ]
+    }
+  },
+  "q4_scale": {
+    "levels": [
+      0,
+      {
+        "num": 1,
+        "den": 2
+      },
+      1
+    ],
+    "parts": {
+      "yes": [
+        "mechanism",
+        "effect"
+      ],
+      "no": [
+        "invariance",
+        "contrast"
+      ]
+    },
+    "keys": {
+      "yes": {
+        "mechanism": "初期化で受け取った貸出を延滞料の対象にする値へ変わった。",
+        "effect": "変更前に借りた本を12/20に返すと0円のはずが200円になる。"
+      },
+      "no": {
+        "invariance": "変更後の貸出は borrow が対象かどうかを決めるので、初期化の値を使わない。",
+        "contrast": "変更前からの貸出を12/20に返すと、元は0円、変異は200円で差が出る。"
+      }
+    },
+    "scorer": "professor"
+  },
+  "priority": 1,
+  "reference_pair": {
+    "base_card": "C7",
+    "base_reference": "reference/c7/library_submission.py",
+    "base_sha256": "a9d97d1393591cf7c5dd81c6aa3fcd5c2a3667b8b018d2d6bd5b9697d2441c30",
+    "find": "late_fee_applies = False",
+    "replace": "late_fee_applies = True",
+    "mutant_sha256": "60c7b4febfb3412aaef821369ed4efd958d6a4385b071679021cd5b774c12be1",
+    "same_ac_pair": true
+  },
+  "slot_order": {
+    "order": [
+      "YES",
+      "NO"
+    ],
+    "slots": {
+      "quiz_slot_1": "YES",
+      "quiz_slot_2": "NO"
+    },
+    "rule": "slot_order[i] の問題（YES は scripts.yes、NO は scripts.no）を quiz_slot_{i+1}（quizzes.slot = i+1）に置く。学生版の組でも参照の組（reference_pair）でも同じ順にする。学生には YES/NO の区別も、この順も出さない（設計 §5.1）。",
+    "source": "K-2026.12.27-1 で定義"
+  }
+}

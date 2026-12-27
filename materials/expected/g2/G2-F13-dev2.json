@@ -1,0 +1,34 @@
+{
+  "case_id": "G2-F13-dev2",
+  "kind": "gate_rule",
+  "answer_key_version": "K-2026.12.22-1",
+  "rule_id": "F13",
+  "fixture_id": "dev-2",
+  "fixture_path": "fixtures/dev/spec-2.json",
+  "fixture_spec_sha": "00fde51f8f41d1790cbb51276595a38da1401c43b7c99bef371bd6735f545db3",
+  "phase": "p1",
+  "ruleset_version": "F-2026.12.22-1",
+  "dictionary_version": "D-2026.12.22-1",
+  "expected": {
+    "status": "flag",
+    "locations": [
+      {
+        "path": "requirements[R2].text",
+        "start": 0,
+        "end": 14
+      },
+      {
+        "path": "requirements[R3].text",
+        "start": 0,
+        "end": 11
+      }
+    ]
+  },
+  "compare": [
+    "status",
+    "locations"
+  ],
+  "x_evidence": {
+    "blocking": false
+  }
+}

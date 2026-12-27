@@ -1,0 +1,9 @@
+{
+  "schema": "n1.decision-fixture/v1",
+  "note": "Synthetic answer for the claim-check demo (design_intent). Same shape as decision-demo.json. It mixes claims the code supports, a claim the code contradicts, and a claim the code cannot settle.",
+  "decision": {
+    "reason": "R3: The due date is fixed when the book is borrowed and stored in the Loan, and LoanPolicy.STANDARD_DAYS is the only place the standard loan period is defined.",
+    "rejected_alternative": "Recomputing the due date at return time with the current policy, which would move the due date of every loan that is already out. I also rejected checking dates loosely, so a datetime object is rejected as an invalid date.",
+    "cost": "A stored due date cannot be corrected later, and returning a book deletes the loan from the register so no history is kept. I discussed this trade-off with my study group before choosing it."
+  }
+}

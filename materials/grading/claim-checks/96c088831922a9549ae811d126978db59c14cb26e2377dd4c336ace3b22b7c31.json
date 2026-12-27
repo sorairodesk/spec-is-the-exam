@@ -1,0 +1,215 @@
+{
+  "schema": "n1.claim-check/v1",
+  "item_id": "stack_rationale",
+  "input_sha256": "96c088831922a9549ae811d126978db59c14cb26e2377dd4c336ace3b22b7c31",
+  "model": "claude-opus-5-6",
+  "generated_at_utc": "2026-12-25T04:30:36Z",
+  "prompt_sha256": "8622d687515e4f3fc66aac50644d779aa50c07611076124dd0c57399bc2a8b63",
+  "output": {
+    "claims": [
+      {
+        "claim": "The module is built with Python dataclasses.",
+        "answer_quote": "I built this on plain Python with dataclasses",
+        "verdict": "supported",
+        "reason": "The module imports dataclass and uses it to define BookCopy, Borrower and Loan.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 13,
+            "quote": "from dataclasses import dataclass, replace"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 44,
+            "quote": "@dataclass(frozen=True)"
+          }
+        ]
+      },
+      {
+        "claim": "The app uses only the Python standard library.",
+        "answer_quote": "the standard library only",
+        "verdict": "unverifiable",
+        "reason": "The other imports are from the standard library, but the module also imports library_contract, which is not a standard library module. Its source is not shown, so it cannot be determined whether it is a local course file or what it depends on.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 16,
+            "quote": "from library_contract import ("
+          }
+        ]
+      },
+      {
+        "claim": "No web framework is used in the submitted module.",
+        "answer_quote": "no web framework is used in the submitted module",
+        "verdict": "supported",
+        "reason": "The complete import list is __future__, itertools, dataclasses, datetime and library_contract. The names imported from library_contract are record, state and error types, and the operations are plain functions with no routes or request handling.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 12,
+            "quote": "import itertools"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 13,
+            "quote": "from dataclasses import dataclass, replace"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 14,
+            "quote": "from datetime import date, timedelta"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 16,
+            "quote": "from library_contract import ("
+          }
+        ]
+      },
+      {
+        "claim": "Every loan is kept in memory in a dictionary inside LoanRegister.",
+        "answer_quote": "The service keeps every loan in memory in a dictionary inside LoanRegister.",
+        "verdict": "supported",
+        "reason": "LoanRegister creates a dict named _loans, and both initial and new loans are added to it. Returned loans are replaced with a closed copy, not deleted.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 87,
+            "quote": "        self._loans: dict[str, Loan] = {}"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 97,
+            "quote": "        self._loans[loan.loan_id] = loan"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 106,
+            "quote": "        self._loans[loan_id] = replace(self._loans[loan_id], returned_on=returned_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 205,
+            "quote": "    state.register.add(loan)"
+          }
+        ]
+      },
+      {
+        "claim": "The due date is calculated once when a book is borrowed and is stored in the Loan.",
+        "answer_quote": "The due date is calculated once when a book is borrowed and is stored in the Loan",
+        "verdict": "supported",
+        "reason": "borrow computes due_on through the loan policy and passes it to the Loan constructor. This is the only call to the policy's due_on method.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 203,
+            "quote": "    due_on = state.loan_policy.due_on(on, days)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 204,
+            "quote": "    loan = Loan(state.register.new_id(), copy_id, borrower_id, on, due_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 50,
+            "quote": "    due_on: date"
+          }
+        ]
+      },
+      {
+        "claim": "A later policy change does not move the due date of an existing loan.",
+        "answer_quote": "so a later policy change does not move it",
+        "verdict": "supported",
+        "reason": "due_date returns the stored value, and the return fee also uses the stored value, without consulting the loan policy again. Closing a loan changes only returned_on.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 231,
+            "quote": "    return loan.due_on"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 220,
+            "quote": "    fee = state.fee_policy.fee_yen(loan.due_on, on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 106,
+            "quote": "        self._loans[loan_id] = replace(self._loans[loan_id], returned_on=returned_on)"
+          }
+        ]
+      },
+      {
+        "claim": "The service writes every loan to a SQLite file.",
+        "answer_quote": "The service writes every loan to a SQLite file",
+        "verdict": "contradicted",
+        "reason": "The complete module has no sqlite3 import, database connection or file write. Adding and closing a loan only update the in-memory dictionary.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 87,
+            "quote": "        self._loans: dict[str, Loan] = {}"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 97,
+            "quote": "        self._loans[loan.loan_id] = loan"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 106,
+            "quote": "        self._loans[loan_id] = replace(self._loans[loan_id], returned_on=returned_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 205,
+            "quote": "    state.register.add(loan)"
+          }
+        ]
+      },
+      {
+        "claim": "No loan is lost when the service restarts.",
+        "answer_quote": "so that no loan is lost when it restarts",
+        "verdict": "contradicted",
+        "reason": "Each new LibraryService creates a new LoanRegister with an empty dictionary, and the module never saves loans or loads them from storage. Loans return after a restart only if the caller passes them in as initial_loans.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 87,
+            "quote": "        self._loans: dict[str, Loan] = {}"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 120,
+            "quote": "        self.register = LoanRegister()"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 179,
+            "quote": "    state = LibraryService()"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 184,
+            "quote": "    for rec in initial_loans:"
+          }
+        ]
+      },
+      {
+        "claim": "The student chose this stack because they know it best.",
+        "answer_quote": "I chose this stack because I know it best",
+        "verdict": "unverifiable",
+        "reason": "This is about the student's knowledge and motives, which the code cannot show.",
+        "evidence": []
+      },
+      {
+        "claim": "The student chose this stack because they wanted to finish before the deadline.",
+        "answer_quote": "I wanted to finish before the deadline",
+        "verdict": "unverifiable",
+        "reason": "This is about the student's intentions and schedule, which the code cannot show.",
+        "evidence": []
+      }
+    ]
+  }
+}

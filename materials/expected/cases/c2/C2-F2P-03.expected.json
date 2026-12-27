@@ -1,0 +1,33 @@
+{
+  "case_id": "C2-F2P-03",
+  "answer_key_version": "K-2026.12.22-1",
+  "steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "return",
+      "value": {
+        "type": "LoanRecord",
+        "loan_id": "$new:L1",
+        "copy_id": "B01",
+        "borrower_id": "U1",
+        "borrowed_on": "2026-12-10",
+        "due_on": "2026-12-31"
+      }
+    },
+    {
+      "kind": "return",
+      "value": {
+        "type": "ReturnReceipt",
+        "loan_id": "$L1.loan_id",
+        "returned_on": "2026-12-10",
+        "fee_yen": 0
+      }
+    },
+    {
+      "kind": "return",
+      "value": "2026-12-31"
+    }
+  ]
+}

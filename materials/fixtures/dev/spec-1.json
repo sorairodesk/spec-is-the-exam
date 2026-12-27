@@ -1,0 +1,56 @@
+{
+  "schema": "n1.spec/v1",
+  "fields": {
+    "purpose": "図書館の貸出を管理する小さなサービスを作る。蔵書の貸出、返却、期限の照会、貸出中一覧の4操作を、履歴を残さずメモリ上で扱う。",
+    "io": "初期化は蔵書と利用者のIDを受け取り、新しい状態を返す。貸出は蔵書ID、利用者ID、貸出日を受け取り、貸出記録を返す。返却は貸出IDと返却日を受け取り、延滞料の整数円を返す。期限照会は貸出IDを受け取り、確定した期限を返す。現用一覧は利用者IDを任意で受け取り、未返却の貸出をcopy_idの昇順で返す。",
+    "classes": "貸出方針は期間を決め、延滞料方針は料金を決める。貸出台帳は貸出の登録と検索を持ち、サービスが4操作を調整する。",
+    "acceptance": "次の受け入れ条件は、WHENまたはIFで始めSHALLで結ぶ形式で書く。",
+    "tradeoffs": "期限は貸出時に確定して保存する。規則の版を貸出ごとに持たせる案は、保存する情報が増えるため採らない。"
+  },
+  "out_of_scope": ["予約機能", "蔵書の検索", "支払いの処理"],
+  "requirements": [
+    {"id": "R1", "text": "未貸出の蔵書を貸出として登録する。", "stability": "stable", "ops": ["borrow"]},
+    {"id": "R2", "text": "初期化ごとに独立した状態を作る。", "stability": "stable", "ops": ["init_library"]},
+    {"id": "R3", "text": "貸出期間の標準日数から期限を決める。", "stability": "volatile", "ops": ["borrow", "due_date"]},
+    {"id": "R4", "text": "返却日を記録し延滞料を返す。", "stability": "volatile", "ops": ["return_book"]},
+    {"id": "R5", "text": "期限と貸出中一覧を照会できる。", "stability": "stable", "ops": ["due_date", "active_loans"]}
+  ],
+  "acceptance_criteria": [
+    {"id": "A1", "requirements": ["R1"], "text": "WHEN 貸出中の蔵書を貸し出す THE SYSTEM SHALL AlreadyLoaned を送出し状態を変えない", "form": "ears", "op": "borrow", "io_ref": "IO-borrow", "error_tag": "AlreadyLoaned", "given": {"loaned": true}, "input": {"copy": "B01"}, "expected": {"raises": "AlreadyLoaned", "registered": 1}},
+    {"id": "A2", "requirements": ["R3"], "text": "WHEN 新規に貸し出す THE SYSTEM SHALL 期限を貸出日＋14日にする", "form": "ears", "op": "borrow", "io_ref": "IO-borrow", "error_tag": null, "given": {"loaned": false}, "input": {"copy": "B01"}, "expected": {"due": "borrowed_on+14d"}},
+    {"id": "A3", "requirements": ["R4"], "text": "WHEN 期限当日に返却する THE SYSTEM SHALL 延滞料を0円にする", "form": "ears", "op": "return_book", "io_ref": "IO-return", "error_tag": null, "given": {"due": "12-15"}, "input": {"returned_on": "12-15"}, "expected": {"fee_yen": 0}},
+    {"id": "A4", "requirements": ["R3"], "text": "IF 期間に負数を指定する THE SYSTEM SHALL InvalidPeriod を送出する", "form": "ears", "op": "init_library", "io_ref": "IO-init", "error_tag": "InvalidPeriod", "given": {}, "input": {"period_days": -1}, "expected": {"raises": "InvalidPeriod"}},
+    {"id": "A5", "requirements": ["R5"], "text": "WHEN 現用一覧を照会する THE SYSTEM SHALL copy_id の昇順で返す", "form": "ears", "op": "active_loans", "io_ref": "IO-active", "error_tag": null, "given": {"loans": ["B02", "B01"]}, "input": {}, "expected": {"order": ["B01", "B02"]}},
+    {"id": "A6", "requirements": ["R2"], "text": "WHEN 初期化する THE SYSTEM SHALL 独立した新しい状態を返す", "form": "ears", "op": "init_library", "io_ref": "IO-init", "error_tag": null, "given": {}, "input": {"copies": 2}, "expected": {"independent": true}}
+  ],
+  "io_defs": [
+    {"id": "IO-init", "op": "init_library", "types": "tuple[CopySpec], tuple[str], tuple[LoanRecord]", "range": "period_days は None か0以上の整数", "boundary_examples": ["period_days=0", "period_days=-1"]},
+    {"id": "IO-borrow", "op": "borrow", "types": "state, str, str, date", "range": "未貸出の既知の蔵書と既知の利用者", "boundary_examples": ["貸出日2026-12-01", "貸出中の蔵書"]},
+    {"id": "IO-return", "op": "return_book", "types": "state, str, date", "range": "未返却の既知の貸出ID", "boundary_examples": ["期限当日の返却", "貸出日より前の返却"]},
+    {"id": "IO-due", "op": "due_date", "types": "state, str", "range": "既知の貸出ID", "boundary_examples": ["返却済みの貸出", "未知の貸出ID"]},
+    {"id": "IO-active", "op": "active_loans", "types": "state, str または None", "range": "None か既知の利用者ID", "boundary_examples": ["貸出0件の利用者", "未知の利用者"]}
+  ],
+  "terms": [
+    {"id": "T-loan", "name": "貸出", "aliases": ["Loan"]},
+    {"id": "T-copy", "name": "蔵書", "aliases": ["BookCopy"]}
+  ],
+  "classes_def": [
+    {"id": "C-policy", "name": "LoanPolicy", "responsibility": "貸出期間と期限の計算"},
+    {"id": "C-fee", "name": "FeePolicy", "responsibility": "延滞料の計算"},
+    {"id": "C-register", "name": "LoanRegister", "responsibility": "貸出の登録と検索"},
+    {"id": "C-service", "name": "LibraryService", "responsibility": "4操作の調整"}
+  ],
+  "trace": [
+    {"requirement": "R1", "ac": "A1", "symbol": "library_submission.borrow", "test_id": "T_borrow_dup"},
+    {"requirement": "R3", "ac": "A2", "symbol": "library_submission.due_date", "test_id": "T_due_new"},
+    {"requirement": "R4", "ac": "A3", "symbol": "library_submission.return_book", "test_id": "T_return_ontime"},
+    {"requirement": "R3", "ac": "A4", "symbol": "library_submission.init_library", "test_id": "T_init_negative"},
+    {"requirement": "R5", "ac": "A5", "symbol": "library_submission.active_loans", "test_id": "T_active_order"},
+    {"requirement": "R2", "ac": "A6", "symbol": "library_submission.init_library", "test_id": "T_init_independent"}
+  ],
+  "tradeoff_items": [
+    {"choice": "期限を貸出時に確定して保存する", "alternatives": ["返却時に現在の規則で期限を再計算する"], "cost": "既存の貸出の期限を後から規則に合わせて直せない"},
+    {"choice": "延滞料の計算を専用の方針クラスに置く", "alternatives": ["返却処理に式を直接書く"], "cost": "クラスが1つ増え、呼び出しの経路が1段深くなる"}
+  ],
+  "revision": {"parent_spec_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "note": "初稿から受け入れ条件を6件に整理し、4操作の入出力を追記した"}
+}

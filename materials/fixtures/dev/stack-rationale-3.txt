@@ -1,0 +1,1 @@
+Flask is the best framework and everyone should use it. Django is too slow for web apps, so I did not use it. Flask was recommended to me.

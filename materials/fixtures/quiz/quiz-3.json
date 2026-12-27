@@ -1,0 +1,50 @@
+{
+  "fixture_schema": "n1.quiz-fixture/v1",
+  "visibility": "staff",
+  "quiz_id": "quiz-3",
+  "card": "C6",
+  "ac_id": "A4",
+  "template_id": "MUT-C6-A4-01",
+  "order": [
+    "YES",
+    "NO"
+  ],
+  "problems": [
+    {
+      "slot": 1,
+      "kind": "YES",
+      "case_id": "MUT-C6-A4-01-YES",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          "success",
+          1
+        ],
+        "q3": "O4",
+        "q4": "0日の検査が何もしなくなったので貸出が成功する。",
+        "q4_points": [
+          0.5,
+          1
+        ]
+      }
+    },
+    {
+      "slot": 2,
+      "kind": "NO",
+      "case_id": "MUT-C6-A4-01-NO",
+      "mock_answer": {
+        "q1": "NO",
+        "q2": [
+          "ZeroPeriod",
+          0
+        ],
+        "q3": "O1",
+        "q4": "分からない。",
+        "q4_points": [
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

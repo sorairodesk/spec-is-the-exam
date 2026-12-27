@@ -1,0 +1,95 @@
+{
+  "fixture_schema": "n1.quiz-fixture/v1",
+  "visibility": "staff",
+  "quiz_id": "quiz-2",
+  "card": "C1",
+  "ac_id": "A3",
+  "template_id": "MUT-C1-A3-01",
+  "template_ref": "mutation/templates/MUT-C1-A3-01.v2.json",
+  "answer_key_version": "K-2026.12.22-2",
+  "order": [
+    "NO",
+    "YES"
+  ],
+  "problems": [
+    {
+      "slot": 1,
+      "kind": "NO",
+      "case_id": "MUT-C1-A3-01-NO",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          0
+        ],
+        "q3": "O1",
+        "q4": "期限当日の返却は遅れていないので0円になると思う。",
+        "q4_points": [
+          {
+            "num": 1,
+            "den": 2
+          },
+          0
+        ]
+      }
+    },
+    {
+      "slot": 2,
+      "kind": "YES",
+      "case_id": "MUT-C1-A3-01-YES",
+      "mock_answer": {
+        "q1": "YES",
+        "q2": [
+          100
+        ],
+        "q3": "O5",
+        "q4": "12/16の返却は1日遅れで有料になる分岐に入る。",
+        "q4_points": [
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "x_supersedes": {
+    "path": "fixtures/quiz/quiz-2.json",
+    "sha256": "a006cac7c709a78410991b70b6ec5fa88b686731982d6909a2016e48bedf28cb",
+    "x_hash_basis": "file_bytes"
+  },
+  "x_changes": [
+    "浮動小数点数を有理数 {num,den} に直した",
+    "Q4 の手動採点例を尺度に合わせた（指摘6）"
+  ],
+  "x_q4_corrections": {
+    "YES": {
+      "old": [
+        1,
+        0
+      ],
+      "new": [
+        0,
+        0
+      ],
+      "reason": "変異後も有料の分岐に入るという誤答。機構（>0 が >1 に変わった）を述べず、効果も逆なので両方0。"
+    },
+    "NO": {
+      "old": [
+        {
+          "num": 1,
+          "den": 2
+        },
+        {
+          "num": 1,
+          "den": 2
+        }
+      ],
+      "new": [
+        {
+          "num": 1,
+          "den": 2
+        },
+        0
+      ],
+      "reason": "不変の理由は関連するが >0・>1 の両方で分岐に入らない因果がないので1/2。対照入力を示していないので0。"
+    }
+  }
+}

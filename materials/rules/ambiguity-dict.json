@@ -1,0 +1,26 @@
+{
+  "dictionary_version": "D-2026.12.22-1",
+  "normalization": "NFKC, LF; en: casefold + word boundary; ja: literal substring; longest-first, non-overlapping",
+  "entries": [
+    {"id": "D01", "lang": "ja", "term": "必要に応じて", "category": "vague", "suggestion": "どの条件のとき行うかを書く"},
+    {"id": "D02", "lang": "ja", "term": "適切に", "category": "vague", "suggestion": "適切かどうかを判定する基準を書く"},
+    {"id": "D03", "lang": "ja", "term": "なるべく", "category": "vague", "suggestion": "守る場合と守らない場合の条件を書く"},
+    {"id": "D04", "lang": "ja", "term": "など", "category": "open_list", "suggestion": "対象を列挙して閉じる"},
+    {"id": "D05", "lang": "ja", "term": "通常", "category": "vague", "suggestion": "通常でない場合の扱いも書く"},
+    {"id": "D06", "lang": "ja", "term": "素早く", "category": "unverifiable", "suggestion": "秒数や回数などの数値の基準にする"},
+    {"id": "D07", "lang": "ja", "term": "使いやすい", "category": "unverifiable", "suggestion": "観測できる操作の条件にする"},
+    {"id": "D08", "lang": "ja", "term": "できるだけ", "category": "vague", "suggestion": "限界と、満たせないときの動作を書く"},
+    {"id": "D09", "lang": "ja", "term": "ある程度", "category": "vague", "suggestion": "数値の範囲にする"},
+    {"id": "D10", "lang": "en", "term": "usually", "category": "vague", "suggestion": "state the exception conditions"},
+    {"id": "D11", "lang": "en", "term": "as appropriate", "category": "vague", "suggestion": "define the criterion"},
+    {"id": "D12", "lang": "en", "term": "etc", "category": "open_list", "suggestion": "enumerate the items"},
+    {"id": "D13", "lang": "en", "term": "fast", "category": "unverifiable", "suggestion": "give a measurable bound"},
+    {"id": "D14", "lang": "en", "term": "user-friendly", "category": "unverifiable", "suggestion": "state observable behavior"},
+    {"id": "D15", "lang": "en", "term": "as soon as possible", "category": "vague", "suggestion": "give a time bound"},
+    {"id": "D16", "lang": "en", "term": "if possible", "category": "vague", "suggestion": "state when it is not possible and what happens"}
+  ],
+  "deictic": {
+    "ja": ["それ", "これ", "その", "この", "上記", "前述"],
+    "en": ["the above", "the former", "the latter", "it", "this", "that"]
+  }
+}

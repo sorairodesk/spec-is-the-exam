@@ -1,0 +1,46 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "C6-P2P-04",
+  "purpose": "P2P",
+  "card": "C6",
+  "ac_ids": [
+    "A1"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 0
+          }
+        ],
+        "borrowers": [
+          "U1",
+          "U2"
+        ],
+        "initial_loans": [
+          {
+            "loan_id": "X1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        ]
+      },
+      "bind": "S"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B01",
+        "borrower_id": "U2",
+        "on": "2026-12-02"
+      },
+      "bind": "L2"
+    }
+  ]
+}

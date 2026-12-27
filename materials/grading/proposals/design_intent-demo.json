@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "design_intent",
+  "answer_sha256": "4972c24965a4eaddb3f2704c44088175a9fd6d2cf289bb55ca372cef581b543c",
+  "suggestion": "partly",
+  "rationale": "The decision is clear: the due date is fixed and stored at borrow time. A concrete alternative is named (recompute at return with the current rules) and a real cost is stated (an existing loan's due date cannot be fixed later). What is missing is the reason: the text restates the decision instead of saying why it is better, for example that a rule change must not move the due dates of loans already made. The cost also stops at the limitation and does not say who handles an exceptional extension.",
+  "correct_example": "Fixed at borrow time because a rule change must not silently move the due date of a loan a member already holds; the cost is that extending one loan needs a separate correction step, which we own.",
+  "wrong_example": "Due dates are stored. Recomputing is not used. It is a limit.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/demo/decision-demo.json"
+}

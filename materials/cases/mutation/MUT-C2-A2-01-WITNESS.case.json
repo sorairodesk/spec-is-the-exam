@@ -1,0 +1,44 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "MUT-C2-A2-01-WITNESS",
+  "purpose": "MUT_WITNESS",
+  "card": "C2",
+  "ac_ids": [
+    "A2"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": null
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": []
+      },
+      "bind": "S"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B01",
+        "borrower_id": "U1",
+        "on": "2026-12-10"
+      },
+      "bind": "L1"
+    },
+    {
+      "call": "due_date",
+      "args": {
+        "state": "$S",
+        "loan_id": "$L1.loan_id"
+      }
+    }
+  ]
+}

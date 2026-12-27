@@ -1,0 +1,71 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "MUT-SH-A5-01-WITNESS",
+  "purpose": "MUT_WITNESS",
+  "card": null,
+  "ac_ids": [
+    "A5"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 7
+          },
+          {
+            "copy_id": "B02",
+            "period_days": 7
+          },
+          {
+            "copy_id": "B03",
+            "period_days": 7
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": []
+      },
+      "bind": "S"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B03",
+        "borrower_id": "U1",
+        "on": "2026-12-01"
+      },
+      "bind": "L1"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B01",
+        "borrower_id": "U1",
+        "on": "2026-12-02"
+      },
+      "bind": "L2"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B02",
+        "borrower_id": "U1",
+        "on": "2026-12-03"
+      },
+      "bind": "L3"
+    },
+    {
+      "call": "active_loans",
+      "args": {
+        "state": "$S"
+      }
+    }
+  ]
+}

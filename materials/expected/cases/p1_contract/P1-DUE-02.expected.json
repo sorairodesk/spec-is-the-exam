@@ -1,0 +1,13 @@
+{
+  "case_id": "P1-DUE-02",
+  "answer_key_version": "K-2026.12.22-1",
+  "steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "raise",
+      "exception": "UnknownLoan"
+    }
+  ]
+}

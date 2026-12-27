@@ -1,0 +1,160 @@
+/* 学生の画面（L6-U1-student）。値は tokens.css の変数だけを使う。 */
+.rule-headline { text-align: center; padding: var(--space-4) 0 var(--space-2); }
+.rule-numbers {
+  margin: 0;
+  font-size: var(--text-change);
+  line-height: var(--leading-tight);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.rule-numbers .rule-before { color: var(--ink-subtle); }
+.rule-numbers .rule-arrow { margin: 0 var(--space-6); color: var(--ink-subtle); }
+.rule-numbers .rule-after { color: var(--accent-line); }
+.rule-variant { margin: var(--space-3) 0 0; font-size: var(--text-lg); color: var(--ink-muted); }
+.student-answer {
+  white-space: pre-wrap;
+  background: var(--surface-sunken);
+  border: var(--border-hair) solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--space-5);
+}
+
+/* Quick check（6画面目） */
+.quick-counter { margin: 0 0 var(--space-5); color: var(--ink-subtle); font-size: var(--text-sm); }
+.quick-diff { border: var(--border-hair) solid var(--line); border-radius: var(--radius-control); overflow: hidden; margin-bottom: var(--space-5); }
+.quick-diff > div { padding: var(--space-3) var(--space-5); white-space: pre-wrap; }
+.quick-diff .diff-meta { color: var(--ink-subtle); font-size: var(--text-sm); }
+.quick-diff .diff-del { background: var(--danger-fill); color: var(--danger); }
+.quick-diff .diff-add { background: var(--ok-fill); color: var(--ok); }
+.quick-q { border: 0; padding: 0; margin: var(--space-5) 0; }
+.quick-q legend { font-weight: var(--weight-strong); padding: 0; margin-bottom: var(--space-4); }
+.not-ready { margin: 0; font-weight: var(--weight-strong); }
+.ticket-option { margin: var(--space-4) 0; }
+.ticket-choice { margin: var(--space-4) 0; }
+.ticket-view table { margin-top: var(--space-3); }
+
+/* 4 段階目：変わること・変えないこと、次にすること */
+.rule-pair { margin: var(--space-5) 0; gap: var(--space-5); }
+.rule-pair .card { margin: 0; }
+.rule-pair h2 { font-size: var(--text-md); color: var(--ink-subtle); font-weight: var(--weight-normal); }
+.rule-pair p, .rule-pair ul { margin: 0; }
+.rule-pair ul { padding-left: 1.2em; }
+.rule-pair li + li { margin-top: var(--space-3); }
+.rule-change { border-top: var(--border-accent) solid var(--accent-line); }
+.rule-keep { border-top: var(--border-accent) solid var(--line-strong); }
+.rule-before-cell { color: var(--ink-subtle); }
+.rule-after-cell { color: var(--accent-line); font-weight: var(--weight-strong); }
+.stage-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); margin: var(--space-5) 0; }
+.stage-next .hint { flex: 1 1 260px; margin: 0; font-size: var(--text-md); color: var(--ink-muted); }
+.stage-next.stage-done .btn { margin-left: auto; }
+details.card > summary { cursor: pointer; font-weight: var(--weight-strong); }
+details.card[open] > summary { margin-bottom: var(--space-4); }
+
+.stage-lead { margin: 0 0 var(--space-5); color: var(--ink-muted); font-size: var(--text-md); }
+.rule-numbers .rule-unit { font-size: var(--text-lg); font-weight: var(--weight-normal); margin-left: var(--space-3); }
+.rule-before-cell, .rule-after-cell { white-space: nowrap; }
+
+/* Phone: fieldsets and full-width inputs must not push the page wider than the screen. */
+fieldset { min-width: 0; max-width: 100%; box-sizing: border-box; }
+textarea, .input { box-sizing: border-box; max-width: 100%; }
+
+/* レビュー1回目（S1〜S3） */
+.home-card > :first-child { margin-top: 0; }
+.home-card > :last-child { margin-bottom: 0; }
+.rule-pair h2, .rule-examples th { color: var(--ink-muted); font-size: var(--text-md); }
+.rule-examples th { font-weight: var(--weight-strong); }
+@media (max-width: 800px) {
+  /* 変更の画面：日数を小さくして、「次へ」を最初の画面に入れる */
+  .rule-numbers { font-size: 56px; }
+  .rule-numbers .rule-arrow { margin: 0 var(--space-4); }
+  .rule-headline { padding: var(--space-2) 0 0; }
+  .rule-pair { margin: var(--space-4) 0; gap: var(--space-4); }
+  .stage-next { margin: var(--space-4) 0; gap: var(--space-3); }
+}
+
+/* 25 Quick check（提出済み）：出した答えを読むだけで並べる */
+.quick-review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-5); margin-top: var(--space-5); }
+.quick-review { margin: 0; }
+.quick-review dt { font-weight: var(--weight-strong); margin-top: var(--space-4); overflow-wrap: anywhere; }
+.quick-review dd { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.quick-submitted { color: var(--ink-muted); font-size: var(--text-sm); }
+
+/* 27 Attempt overview：学生向けの 8 段階。終わった段階だけ緑 */
+.panel ol.steps li.done, .home-card ol.steps li.done { color: var(--ok); border-color: var(--ok); }
+.attempt-history { margin-top: var(--space-5); }
+.attempt-history > summary { cursor: pointer; color: var(--ink-muted); }
+.panel ol.steps + table, .panel ol.steps + .kv { margin-top: var(--space-5); }
+.home-card ol.steps { margin: var(--space-5) 0; }
+.home-task { margin: 0 0 var(--space-5); color: var(--ink-muted); }
+
+/* 4 段階目（条件と貸出の図を持つカード）：同じ大きさの 3 つの条件と、同じ帯を持つ 2 つの図 */
+.rule-figure { display: grid; gap: var(--space-5); margin: var(--space-5) 0 0; }
+.rule-terms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5); margin: 0; }
+.rule-term {
+  background: var(--surface-panel); border-top: var(--border-accent) solid var(--accent-line);
+  border-radius: var(--radius-card); padding: var(--space-4) var(--space-6) var(--space-5); text-align: center; min-width: 0;
+}
+.rule-term dt { color: var(--ink-muted); font-size: var(--text-md); font-weight: var(--weight-strong); }
+.rule-term dd { margin: 0; }
+.rule-term-value { font-size: var(--text-term); line-height: var(--leading-tight); font-weight: var(--weight-strong); }
+.rule-term-note { color: var(--ink-muted); font-size: var(--text-sm); }
+.rule-loans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+.rule-loans .rule-loan { margin: 0; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; padding: var(--space-5) var(--space-6); }
+.rule-loan h2 { font-size: var(--text-lg); margin: 0; }
+.rule-loan p { margin: 0; }
+.rule-loan figcaption p { color: var(--ink-muted); }
+.rule-loan-dates { font-variant-numeric: tabular-nums; }
+.rule-band { display: grid; row-gap: var(--space-2); column-gap: var(--space-1); margin-top: auto; font-variant-numeric: tabular-nums; }
+/* 列は「期限の日」＋遅れの日数。2 つの図は同じ日数なので、同じ帯になる */
+.rule-band-1 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rule-band-2 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rule-band-3 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rule-band-4 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rule-band-5 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.rule-band-6 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.rule-band-7 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.rule-band-8 { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.rule-band-9 { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.rule-band-10 { grid-template-columns: repeat(11, minmax(0, 1fr)); }
+.rule-band-11 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.rule-band-12 { grid-template-columns: repeat(13, minmax(0, 1fr)); }
+.rule-band-13 { grid-template-columns: repeat(14, minmax(0, 1fr)); }
+.rule-band-14 { grid-template-columns: repeat(15, minmax(0, 1fr)); }
+.rule-cols-1 { grid-column: span 1; }
+.rule-cols-2 { grid-column: span 2; }
+.rule-cols-3 { grid-column: span 3; }
+.rule-cols-4 { grid-column: span 4; }
+.rule-cols-5 { grid-column: span 5; }
+.rule-cols-6 { grid-column: span 6; }
+.rule-cols-7 { grid-column: span 7; }
+.rule-cols-8 { grid-column: span 8; }
+.rule-cols-9 { grid-column: span 9; }
+.rule-cols-10 { grid-column: span 10; }
+.rule-cols-11 { grid-column: span 11; }
+.rule-cols-12 { grid-column: span 12; }
+.rule-cols-13 { grid-column: span 13; }
+.rule-cols-14 { grid-column: span 14; }
+.rule-day {
+  display: flex; align-items: center; justify-content: center; min-height: var(--size-control); min-width: 0;
+  font-size: var(--text-sm); border: var(--border-hair) solid var(--line-strong); background: var(--surface-sunken); color: var(--ink);
+}
+.rule-day-due { border-width: var(--border-accent); font-weight: var(--weight-strong); }
+.rule-day-grace { border-style: dashed; }
+.rule-day-charged { background: var(--accent); border-color: var(--accent-line); color: var(--on-accent); font-weight: var(--weight-strong); }
+.rule-day-late { border-color: var(--warn-line); }
+.rule-span {
+  grid-row: 2; text-align: center; font-size: var(--text-sm); line-height: var(--leading-tight); color: var(--ink-muted);
+  border-top: var(--border-accent) solid var(--line-strong); padding-top: var(--space-2); min-width: 0;
+}
+.rule-span-grace { border-top-style: dashed; }
+.rule-span-charged { border-top-color: var(--accent-line); color: var(--ink); font-weight: var(--weight-strong); }
+.rule-loan .rule-loan-fee { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); color: var(--ink-muted); }
+.rule-loan-fee strong { font-size: var(--text-term); line-height: var(--leading-tight); color: var(--ink); }
+@media (max-width: 800px) {
+  .rule-figure { gap: var(--space-4); margin-top: 0; }
+  .rule-terms { gap: var(--space-3); }
+  .rule-term { padding: var(--space-4) var(--space-3); }
+  .rule-term-value { font-size: var(--text-xl); }
+  .rule-loans { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .rule-day { font-size: var(--text-xs); }
+}

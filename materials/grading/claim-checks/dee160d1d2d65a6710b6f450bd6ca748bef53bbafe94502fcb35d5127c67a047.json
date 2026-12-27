@@ -1,0 +1,146 @@
+{
+  "schema": "n1.claim-check/v1",
+  "item_id": "design_intent",
+  "input_sha256": "dee160d1d2d65a6710b6f450bd6ca748bef53bbafe94502fcb35d5127c67a047",
+  "model": "claude-opus-5-6",
+  "generated_at_utc": "2026-12-25T04:30:03Z",
+  "prompt_sha256": "8622d687515e4f3fc66aac50644d779aa50c07611076124dd0c57399bc2a8b63",
+  "output": {
+    "claims": [
+      {
+        "claim": "The due date is fixed when the book is borrowed and stored in the Loan.",
+        "answer_quote": "The due date is fixed when the book is borrowed and stored in the Loan",
+        "verdict": "supported",
+        "reason": "borrow computes due_on and passes it to the Loan, a frozen dataclass with a due_on field; later reads use the stored value.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 203,
+            "quote": "    due_on = state.loan_policy.due_on(on, days)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 204,
+            "quote": "    loan = Loan(state.register.new_id(), copy_id, borrower_id, on, due_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 50,
+            "quote": "    due_on: date"
+          }
+        ]
+      },
+      {
+        "claim": "LoanPolicy.STANDARD_DAYS is the only place the standard loan period is defined.",
+        "answer_quote": "LoanPolicy.STANDARD_DAYS is the only place the standard loan period is defined",
+        "verdict": "supported",
+        "reason": "The value 14 is assigned only at STANDARD_DAYS, and period_for uses that constant when a copy has no period of its own. No other code line defines a standard period; the docstring on line 1 only mentions it.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 58,
+            "quote": "    STANDARD_DAYS = 14"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 62,
+            "quote": "            return self.STANDARD_DAYS"
+          }
+        ]
+      },
+      {
+        "claim": "The due date is not recomputed at return time with the current policy.",
+        "answer_quote": "Recomputing the due date at return time with the current policy",
+        "verdict": "supported",
+        "reason": "The answer presents this as the rejected alternative. return_book uses the stored loan.due_on and does not call loan_policy. Whether the student actually considered the alternative cannot be seen in the code.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 220,
+            "quote": "    fee = state.fee_policy.fee_yen(loan.due_on, on)"
+          }
+        ]
+      },
+      {
+        "claim": "Recomputing at return time with the current policy would move the due date of every loan that is already out.",
+        "answer_quote": "which would move the due date of every loan that is already out",
+        "verdict": "unverifiable",
+        "reason": "This describes a hypothetical design that is not in the code. Its effect would depend on how the recomputation was written and which policy value changed; for example, copies with their own period_days do not use STANDARD_DAYS.",
+        "evidence": []
+      },
+      {
+        "claim": "A datetime object is rejected as an invalid date.",
+        "answer_quote": "a datetime object is rejected as an invalid date",
+        "verdict": "supported",
+        "reason": "_check_date requires the exact type date, so a datetime, which is a subclass, fails the check and raises InvalidDate.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 136,
+            "quote": "    if type(value) is not date:"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 137,
+            "quote": "        raise InvalidDate(\"date\")"
+          }
+        ]
+      },
+      {
+        "claim": "A stored due date cannot be corrected later.",
+        "answer_quote": "A stored due date cannot be corrected later",
+        "verdict": "unverifiable",
+        "reason": "Loan is frozen and no function is provided to change due_on, but LoanRegister.add overwrites an entry with the same loan_id, so a replacement Loan could be stored. Whether the claim holds depends on whether it means the provided operations or any possible use of the classes.",
+        "evidence": []
+      },
+      {
+        "claim": "Returning a book deletes the loan from the register.",
+        "answer_quote": "returning a book deletes the loan from the register",
+        "verdict": "contradicted",
+        "reason": "return_book calls close, which replaces the entry with a copy that has returned_on set. The loan stays in the register, and a second return is detected from it.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 221,
+            "quote": "    state.register.close(loan_id, on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 106,
+            "quote": "        self._loans[loan_id] = replace(self._loans[loan_id], returned_on=returned_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 216,
+            "quote": "    if loan.returned_on is not None:"
+          }
+        ]
+      },
+      {
+        "claim": "No history of returned loans is kept.",
+        "answer_quote": "so no history is kept",
+        "verdict": "contradicted",
+        "reason": "The returned loan is kept in _loans with its return date. active() only filters returned loans out of its listing.",
+        "evidence": [
+          {
+            "file": "code/library_submission.py",
+            "line": 106,
+            "quote": "        self._loans[loan_id] = replace(self._loans[loan_id], returned_on=returned_on)"
+          },
+          {
+            "file": "code/library_submission.py",
+            "line": 111,
+            "quote": "            if l.returned_on is None and (borrower_id is None or l.borrower_id == borrower_id)"
+          }
+        ]
+      },
+      {
+        "claim": "The student discussed this trade-off with their study group before choosing it.",
+        "answer_quote": "I discussed this trade-off with my study group before choosing it.",
+        "verdict": "unverifiable",
+        "reason": "This is about what the student did, which the code cannot show.",
+        "evidence": []
+      }
+    ]
+  }
+}

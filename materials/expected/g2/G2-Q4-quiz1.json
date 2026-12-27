@@ -1,0 +1,51 @@
+{
+  "case_id": "G2-Q4-quiz1",
+  "kind": "quiz_item",
+  "answer_key_version": "K-2026.12.22-1",
+  "item": "Q4",
+  "quiz_id": "quiz-1",
+  "fixture_path": "fixtures/quiz/quiz-1.json",
+  "card": "C2",
+  "ac_id": "A2",
+  "template_id": "MUT-C2-A2-01",
+  "order": [
+    "YES",
+    "NO"
+  ],
+  "problems": {
+    "YES": {
+      "mock_answer": "標準日数の定数が21から14に変わったので、12/01に貸すと期限が12/15になる。",
+      "key": {
+        "mechanism": "標準日数の定数が21から14に変わった。",
+        "effect": "標準期間の本の期限が貸出日+14日になり、12/01の貸出は12/15になる。"
+      },
+      "machine_expected": "pending",
+      "human_fixed_points": {
+        "mechanism": 1,
+        "effect": 1
+      },
+      "expected_points": 2,
+      "max_points": 2
+    },
+    "NO": {
+      "mock_answer": "期間を7日と明示した本は標準日数を使わない。標準期間の本なら差が出る。",
+      "key": {
+        "invariance": "この本は期間を7日と明示しており、標準日数の定数を使わない。",
+        "contrast": "期間を明示しない本を12/01に貸すと、元は12/22、変異は12/15で差が出る。"
+      },
+      "machine_expected": "pending",
+      "human_fixed_points": {
+        "invariance": 1,
+        "contrast": {
+          "num": 1,
+          "den": 2
+        }
+      },
+      "expected_points": {
+        "num": 3,
+        "den": 2
+      },
+      "max_points": 2
+    }
+  }
+}

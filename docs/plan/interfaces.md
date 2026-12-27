@@ -247,7 +247,7 @@ L1 が `src/n1/core/schema.sql` に実装する。既存行の UPDATE は `attem
 
 - サーバー：標準ライブラリの WSGI（`wsgiref`）。`n1.api.app.make_app(config) -> WSGI callable`。起動は `python3 -m n1.api.serve --data ~/n1-data --port 8765`（threading の WSGI サーバー）。テストは WSGI 関数を直接呼ぶ（`n1.api.testing.Client`）。
 - ルーティング：L1 が `n1.api.router.Router`（`@router.get("/attempts/{attempt_id}")` の形、パス引数・JSON 本文・cookie を `Request` に入れ、`Response(status, json|html)` を返す）を作る。各層の `routes_*.py` は `router = Router()` を公開する。
-- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.api.render`（自動エスケープ付き）。重い SPA は使わない。
+- テンプレート：`string.Template` を包んだ小さなレンダラ `n1.web.render`（自動エスケープ付き）。重い SPA は使わない。
 - セッションは `hmac` で署名した cookie。合成デモログインは `/demo/login?role=student|professor`（訪問者ごとに別の合成コース）。
 - `src/n1/api/app.py` は `ROUTERS = ["n1.api.routes_spec", "n1.api.routes_change", "n1.api.routes_grading", "n1.api.routes_ui"]` を、存在するものだけ読み込む。
 - テストは `unittest`。実行は `python3 tools/run_tests.py <層>`（L1 が作る。`src/` を `sys.path` に入れて `tests/<層>/` を discover する。例：`python3 /abs/path/tools/run_tests.py l1`）。`pyproject.toml` は依存なしのメタデータだけ、`uv.lock` は作らない。
@@ -453,7 +453,8 @@ Day 1 に L0・L1 が、上の節の曖昧な点を最小の追加で埋めた�
 **記述の人手の採点（L5）**
 - 学生の記述：表 `written_answers`（`attempt_id`、`item_id`（`stack_rationale` など）、`body`、`body_sha256`、`submitted_at`。`schema.d`、L5）。`stack_rationale` は学生の3画面目（Why …?）で P1 の凍結より前に書く。`design_intent` は今の判断ログ（M1）を使う。
 - AI の提案は再生だけ：`materials/grading/proposals/*.json`（L0）。1件は `item_id`、`answer_sha256`（本文の UTF-8 の SHA-256）、`suggestion`（`right`／`partly`／`wrong`）、`rationale`、`correct_example`、`wrong_example`、`generated_by`（作った方法の記録）。一致する答えがなければ「提案なし」。製品は生成も API の呼び出しもしない。
-- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（見た提案。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
+- 主張の確かめ（2026-12-25 に追加）：答えの主張ごとの正誤と根拠の行を示す。口と保存の形は §9.26。
+- 教授の判定：表 `written_decisions`（`attempt_id`、`item_id`、`choice`（`right`／`partly`／`wrong`）、`actor_id`、`decided_at`、`proposal_sha256`（決めた時点で、その答えに対応する保存済みの提案。画面には出していない。なければ NULL））。点は right＝満点、partly＝半分、wrong＝0。**提案だけでは点にならない**。教授の判定がない sub は Pending。
 - スライド（`p2_presentation.*`）と口頭（`p2_oral.*`）は、教授が段階を選ぶ（今の口頭の記録と同じ）。AI の提案は出さない。
 - READY・FINAL は、v2 では記述2つ・スライド2つ・口頭2問がそろうまで進めない（今の Pending の扱いと同じ）。
 
@@ -524,7 +525,7 @@ CPU 上限（12/23 15:10 利用者の決定。30秒のまま変えない）：�
 - 確定の条件（L5）：FINAL の可否は1つの関数で決め、`review_view` は `can_finalize` と `finalize_blockers`（理由のコードの一覧。M9 の未分類は `m9_unclassified`）を返す。画面はこれを使う。
 - 改訂の再計算（L5）：RubricAmendment は承認時に、適用する鍵と対象の Attempt を固定する。先の改訂の再計算が終わるまで、後の改訂は再計算できない（409）。再計算 API と配点の PUT は §8 の `If-Match`・`X-Request-Id` に従う。`GET /attempts/{id}/prediction` も、成績と同じ適用済みの鍵で採点する。
 - M8 の source 別集計（L5）：`attempts` を消し、指標ごとの `n` と `median` だけを返す（§9.12 のとおり）。
-- 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `specgate.decisions` の公開関数にする（L4 の L3 への依存を、この1モジュールに限って認める）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
+- 判断の検証（L4）：変更票の `reason` の R の ID は台帳と照合し、台帳にない ID は 422。L4 が使う検証は `core.decisions` の公開関数にする（元は specgate.decisions だったが、change から specgate への依存をなくすため core へ移した）。変更票の導入前に P2 を凍結した Attempt は、変更票なしで PREDICTING へ進める。
 - P2 の仕様（L6）：`parent_spec_sha` は、凍結した P1 の `spec_sha` をサーバーが入れる。
 - 時間切れの再実行（L2、#56）：再実行は別の `run_id` を持ち、初回との対応を記録する。イメージは初回の Image ID に固定する。検収では再実行を切れるようにし、初回の時間切れを必ず結果に出す。12/23 15:10 に承認された（§9.13）。
 
@@ -766,3 +767,19 @@ P0 は 0件、#97（README）は指摘なし。#96 の P1 1件・P2 1件と #98 
 - 変更前後の仕様に同じ番号が2つあると、文は後のものだけが出る。
 - 仕様の `ops` が `null` から空の一覧に変わっただけでも、変更として出る。
 - 根拠の引用が一部だけ見つからないとき、教授の画面に「見つかった」と「見つからない」の表示が並ぶ。
+
+### 9.26 記述の答えの主張の確かめ（2026-12-25 決定。`amendment-2026-12-25.md` の実装の口）
+
+記述の2項目（`stack_rationale`・`design_intent`）の答えを主張に分け、凍結済みの P1 の提出コードに照らした正誤を教授に示す。今の版は保存済みの結果の再生だけで、製品は AI を呼ばない。
+
+- **設定**：環境変数 `N1_CLAIM_CHECKS`（Config では `claim_checks`）。`replay` か `off`。未設定なら `replay`（Config の既定も同じ）。`live` はまだなく、指定すると起動を止める。
+- **保存済みの結果（L0）**：`materials/grading/claim-checks/<input_sha256>.json`。`input_sha256` は AI に渡す入力全体の SHA-256 なので、答えかコードが1文字でも違えば一致しない。必須の欄は `schema`・`item_id`・`input_sha256`・`model`・`generated_at_utc`・`output`。作るのは `materials/tools/build_claim_checks.py` で、製品からは呼ばない。
+- **判定**：主張ごとに `supported`・`contradicted`・`unverifiable`。根拠はファイル・行・引用で持つ。引用が凍結済みの提出の同じ場所の内容と一致しない根拠は捨て、根拠が残らない主張は `unverifiable` に落とす。答えの引用が答えの中にない主張と、引用が8文字未満の主張も同じに扱う。答えの中にない引用は、結果に残さず空にする。
+- **答えの引用**：主張ごとに、学生の答えから一字一句そのまま写した引用を求める。引用は空白を詰めたあとに英数字を含み、答えの中に見つかるものだけを認める。空白だけの引用は空にし、見つからない主張は `unverifiable` にする。
+- **保存（L5）**：表 `claim_checks`（追記のみ。答え・入力・結果の SHA-256、モデル、作った日時を持つ）と `written_decision_checks`（教授が決めたときに画面に出ていた判定の SHA-256）。どちらも点・Ready・Finalize の計算では読まない。
+- **コードの読み出し（読むだけ）**：`claims.read_checked_code(conn, attempt_id, item_id, store)` が、`latest_check` と同じ一致（snapshot_id・code_sha・answer_sha256）のときだけ、根拠になった提出コード全体を `{パス: 本文}` で返す。何も書かず、読めなければ `None`。画面は `ClaimsSlot.read_code` で受け、`None` なら引用だけを出す。
+- **HTTP（教授だけ）**：`POST /attempts/{id}/written/{item_id}/claim-check`。画面は `POST /ui/roster/{attempt_id}/claim-check/{item_id}`。`GET /attempts/{id}/review` に、最新の判定を足す。
+- **教授の判定**：`POST /attempts/{id}/written/{item_id}/decision` の本文は `{"choice": …}` のままでよい。画面に判定が出ていたときだけ、任意の欄 `claim_check_sha256` を付ける。
+- **判定なし**：`no_saved_result`・`input_too_large`・`bad_output`・`failed`・`timeout` のどれかを理由として残す。点には影響せず、教授は1人で決められる。
+
+**候補を固定したあとの扱い**：この変更で検収の候補 `4bde863` を取り直す。新しい候補は `STATUS.md` に書き、そのあとの指摘の扱いは §9.23 と同じにする。

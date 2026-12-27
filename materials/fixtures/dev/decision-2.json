@@ -1,0 +1,9 @@
+{
+  "schema": "n1.decision-fixture/v1",
+  "note": "開発用の判断ログ（半分の例）。design_intent の本文の作り方は staff/rubric-internal-v2.json の design_intent_body。",
+  "decision": {
+    "reason": "延滞料は返却の時に計算して返す。",
+    "rejected_alternative": "別の計算方法",
+    "cost": "返却の処理が少し長くなる。"
+  }
+}

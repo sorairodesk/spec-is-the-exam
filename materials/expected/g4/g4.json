@@ -1,0 +1,495 @@
+{
+  "g4_schema": "n1.g4/v1",
+  "answer_key_version": "K-2026.12.22-1",
+  "visibility": "staff",
+  "note": "設計上の合成例で実学生の成績ではない。全日付は2026年。点は Q2 の1点分。",
+  "rows": [
+    {
+      "row_no": 1,
+      "g4_id": "G4-1",
+      "trial": "T-C2",
+      "card": "C2",
+      "ac_id": "A2",
+      "ac_title": "貸出期限",
+      "template_id": "MUT-C2-A2-01",
+      "mutation": "新規21日を14日に",
+      "input_script_id": "MUT-C2-A2-01-YES",
+      "input_script": "cases/mutation/MUT-C2-A2-01-YES.case.json",
+      "expected_file": "expected/cases/mutation/MUT-C2-A2-01-YES.expected.json",
+      "original_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-22"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-22"
+        }
+      ],
+      "mutant_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": "2026-12-15"
+        }
+      ],
+      "q2_original": [
+        "2026-12-22"
+      ],
+      "q2_mutant": [
+        "2026-12-15"
+      ],
+      "q2_projection": {
+        "kind": "value",
+        "step": 2
+      },
+      "student_answer": [
+        "2026-12-15"
+      ],
+      "q2_score": 1,
+      "q2_max": 1,
+      "original_version_ref": {
+        "path": "reference/c2/library_submission.py",
+        "sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b"
+      },
+      "mutant_sha256": "37ec13537f15850305e91d1f8ab4d883e0ca5693fb0b254bde58489cd1eec570",
+      "design_ref": "設計 v1.2.1 §5.1 G4 設計表 1行目"
+    },
+    {
+      "row_no": 2,
+      "g4_id": "G4-2",
+      "trial": "T-C1",
+      "card": "C1",
+      "ac_id": "A3",
+      "ac_title": "延滞",
+      "template_id": "MUT-C1-A3-01",
+      "mutation": "有料条件「超過日数>0」を「>1」に",
+      "input_script_id": "MUT-C1-A3-01-YES",
+      "input_script": "cases/mutation/MUT-C1-A3-01-YES.case.json",
+      "expected_file": "expected/cases/mutation/MUT-C1-A3-01-YES.expected.json",
+      "original_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-16",
+            "fee_yen": 100
+          }
+        }
+      ],
+      "mutant_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-15"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "ReturnReceipt",
+            "loan_id": "$L1.loan_id",
+            "returned_on": "2026-12-16",
+            "fee_yen": 0
+          }
+        }
+      ],
+      "q2_original": [
+        100
+      ],
+      "q2_mutant": [
+        0
+      ],
+      "q2_projection": {
+        "kind": "field",
+        "step": 2,
+        "field": "fee_yen"
+      },
+      "student_answer": [
+        100
+      ],
+      "q2_score": 0,
+      "q2_max": 1,
+      "original_version_ref": {
+        "path": "reference/c1/library_submission.py",
+        "sha256": "2960bd5478d69def3043bef36cab0c545e5b534be828ac50d8edc61e86303218"
+      },
+      "mutant_sha256": "095e97aa8696327be5434339e362501ed116511a4629c09cb17bd9cfb691c77a",
+      "design_ref": "設計 v1.2.1 §5.1 G4 設計表 2行目"
+    },
+    {
+      "row_no": 3,
+      "g4_id": "G4-3",
+      "trial": "T-C6",
+      "card": "C6",
+      "ac_id": "A4",
+      "ac_title": "0日期間",
+      "template_id": "MUT-C6-A4-01",
+      "mutation": "拒否から成功に",
+      "input_script_id": "MUT-C6-A4-01-YES",
+      "input_script": "cases/mutation/MUT-C6-A4-01-YES.case.json",
+      "expected_file": "expected/cases/mutation/MUT-C6-A4-01-YES.expected.json",
+      "original_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "raise",
+          "exception": "ZeroPeriod"
+        },
+        {
+          "kind": "return",
+          "value": []
+        }
+      ],
+      "mutant_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-01"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-01"
+            }
+          ]
+        }
+      ],
+      "q2_original": [
+        "ZeroPeriod",
+        0
+      ],
+      "q2_mutant": [
+        "success",
+        1
+      ],
+      "q2_projection": {
+        "kind": "outcome_count",
+        "outcome_step": 1,
+        "count_step": 2
+      },
+      "student_answer": [
+        "success",
+        1
+      ],
+      "q2_score": 1,
+      "q2_max": 1,
+      "original_version_ref": {
+        "path": "reference/c6/library_submission.py",
+        "sha256": "294be918913363268dba58e02e0344f7541e506bcbb7a79e998cbab006e42c51"
+      },
+      "mutant_sha256": "4771f662de420e8d63ed9d147ed2a674aeb748f09b3f002c5c35b79d6993a087",
+      "design_ref": "設計 v1.2.1 §5.1 G4 設計表 3行目"
+    },
+    {
+      "row_no": 4,
+      "g4_id": "G4-4",
+      "trial": "T-C2",
+      "card": null,
+      "ac_id": "A5",
+      "ac_title": "現用一覧",
+      "template_id": "MUT-SH-A5-01",
+      "mutation": "昇順を降順に",
+      "input_script_id": "MUT-SH-A5-01-YES",
+      "input_script": "cases/mutation/MUT-SH-A5-01-YES.case.json",
+      "expected_file": "expected/cases/mutation/MUT-SH-A5-01-YES.expected.json",
+      "original_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B02",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B02",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            }
+          ]
+        }
+      ],
+      "q2_original": [
+        "B01",
+        "B02"
+      ],
+      "q2_mutant": [
+        "B02",
+        "B01"
+      ],
+      "q2_projection": {
+        "kind": "copy_ids",
+        "step": -1
+      },
+      "student_answer": [
+        "B02",
+        "B01"
+      ],
+      "q2_score": 1,
+      "q2_max": 1,
+      "original_version_ref": {
+        "path": "reference/c2/library_submission.py",
+        "sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b"
+      },
+      "mutant_sha256": "ca3dc9144b5874e5b3f77b5b9b1dd4f7fd8f58ed26d52cbf6622847a24b62f13",
+      "design_ref": "設計 v1.2.1 §5.1 G4 設計表 4行目"
+    },
+    {
+      "row_no": 5,
+      "g4_id": "G4-5",
+      "trial": "T-C2",
+      "card": null,
+      "ac_id": "A1",
+      "ac_title": "重複",
+      "template_id": "MUT-SH-A1-01",
+      "mutation": "重複拒否を成功に",
+      "input_script_id": "MUT-SH-A1-01-YES",
+      "input_script": "cases/mutation/MUT-SH-A1-01-YES.case.json",
+      "expected_file": "expected/cases/mutation/MUT-SH-A1-01-YES.expected.json",
+      "original_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "raise",
+          "exception": "AlreadyLoaned"
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_expected_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U2",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U2",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            }
+          ]
+        }
+      ],
+      "q2_original": [
+        "AlreadyLoaned"
+      ],
+      "q2_mutant": [
+        "success"
+      ],
+      "q2_projection": {
+        "kind": "outcome",
+        "step": 2
+      },
+      "student_answer": [
+        "AlreadyLoaned"
+      ],
+      "q2_score": 0,
+      "q2_max": 1,
+      "original_version_ref": {
+        "path": "reference/c2/library_submission.py",
+        "sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b"
+      },
+      "mutant_sha256": "e8ae5ed3a94457207bc0cf1a514f9a4ae785cd6fcce4be75751e73880ddde017",
+      "design_ref": "設計 v1.2.1 §5.1 G4 設計表 5行目"
+    }
+  ]
+}

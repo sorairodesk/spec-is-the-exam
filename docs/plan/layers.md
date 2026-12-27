@@ -70,7 +70,7 @@ G4 5行：期待値 L0、実装 L4（変換・witness）と L2（隔離 Run）�
 |---|---|---|
 | L1 | `layer/L1-review-fix` | `src/n1/core/db.py`、`src/n1/api/multipart.py`、`tests/l1/` |
 | L3 | `layer/L3-review-fix` | `src/n1/specgate/`（`decisions.py` を除く）、`src/n1/api/routes_spec.py`、`tests/l3/` |
-| L4 | `layer/L4-review-fix` | `src/n1/change/`、`src/n1/specgate/decisions.py`、`src/n1/core/attempts.py`（変更票の条件だけ）、`tests/l4/` |
+| L4 | `layer/L4-review-fix` | `src/n1/change/`、`src/n1/core/decisions.py`、`src/n1/core/attempts.py`（変更票の条件だけ）、`tests/l4/` |
 | L5 | `layer/L5-review-fix` | `src/n1/grading/`、`src/n1/api/routes_grading.py`、`src/n1/api/routes_change.py`（予測の採点の表示だけ）、`src/n1/core/schema.d/` の L5 のファイル、`tests/l5/` |
 | L6 学生 | `layer/L6-review-fix-student` | `src/n1/web/pages/{student,submit,booking}_*.py`、`src/n1/api/ui/{student,submit,booking}_*.py`、`src/n1/web/strings_{student,submit,booking}.py`、`src/n1/web/static/parts/{student,submit,booking}*.css`、`src/n1/booking/`、`src/n1/core/schema.d/40-booking.sql`、`tests/l6/{student,submit,booking}/` |
 | L6 教授 | `layer/L6-review-fix-prof` | `src/n1/web/`・`src/n1/api/ui/`・`tests/l6/` のうち、L6 学生のパスを除いた残り |

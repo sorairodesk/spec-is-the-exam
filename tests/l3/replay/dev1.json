@@ -1,0 +1,9 @@
+{
+  "schema": "n1.replay/v1",
+  "replay_id": "test-replay-dev1",
+  "match": {"spec_sha": "fa65acd0e157fc9aecb4aafdd98e9356565c11e0350fdd81f4da5a66ff68ebd6"},
+  "note": "L3 のテスト専用。dev fixture spec-1 の SHA に一致したときに返す。中身は実行しない文字列。",
+  "files": {
+    "library_submission.py": "\"\"\"dev-1 向けのテスト用再生データ（実行しない）。\"\"\"\n\n\ndef borrow(state, copy_id, user_id, borrowed_on):\n    raise NotImplementedError\n"
+  }
+}

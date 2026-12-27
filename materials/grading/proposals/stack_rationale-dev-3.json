@@ -1,0 +1,11 @@
+{
+  "schema": "n1.proposal/v1",
+  "item_id": "stack_rationale",
+  "answer_sha256": "e8bc067832619a4d05c558ae54a1574a1e9d924712d4ae1e7f8e57b4e27fcb2c",
+  "suggestion": "wrong",
+  "rationale": "No reason tied to the project is given. The claims are unsupported and partly incorrect: \"Flask is the best\" is an opinion, and \"Django is too slow\" is not a reason that applies to a four-operation in-memory service. \"It was recommended to me\" is not a technical reason.",
+  "correct_example": "Flask, because routing and request parsing are all this service needs, and I rejected Django because its ORM would go unused.",
+  "wrong_example": "Flask is the best. It was recommended.",
+  "generated_by": "Claude (interactive session, subscription login; no API call, no pay-per-use key) created this once on 2026-12-22 by following materials/grading/proposal-prompt.md. Stored as replay data; the product never generates or regenerates it.",
+  "x_source": "fixtures/dev/stack-rationale-3.txt"
+}

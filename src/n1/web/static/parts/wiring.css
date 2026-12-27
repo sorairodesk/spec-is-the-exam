@@ -1,0 +1,6 @@
+/* 段階の線のリンクと、ホームの入口（L6 つなぎ） */
+ol.stage-bar li.stage { position: relative; }
+ol.stage-bar li.stage a { display: block; height: 100%; }
+ol.stage-bar li.stage a::before { content: ""; position: absolute; inset: -12px 0; }
+ol.stage-bar li.stage a:hover { outline: 1px solid var(--accent); }
+p.stage-entry, p.home-links { margin: var(--space-3, 12px) 0; display: flex; gap: var(--space-2, 8px); flex-wrap: wrap; }

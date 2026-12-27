@@ -1,0 +1,9 @@
+{
+  "schema": "n1.decision-fixture/v1",
+  "note": "デモで使う判断ログ（/tmp/n1-accept-demo/accept_demo.py の DECISION と同じ文）。design_intent の本文の作り方は staff/rubric-internal-v2.json の design_intent_body。",
+  "decision": {
+    "reason": "R3 の期限は貸出時に確定して保存する",
+    "rejected_alternative": "返却時に現在の規則で期限を再計算する案",
+    "cost": "既存の貸出の期限を後から直せない"
+  }
+}

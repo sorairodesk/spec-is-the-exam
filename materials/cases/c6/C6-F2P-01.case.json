@@ -1,0 +1,43 @@
+{
+  "schema": "n1.case/v1",
+  "case_id": "C6-F2P-01",
+  "purpose": "F2P",
+  "card": "C6",
+  "ac_ids": [
+    "A4"
+  ],
+  "steps": [
+    {
+      "call": "init_library",
+      "args": {
+        "copies": [
+          {
+            "copy_id": "B01",
+            "period_days": 0
+          }
+        ],
+        "borrowers": [
+          "U1"
+        ],
+        "initial_loans": []
+      },
+      "bind": "S"
+    },
+    {
+      "call": "borrow",
+      "args": {
+        "state": "$S",
+        "copy_id": "B01",
+        "borrower_id": "U1",
+        "on": "2026-12-01"
+      },
+      "bind": "L1"
+    },
+    {
+      "call": "active_loans",
+      "args": {
+        "state": "$S"
+      }
+    }
+  ]
+}

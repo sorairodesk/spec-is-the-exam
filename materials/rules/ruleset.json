@@ -1,0 +1,27 @@
+{
+  "ruleset_version": "F-2026.12.22-1",
+  "spec_schema": "n1.spec/v1",
+  "statuses": ["pass", "missing", "flag", "na"],
+  "common": {
+    "g2_phase": "p1",
+    "draft_phase_note": "phase が draft のとき、F01 の未入力欄と F14 は na（まだ書く途中のため）。",
+    "total_score": "返さない（M7）。規則ごとの状態だけ。",
+    "format_rate": "m8-rules.json の分母の規則のうち pass の数 / na を除いた規則の数"
+  },
+  "rules": [
+    {"id": "F01", "name": "5欄の記入", "check": "各欄が空でない。欄の空とは本文が空かつ対応する表も空。対応: purpose→なし、io→io_defs、classes→classes_def+terms、acceptance→requirements+acceptance_criteria、tradeoffs→out_of_scope+tradeoff_items。", "pass": "5欄すべて非空", "missing": "1欄以上が空（locations に欄を列挙）", "flag": "なし", "na": "draft 段階"},
+    {"id": "F02", "name": "EARS 形式", "check": "AC の text が EARS のパターンに合う。^\\s*(WHEN|WHILE|IF|WHERE)\\b.+\\bSHALL\\b.+ または ^.+(とき|場合|間)[、,].+(しなければならない|すること|する)。?\\s*$（NFKC・LF で正規化後）。", "pass": "合致率が 4/5 以上", "flag": "合致率が 4/5 未満（合致しない AC を列挙）", "na": "AC が0件"},
+    {"id": "F03", "name": "I/O 定義の完備", "check": "io_defs が非空で、各項目に types、range、境界例1件以上がある。", "pass": "完備", "missing": "io_defs が空、または1項目でも欠ける", "flag": "なし"},
+    {"id": "F04", "name": "エラーケースの記述", "check": "error_tag を持ち expected が非空の AC が1件以上ある。", "pass": "1件以上", "missing": "0件"},
+    {"id": "F05", "name": "範囲外の具体例", "check": "out_of_scope が非空で、空の項目がない。", "pass": "非空", "missing": "空または空項目あり"},
+    {"id": "F06", "name": "曖昧語", "check": "ambiguity-dict.json の category が vague または open_list の語を fields.*、requirements[].text、acceptance_criteria[].text から探す。NFKC・LF 正規化、英語は casefold と語境界、日本語は部分文字列、最長一致・重複なし。位置は元の文字列に戻す。", "pass": "該当なし", "flag": "該当あり（位置・語・提案を列挙）"},
+    {"id": "F07", "name": "検証不能な語と空の期待値", "check": "検証できない語彙（辞書の category が unverifiable の語。素早く、fast、user-friendly など。F06 と同じ正規化と探索）の使用、または AC の expected が空。", "pass": "なし", "flag": "あり", "na": "AC が0件"},
+    {"id": "F08", "name": "指示語の宙づり", "check": "それ・これ・その・上記・the above などの指示語が、定義語・別名・ID を含まない文に現れる。", "pass": "なし", "flag": "あり"},
+    {"id": "F09", "name": "AC 間の矛盾", "check": "op・given・input が同じ AC を束ね、SHALL と MAY の混在、または expected の食い違いを反例として evidence に残す。", "pass": "なし", "flag": "あり", "na": "AC が2件未満"},
+    {"id": "F10", "name": "用語・ID の定義", "check": "文中の ID 形式 (T|C)-[A-Za-z0-9_]+ が terms か classes_def で定義されている。", "pass": "すべて定義済み", "missing": "classes_def が空", "flag": "未定義の ID あり"},
+    {"id": "F11", "name": "AC と I/O の対応", "check": "op を持つ AC の io_ref が io_defs に存在する。", "pass": "すべて存在", "flag": "宙づりの io_ref または io_ref なし", "na": "op を持つ AC が0件"},
+    {"id": "F12", "name": "トレードオフの完備", "check": "tradeoff_items の各項目に choice、代替1件以上、cost（空でない）がある。", "pass": "完備", "missing": "空", "flag": "不完全な項目あり"},
+    {"id": "F13", "name": "要件と AC の整合", "check": "ID が一意、参照が有効、各 R がいずれかの AC から参照される。", "pass": "整合", "missing": "requirements が空", "flag": "重複 ID（blocking: true）、無効な参照、未参照の R"},
+    {"id": "F14", "name": "改訂記録", "check": "phase が p1・p2 のとき revision.parent_spec_sha が非 null で note が非空。", "pass": "記録あり", "missing": "欠落", "na": "draft 段階"}
+  ]
+}

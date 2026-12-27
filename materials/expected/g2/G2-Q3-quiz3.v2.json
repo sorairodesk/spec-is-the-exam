@@ -1,0 +1,39 @@
+{
+  "case_id": "G2-Q3-quiz3",
+  "kind": "quiz_item",
+  "answer_key_version": "K-2026.12.22-2",
+  "item": "Q3",
+  "quiz_id": "quiz-3",
+  "fixture_path": "fixtures/quiz/quiz-3.v2.json",
+  "card": "C6",
+  "ac_id": "A4",
+  "template_id": "MUT-C6-A4-01",
+  "template_ref": "mutation/templates/MUT-C6-A4-01.v2.json",
+  "order": [
+    "YES",
+    "NO"
+  ],
+  "problems": {
+    "YES": {
+      "mock_answer": "O4",
+      "key": [
+        "O4"
+      ],
+      "expected_points": 1,
+      "max_points": 1
+    },
+    "NO": {
+      "mock_answer": "O1",
+      "key": [
+        "O4"
+      ],
+      "expected_points": 0,
+      "max_points": 1
+    }
+  },
+  "x_supersedes": {
+    "path": "expected/g2/G2-Q3-quiz3.json",
+    "sha256": "a47201ba83ebc6344ea528ed4aa8dea5311461d294c8ab62d7b485b8ea4d3d47",
+    "x_hash_basis": "canonical_json"
+  }
+}

@@ -1,0 +1,10 @@
+[project]
+name = "n1-spec-is-the-exam"
+version = "0.1.0"
+description = "The Spec Is the Exam (ForgeHacks N1). 標準ライブラリだけで動く。"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.n1]
+# 依存を持たない。テストは tools/run_tests.py <層> で unittest を discover する。
+package-dir = "src"

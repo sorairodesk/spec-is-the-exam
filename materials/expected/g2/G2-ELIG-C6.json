@@ -1,0 +1,54 @@
+{
+  "case_id": "G2-ELIG-C6",
+  "kind": "eligibility_change_set",
+  "answer_key_version": "K-2026.12.22-1",
+  "card": "C6",
+  "eligibility": {
+    "i": true,
+    "ii": true,
+    "iii": true,
+    "iv": true,
+    "eligible": true
+  },
+  "ledger_edges": [
+    "R3",
+    "A4"
+  ],
+  "responsibilities": [
+    "LoanPolicy",
+    "LibraryService"
+  ],
+  "yes_no_pair_template": "MUT-C6-A4-01",
+  "change_keys": [
+    "A4",
+    "R3"
+  ],
+  "keep_keys": [
+    "A1",
+    "A2"
+  ],
+  "keys_disjoint": true,
+  "options_presented": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "A7",
+    "A8",
+    "A9"
+  ],
+  "selection_order": [
+    "C2",
+    "C1",
+    "C6"
+  ],
+  "selected_card": "C2",
+  "this_card_selected": false
+}

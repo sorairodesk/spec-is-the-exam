@@ -1,0 +1,335 @@
+{
+  "template_schema": "n1.mutation-template/v1",
+  "answer_key_version": "K-2026.12.22-3",
+  "visibility": "staff",
+  "template_id": "MUT-SH-A1-01",
+  "ac_id": "A1",
+  "card": null,
+  "target_op": "borrow",
+  "ast_transform": {
+    "kind": "exception",
+    "from": "    if state.register.is_open(copy_id):\n        raise AlreadyLoaned(copy_id)\n",
+    "to": "    if state.register.is_open(copy_id):\n        pass\n"
+  },
+  "position_match": {
+    "location": "borrow",
+    "anchor": "    if state.register.is_open(copy_id):\n        raise AlreadyLoaned(copy_id)\n",
+    "must_match_exactly_once": true,
+    "checked_references": [
+      "reference/p1/library_submission.py",
+      "reference/c2/library_submission.py",
+      "reference/c1/library_submission.py",
+      "reference/c6/library_submission.py"
+    ]
+  },
+  "pair_unit": {
+    "unit": "pair",
+    "mutations_per_template": 1,
+    "scripts": [
+      "yes",
+      "no",
+      "witness"
+    ],
+    "fallback_unit": "pair",
+    "fallback_reasons": [
+      "p2_contract_fail",
+      "ast_unmatched",
+      "witness_fail"
+    ],
+    "rule": "YES と NO は同じ変異の対で、1組として採用か参照問題への切替を決める。片方だけ学生版にしない。"
+  },
+  "scripts": {
+    "yes": {
+      "case_id": "MUT-SH-A1-01-YES",
+      "script": "cases/mutation/MUT-SH-A1-01-YES.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A1-01-YES.expected.json"
+    },
+    "no": {
+      "case_id": "MUT-SH-A1-01-NO",
+      "script": "cases/mutation/MUT-SH-A1-01-NO.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A1-01-NO.expected.json"
+    },
+    "witness": {
+      "case_id": "MUT-SH-A1-01-WITNESS",
+      "script": "cases/mutation/MUT-SH-A1-01-WITNESS.case.json",
+      "expected": "expected/cases/mutation/MUT-SH-A1-01-WITNESS.expected.json"
+    }
+  },
+  "expectations": {
+    "yes": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "raise",
+          "exception": "AlreadyLoaned"
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            }
+          ]
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B01",
+            "borrower_id": "U2",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        },
+        {
+          "kind": "return",
+          "value": [
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L1.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U1",
+              "borrowed_on": "2026-12-01",
+              "due_on": "2026-12-08"
+            },
+            {
+              "type": "LoanRecord",
+              "loan_id": "$L2.loan_id",
+              "copy_id": "B01",
+              "borrower_id": "U2",
+              "borrowed_on": "2026-12-02",
+              "due_on": "2026-12-09"
+            }
+          ]
+        }
+      ]
+    },
+    "no": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B02",
+            "borrower_id": "U2",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B01",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B02",
+            "borrower_id": "U2",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        }
+      ]
+    },
+    "witness": {
+      "original_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B03",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "raise",
+          "exception": "AlreadyLoaned"
+        }
+      ],
+      "mutant_steps": [
+        {
+          "kind": "state"
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L1",
+            "copy_id": "B03",
+            "borrower_id": "U1",
+            "borrowed_on": "2026-12-01",
+            "due_on": "2026-12-08"
+          }
+        },
+        {
+          "kind": "return",
+          "value": {
+            "type": "LoanRecord",
+            "loan_id": "$new:L2",
+            "copy_id": "B03",
+            "borrower_id": "U2",
+            "borrowed_on": "2026-12-02",
+            "due_on": "2026-12-09"
+          }
+        }
+      ]
+    }
+  },
+  "q2": {
+    "projection": {
+      "kind": "outcome",
+      "step": 2
+    },
+    "yes_key": [
+      "success"
+    ],
+    "no_key": [
+      "success"
+    ],
+    "prompt": "変異版の出力は何か（両問とも同じ文面）"
+  },
+  "q3": {
+    "condition_id": "COND-SH-A1-01",
+    "pool_ref": "mutation/q3-pool.v2.json",
+    "accepted": {
+      "yes": [
+        "O3"
+      ],
+      "no": [
+        "O3"
+      ]
+    }
+  },
+  "q4_scale": {
+    "levels": [
+      0,
+      {
+        "num": 1,
+        "den": 2
+      },
+      1
+    ],
+    "parts": {
+      "yes": [
+        "mechanism",
+        "effect"
+      ],
+      "no": [
+        "invariance",
+        "contrast"
+      ]
+    },
+    "keys": {
+      "yes": {
+        "mechanism": "貸出中かどうかの検査で AlreadyLoaned を送出する処理が何もしない処理に変わった。",
+        "effect": "貸出中の本を別の利用者が借りられてしまい、2件目の貸出が成功する。"
+      },
+      "no": {
+        "invariance": "2件目の貸出は別の本なので、重複の検査に当たらない。",
+        "contrast": "同じ本をもう一度貸すと、元は AlreadyLoaned、変異は成功で差が出る。"
+      }
+    },
+    "scorer": "professor"
+  },
+  "priority": 2,
+  "reference_pair": {
+    "base_card": "C2",
+    "base_reference": "reference/c2/library_submission.py",
+    "base_sha256": "7197c185c02b91905ba286979e014d99fec412e21867c7870c330c2ac3e75b2b",
+    "find": "    if state.register.is_open(copy_id):\n        raise AlreadyLoaned(copy_id)\n",
+    "replace": "    if state.register.is_open(copy_id):\n        pass\n",
+    "mutant_sha256": "e8ae5ed3a94457207bc0cf1a514f9a4ae785cd6fcce4be75751e73880ddde017",
+    "same_ac_pair": true
+  },
+  "x_supersedes": {
+    "path": "mutation/templates/MUT-SH-A1-01.v2.json",
+    "sha256": "31f34fb95bbdaaf616d1ea9e8df216095e5ccb51ef90479daaf604f5c408f7c9",
+    "x_hash_basis": "canonical_json"
+  },
+  "x_changes": [
+    "slot_order を足した（YES/NO を quiz_slot_1・quiz_slot_2 に置く順。設計 §5.1 の表示順の固定）",
+    "answer_key_version を K-2026.12.22-3 に。ほかの項目は v2 と同じ"
+  ],
+  "slot_order": {
+    "order": [
+      "YES",
+      "NO"
+    ],
+    "slots": {
+      "quiz_slot_1": "YES",
+      "quiz_slot_2": "NO"
+    },
+    "rule": "slot_order[i] の問題（YES は scripts.yes、NO は scripts.no）を quiz_slot_{i+1}（quizzes.slot = i+1）に置く。学生版の組でも参照の組（reference_pair）でも同じ順にする。学生には YES/NO の区別も、この順も出さない（設計 §5.1）。",
+    "source": "K-2026.12.22-3 で定義（共通テンプレート。YES 先と NO 先を混ぜる）"
+  }
+}
