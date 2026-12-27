@@ -151,7 +151,7 @@ flowchart TD
 
 Four required gates were fixed in the design. **G1 and G6 failed, so we do not claim the project is complete.**
 
-The gates were judged on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256bf6a0d9fd`. The judge was a separate Claude Opus agent that had not worked on the implementation, the course materials or the holdout. It was not a human third party.
+G2, G4 and G6 were judged on 2026-12-27, on commit `dd264aaf2a1651fa31368c2b29ae366636d8e0af`, after the late-fee change (C7) was added. G1 was measured only on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256bf6a0d9fd`. It was not run again, because the holdout had already been opened. The judges were separate Claude Opus agents that had not worked on the implementation, the course materials or the holdout. They were not human third parties.
 
 | Gate | What it checks | Result |
 | --- | --- | --- |
@@ -161,6 +161,10 @@ The gates were judged on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256b
 | G6 | One full draft-to-final loop with both roles | **FAIL** overall: 10 items passed, 0 failed, 2 not evaluated |
 
 The two G6 items not evaluated are a human check of the claims in the README and the presentation, and a real browser recording.
+
+**History of G2, G4 and G6.** The results on 2026-12-26 (commit `2e2c584`) were the same as in the table. On 2026-12-27, the first run with C7 (commit `a749ae7`) had one more G6 failure: 9 items passed, 1 failed, 2 not evaluated. The cause was in our acceptance script: Git reported a deleted file as renamed to a similar new C7 file, so the script named the wrong file. We turned rename detection off in that comparison, added a test for it, and ran all three gates again. No expected value was changed.
+
+**The late-fee change (C7) is counted separately** from the 57 fixed cases. On the isolated worker, its reference solution passed 14 of 14 test scripts (6 for the new rule, 8 for unchanged behavior). The Part 1 solution failed the 6 and passed the 8, as intended. G6 itself runs the default change (C2). C7 was also run from draft to final for five synthetic students with the isolated worker when the demo video was recorded; that run is not part of a gate.
 
 **G1, first run.** This was the first opening of the holdout. A field name in the sealed annotations differed from the evaluation script's default, so 0 of the 84 planned judgments could be made.
 
