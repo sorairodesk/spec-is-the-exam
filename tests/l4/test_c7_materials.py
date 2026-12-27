@@ -155,10 +155,10 @@ class StaffAndDemoTest(unittest.TestCase):
         self.assertEqual(ledger["cards"]["C7"], {
             "change_keys": ["R4", "A3"], "keep_keys": ["A2", "A7", "A8"],
             "options_presented": base["cards"]["C1"]["options_presented"]})
-        v2, v3 = load("oral/oral-bank.v2.json"), load("oral/oral-bank.v3.json")
-        for card, body in v2["cards"].items():
-            self.assertEqual(v3["cards"][card], body)
-        self.assertEqual(v3["cards"]["C7"]["clause_id"], "C7-A3")
+        oral = load("oral/c7.json")
+        self.assertEqual(oral["base"]["sha256"], canonical.sha256(load("oral/oral-bank.v2.json")))
+        self.assertEqual(list(oral["cards"]), ["C7"])
+        self.assertEqual(oral["cards"]["C7"]["clause_id"], "C7-A3")
 
     def test_demo_spec_and_replay(self):
         spec = load("fixtures/demo/spec-c7-p2.json")
@@ -179,7 +179,7 @@ class StaffAndDemoTest(unittest.TestCase):
         self.assertEqual(manifest["answer_key_version"], KEY)
         entries = {e["path"]: e for e in manifest["entries"]}
         paths = ["cards/C7.json", "reference/c7/library_submission.py", "ledger/c7.json",
-                 "cases/index.v3.json", "oral/oral-bank.v3.json", "mutation/templates/%s.json" % TEMPLATE_ID]
+                 "cases/index.v3.json", "oral/c7.json", "mutation/templates/%s.json" % TEMPLATE_ID]
         paths += [e["expected"] for s in ("c7", "mutation") for e in c7_items(s)]
         for path in paths:
             with self.subTest(path=path):

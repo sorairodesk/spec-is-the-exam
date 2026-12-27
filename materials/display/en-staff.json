@@ -393,49 +393,49 @@
       "text": "Returning a loan from before the change on 12/20 shows the difference: the original gives 0 yen and the mutant gives 200 yen."
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q1_variants/0/text",
       "source_sha256": "b092260cefb6cd32807087386ca4777ffe4f13d28ed255220abf2f13f562326d",
       "text": "When you added the late fee, where did you make changes? Where is it decided that loans from before the change are not charged?"
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q1_variants/1/text",
       "source_sha256": "653f9edaf59576bb0e91d0d53a991d2caa551c2c01706e35b3c9832c288aefd1",
       "text": "Where did you keep whether a loan is subject to the late fee? Also explain why you did not need to change the public data types."
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q1_variants/2/text",
       "source_sha256": "a02adbad8620016801f051817c5715701c7a3cc759661afbe6d1989f94fd100a",
       "text": "Where in the code do the 3 grace days and the 1,000 yen cap take effect?"
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q1_variants/3/text",
       "source_sha256": "589959cb4c361a69b2b5c31419fe4bfcb58176456d815eefbc6f65e829c87606",
       "text": "If the same book is returned and then borrowed again, how is it decided whether the late fee applies? Show it in the code."
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q2_variants/0/text",
       "source_sha256": "d7ea8e83904c3105f5a1eb86d16c06c751df248cf5a58fb707092e4f298baef9",
       "text": "What is the late fee if a book borrowed after the change (due 12/15) is returned on 12/20? State the calculation."
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q2_variants/1/text",
       "source_sha256": "9d02d0f603ef88c7848dd1ff5afc206ac463431d9625b7de89f413cf8c1e12bc",
       "text": "What is the late fee if a book borrowed after the change (due 12/15) is returned on 12/18?"
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q2_variants/2/text",
       "source_sha256": "4f8023808fdbcc3dd2aca766521714a60283055ce6ca90ada44ea23a9b525e93",
       "text": "What is the late fee if a loan from before the change (due 12/15) is returned on 12/27?"
     },
     {
-      "asset": "oral/oral-bank.v3.json",
+      "asset": "oral/c7.json",
       "pointer": "/cards/C7/q2_variants/3/text",
       "source_sha256": "f6ea3942639aca5881afe62deeeb7f788a1f43769c7a01982e2b7797b488eb54",
       "text": "What is the late fee if a book borrowed after the change (due 12/15) is returned on 1/15 of the next year?"

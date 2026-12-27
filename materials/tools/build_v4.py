@@ -15,7 +15,7 @@
   ledger/c7.json                            教員台帳の追補
   mutation/q3-pool-c7.json                  v2 の O1〜O9 に O10 を足した候補
   mutation/templates/MUT-C7-A3-01.json      変異テンプレート（slot_order を持つ）
-  oral/oral-bank.v3.json                    v2 に C7 の問題を足した問題集
+  oral/c7.json                              C7 の問題集（oral-bank の追補。元の問題集は変えない）
   fixtures/demo/spec-c7-p2.json             デモの合成 C7 の P2 仕様
   generation/replay/demo-c7-p2.json         その仕様に一致する再生データ
 
@@ -261,13 +261,10 @@ ORAL_C7 = {
 
 def build_oral():
     v2_rel = "oral/oral-bank.v2.json"
-    doc = copy.deepcopy(ba.read_json(v2_rel))
-    doc["answer_key_version"] = KEY_V4
-    doc["cards"]["C7"] = dict(ORAL_C7, **{k: [{"id": i, "text": x} for i, x in ORAL_C7[k]]
-                                          for k in ("q1_variants", "q2_variants")})
-    doc["x_supersedes"] = build_v3.canonical_supersedes(v2_rel)
-    doc["x_changes"] = ["cards.C7 を足した。ほかは v2 と同じ"]
-    build_v3.write_json("oral/oral-bank.v3.json", doc)
+    card = dict(ORAL_C7, **{k: [{"id": i, "text": x} for i, x in ORAL_C7[k]] for k in ("q1_variants", "q2_variants")})
+    build_v3.write_json("oral/c7.json", {
+        "oral_schema": "n1.oral-addendum/v1", "answer_key_version": KEY_V4, "visibility": "staff",
+        "base": build_v3.canonical_supersedes(v2_rel), "cards": {"C7": card}})
 
 
 # ------------------------------------------------------------------ デモの P2 仕様と再生データ

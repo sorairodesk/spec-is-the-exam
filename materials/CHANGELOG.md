@@ -7,7 +7,7 @@
 生成器は `tools/build_v4.py` で、最初に `tools/build_v3.py` を走らせて固定資産が変わらないことを確かめる。`expected/` と C1・C2・C6 の資産は変えていない。
 
 - 追加：`cards/C7.json`、`reference/c7/`、`cases/c7/`（14本）、`cases/mutation/MUT-C7-A3-01-*`（3本）、`c7/expected/`、`ledger/c7.json`、`mutation/q3-pool-c7.json`、`mutation/templates/MUT-C7-A3-01.json`、`fixtures/demo/spec-c7-p2.json`、`generation/replay/demo-c7-p2.json`、`tools/case_defs_c7.py`、`tools/build_v4.py`。
-- 置き換え：`cases/index.v2.json` は `cases/index.v3.json` に、`oral/oral-bank.v2.json` は `oral/oral-bank.v3.json` に置き換えた。旧版は残す。
+- 置き換え：`cases/index.v2.json` は `cases/index.v3.json` に置き換えた。口頭の問題集は置き換えず、追補 `oral/c7.json` を足した（C1・C2・C6 の成績に付く鍵の版を変えないため）。旧版は残す。
 - 変更：`tools/teacher_model.py` に C7 の猶予・上限・初期貸出の扱いを足した（P1・C2・C1・C6 の結果は同じ）。`tools/manifest.py` の鍵の版を上げた。
 - C7 は自動採択の列に入れない。G2 の57件とは別に数える。
 

@@ -18,7 +18,7 @@
       "version": "1",
       "path": "CHANGELOG.md",
       "immutable_ref": "path:materials/CHANGELOG.md",
-      "sha256": "03e54a690d9a425670664332700d376a664ddf055da92920e00de19387b1920f",
+      "sha256": "9ab3a5c86429bbce67c0a15bffce9ad7ed9ae67b216bdb49e6bd10aa2edfc9cc",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -28,7 +28,7 @@
       "version": "1",
       "path": "README.md",
       "immutable_ref": "path:materials/README.md",
-      "sha256": "3e92795e080f2201cc68344ba1d0b96db83b37db32839cbcfaea6bcef14fa03d",
+      "sha256": "33afe4c6bbf8fbe2b8182e0704be2459268024996f724a900f1e0accca1f34da",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -1158,7 +1158,7 @@
       "version": "1",
       "path": "display/en-staff.json",
       "immutable_ref": "path:materials/display/en-staff.json",
-      "sha256": "0488641972bad11161623e22de1232063254c4776cb8f7891bdd78ecde43ccdc",
+      "sha256": "35c6ba013e6241af2588e01800549abf34789c29a04f876e239976bc975b82f2",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -3117,18 +3117,29 @@
       "x_issued_in_key": "K-2026.12.22-3"
     },
     {
+      "item_id": "oral/c7.json",
+      "version": "1",
+      "path": "oral/c7.json",
+      "immutable_ref": "path:materials/oral/c7.json",
+      "sha256": "8347643c6bd5c330181b63679b83f0a6d2a72ce8e4c52404c72ab4ef14e57fa0",
+      "x_hash_basis": "canonical_json",
+      "visibility": "staff",
+      "x_visibility": "staff",
+      "x_issued_in_key": "K-2026.12.27-1"
+    },
+    {
       "item_id": "oral/oral-bank.json",
-      "version": "3",
-      "path": "oral/oral-bank.v3.json",
-      "immutable_ref": "path:materials/oral/oral-bank.v3.json",
-      "sha256": "d92b21f026e2c6c13a9fcf6ba111fa0120848f0e5d856a5492b1d46b54bb87a4",
+      "version": "2",
+      "path": "oral/oral-bank.v2.json",
+      "immutable_ref": "path:materials/oral/oral-bank.v2.json",
+      "sha256": "0b2341658daeaa4a9c6969857af2d4f899e114c939da8a996d7fb94f1370cd2f",
       "x_hash_basis": "canonical_json",
       "visibility": "staff",
       "x_visibility": "staff",
       "x_supersedes": [
-        "oral/oral-bank.v2.json"
+        "oral/oral-bank.json"
       ],
-      "x_issued_in_key": "K-2026.12.27-1"
+      "x_issued_in_key": "K-2026.12.22-2"
     },
     {
       "item_id": "public/README.md",
@@ -3336,7 +3347,7 @@
       "version": "1",
       "path": "tools/build_v4.py",
       "immutable_ref": "path:materials/tools/build_v4.py",
-      "sha256": "41b15b25259679a6684b716254338b3b207845bfeea731a25348d1af4c6e82aa",
+      "sha256": "fc70d259de1e8c73a8d61e7b192d0f8be25088636889ff583a7378a1bb0fb06e",
       "x_hash_basis": "file_bytes",
       "visibility": "staff",
       "x_visibility": "staff"
@@ -3777,17 +3788,6 @@
         "oral/oral-bank.v2.json"
       ],
       "immutable_ref": "path:materials/oral/oral-bank.json"
-    },
-    {
-      "path": "oral/oral-bank.v2.json",
-      "sha256": "d038017a2a700b21384717e9def4019ada8dc306233782116e9d1b8c21e528b2",
-      "x_hash_basis": "file_bytes",
-      "visibility": "staff",
-      "x_visibility": "staff",
-      "superseded_by": [
-        "oral/oral-bank.v3.json"
-      ],
-      "immutable_ref": "path:materials/oral/oral-bank.v2.json"
     }
   ],
   "rules": {
