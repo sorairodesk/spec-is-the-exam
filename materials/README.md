@@ -2,6 +2,15 @@
 
 ForgeHacks N1「The Spec Is the Exam」の教材資産をまとめた層である。実装より先に作って固定した。この README は教員用（staff）で、学生には配らない。学生に配る教材の一覧は `public/README.md` にある。
 
+## C7「延滞料の導入」の追補（鍵の版 K-2026.12.27-1）
+
+変更カード C7 の資産を `tools/build_v4.py` で足した。変更後に借りた本は、期限から3日までの遅れを0円とし、4日目から1日100円、1冊1,000円を上限とする。初期化で受け取った貸出は、変更前からの貸出として0円のままにする。
+
+- C7 は教授が明示して選ぶカードで、自動採択の列に入れない（列は C2、C1、C6 のまま）。
+- C7 の台本と期待値は G2 の57件とは別に数える。`expected/` には何も足さない。
+- 期待値は `c7/expected/cases/` に置く。`cases/index.v3.json` の C7 の項目は `expected` にこの場所を持つ。`expected` のない項目は、従来どおり `expected/cases/` を読む。
+- ほかに、参照実装 `reference/c7/`、台帳の追補 `ledger/c7.json`、変異テンプレート `mutation/templates/MUT-C7-A3-01.json` と `mutation/q3-pool-c7.json`、口頭の問題集の追補 `oral/c7.json`、デモの仕様と再生データを足した。`c7/` を含め、どれも staff 扱いである。
+
 ## 実装前の固定と鍵の版
 
 | 鍵の版 | 固定 commit | 内容 |

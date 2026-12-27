@@ -41,6 +41,7 @@ class Card(str, Enum):
     C2 = "C2"
     C1 = "C1"
     C6 = "C6"
+    C7 = "C7"
 
 
 class Visibility(str, Enum):

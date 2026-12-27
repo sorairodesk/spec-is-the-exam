@@ -619,6 +619,300 @@
       "pointer": "/options/8/text",
       "source_sha256": "eef59eed710cc84a2b33cf07408c7ca002b42df684c8b23afb377a78d8c285de",
       "text": "Active loans: number of entries (with 1 or fewer, the order is already fixed)"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/title",
+      "source_sha256": "5d667c34997de8046e018c69066ab912196ac9485f5dc8f189cb7e210540074d",
+      "text": "Late fee: grace period, daily rate and cap"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/variant",
+      "source_sha256": "dfad8a890ef5a517cd56d216d9b0ae73961ad89130cf7a87744aa04d3e43a272",
+      "text": "For books borrowed after the change, up to 3 days late costs 0 yen. From day 4, a late fee of 100 yen a day is charged on return. The 3 grace days are not charged. The cap is 1,000 yen per book."
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/invariant",
+      "source_sha256": "f502e1f2befaa1a2018b433993a159b6c7c2dfe7e12a37cea6889539ce82134c",
+      "text": "Books already on loan at the time of the change keep the old promise: no late fee. Loans received at initialization count as loans made before the change. Do not change how the due date is calculated, the due dates of current loans, or the rejection of a second return and of a return before the borrow date. Do not change the public API or the data types."
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/0/input",
+      "source_sha256": "e4e9aca5036182d357c264180fb6c4d31f179b608107e556938ef0fda075dde9",
+      "text": "New loan (due 12/15), returned on 12/18"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/1/input",
+      "source_sha256": "445ecf36f53e8a8644ceb58f5308761c45e91fd1ef0d731d3da2a2a2d84f1a31",
+      "text": "New loan (due 12/15), returned on 12/20"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/2/input",
+      "source_sha256": "08173cb3652b78a6a98fadbe3f75ef807113a1972c8b098785c3f74e85a2cd69",
+      "text": "New loan (due 12/15), returned on 1/15 of the next year"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/3/input",
+      "source_sha256": "28e007cbab998ed38b757c698ead7432a823334c1157eb7253d84cbbae30b63b",
+      "text": "Loan from before the change (due 12/15), returned on 12/20"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/0/label",
+      "source_sha256": "ff330fa401eb300e5e3e98b68ae657d1476f4a2d4e576a96d435b2a2622fbed0",
+      "text": "Grace"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/0/value",
+      "source_sha256": "c09e2718c246af1ca5d2804b12bcc0f0405eb2bb19135b9c019c14d0ec355764",
+      "text": "3 days"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/0/note",
+      "source_sha256": "72f442a80d62e73be558ee99f7441d5966a32330bd99b14e8db9f927749bafbd",
+      "text": "Late returns within this time are free"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/1/label",
+      "source_sha256": "3a19040ba751154c215ca60ebeb9e477080d56e25e0a3e4cd24a6d0c77f35cab",
+      "text": "Fee"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/1/value",
+      "source_sha256": "0d0fbf582e9106ed3dfe74f79ad002a031ee9b727ea4b8d0cb432d5f38180b9e",
+      "text": "100 yen a day"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/1/note",
+      "source_sha256": "4198c452869601e7955d94f06888f17e67420a0c02717e6227e55a6487306a59",
+      "text": "Counted from day 4"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/2/label",
+      "source_sha256": "8e7ddbeee310a5a53a0888c8559776357674f5297cf60b1db9debd07af0efb1d",
+      "text": "Cap"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/2/value",
+      "source_sha256": "b618c0df72a7413f87c2dc11d92acdb4f12f0f2ddd484d04f0c28c96d99c4961",
+      "text": "1,000 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/terms/2/note",
+      "source_sha256": "48a9597ee8fbc2019bc1b999cbaa302a3c33eb6960c258c4b60b1af0a8b648b2",
+      "text": "Per book"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/0/title",
+      "source_sha256": "8c21c2101b3b9eab3bdf2e3f158903df825a94d8a27306387e1211f1c556471e",
+      "text": "Books already on loan"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/0/rule",
+      "source_sha256": "9d1db85c3c6ba69e4ac1e486db72c100db9b4f6ef529ba96b3d1a227390d79af",
+      "text": "Same promise as before. No late fee."
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/1/title",
+      "source_sha256": "c715d1fa2802f55e1ed2fd8efe8d5b4a9aae27878834f6822123cf6595fc3f4b",
+      "text": "Books borrowed after the change"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/1/rule",
+      "source_sha256": "292a1e3596b7d212799f89aca77ab7fbb061bcf5d96b5a97d33422a0c0e1ae1a",
+      "text": "The new late fee applies"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/0/title",
+      "source_sha256": "9a2a1c8ade3fc4547ed52db58eb099a7257c204b25f4aadab3df4c6daebb8cce",
+      "text": "Keep on each loan record, internally, whether a late fee applies, and put the calculation in the fee policy class"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/0/cost",
+      "source_sha256": "6c7ee2420ede3dfaaac6b363b6c554b37257795f71a2439fc536fcb2966902e7",
+      "text": "The internal loan record gains 1 field, and the 2 places that create loans must set it"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/1/title",
+      "source_sha256": "51e51db4b5bd62d42925be454f14986f17bb8337beae043a129f0d763cc376c0",
+      "text": "Hold the change date as a constant and compare it with the borrow date at return"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/1/cost",
+      "source_sha256": "3a888ccbb466631d0817af61cd0a96670357c2f51c9bad2bc279f6882f060cab",
+      "text": "The change date is not in the spec, so it is a guess, and loans made on the same day cannot be told apart"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/2/title",
+      "source_sha256": "be40e66e8cd121f292e30e2c5fc924a351e1371510184342485b6676f1dd960c",
+      "text": "Apply the new late fee to every returned loan"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/options/2/cost",
+      "source_sha256": "8c027e456cf910cb8da2314524130e28663ed01365f3e8fd5243b7ed490bb82a",
+      "text": "Smallest to implement, but it breaks the promise to people who borrowed before the change"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/0/before",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/0/after",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/1/before",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/1/after",
+      "source_sha256": "c09a6d2bc4c6c8b7fb39c6474adfd0d3bcf604c13bb13b875a45a950131b3c63",
+      "text": "200 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/2/before",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/2/after",
+      "source_sha256": "b618c0df72a7413f87c2dc11d92acdb4f12f0f2ddd484d04f0c28c96d99c4961",
+      "text": "1,000 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/3/before",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/examples/3/after",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/0/fee",
+      "source_sha256": "c3b8b004ee6c158642eff29201fca139948358dc3fb711a5f9014b27e0e29f45",
+      "text": "0 yen"
+    },
+    {
+      "asset": "cards/C7.json",
+      "pointer": "/loan_groups/1/fee",
+      "source_sha256": "c09a6d2bc4c6c8b7fb39c6474adfd0d3bcf604c13bb13b875a45a950131b3c63",
+      "text": "200 yen"
+    },
+    {
+      "asset": "mutation/q3-pool-c7.json",
+      "pointer": "/options/9/text",
+      "source_sha256": "0a34679deb10d4156562160d1a2be9d66e5e6f356187ebedf798c69fbb819f2d",
+      "text": "Returning: whether the loan is subject to the late fee"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/fields/tradeoffs",
+      "source_sha256": "3eca08400fab7afd99b4a33f2e8756f9ac156430cb4357d93706b2e6e9b1c3e5",
+      "text": "The due date is fixed and stored at the time of borrowing. Whether a late fee applies is also stored internally for each loan. This stores 1 more piece of information, but loans received at initialization are never charged a late fee."
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/requirements/2/text",
+      "source_sha256": "7335a9c95e74f28bab23ef0a34ba2186f1dba27fcb93b3ce87ad7f2f2961ebfe",
+      "text": "Set the due date from the standard number of days in the loan period."
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/requirements/3/text",
+      "source_sha256": "e745aa716bba0d755c718a516384f563ee7de31ecbe0c7597e6e5cf0bc4d82b3",
+      "text": "Record the return date and return the late fee. A new loan costs 0 yen up to 3 days past the due date, then from day 4 it costs 100 yen for each single day, with a cap of 1000 yen for a single book. Loans received at initialization have a late fee of 0 yen."
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/acceptance_criteria/1/text",
+      "source_sha256": "b4623b50ef0b952ac52184b4df153be76dcd09e9eca519eef862e7d021f9cf28",
+      "text": "WHEN a new loan is made THE SYSTEM SHALL set the due date to the borrow date + 14 days"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/acceptance_criteria/6/text",
+      "source_sha256": "c70417953f94ba9ed6b318236dfa997bc49e9fb59b91b066b5b5ec134a59e4ee",
+      "text": "WHEN a new loan is returned 3 days after the due date THE SYSTEM SHALL set the late fee to 0 yen"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/acceptance_criteria/7/text",
+      "source_sha256": "6b33ee40aee0a3f19818a7684fd1ce74564261efcab87ffba08cac8f0811d78f",
+      "text": "WHEN a new loan is returned 5 days after the due date THE SYSTEM SHALL set the late fee to 200 yen"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/acceptance_criteria/8/text",
+      "source_sha256": "3bd6b7b6cec6e188bf1c41864b6776aeba44c75e7d0a8cfe446f820a1f2a9eab",
+      "text": "WHEN a new loan is returned 31 days after the due date THE SYSTEM SHALL set the late fee to the cap of 1000 yen"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/acceptance_criteria/9/text",
+      "source_sha256": "f326b44ac14e18fd0c75a68ee8811939460e2bf3c7f57cf40b43482d20c44ad9",
+      "text": "WHEN a loan received at initialization is returned 5 days after the due date THE SYSTEM SHALL set the late fee to 0 yen"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/tradeoff_items/2/choice",
+      "source_sha256": "af3cc4e0add251fac73d1932cb1e15b91476b61bcfcf7497a5669dff561c41c3",
+      "text": "Remember internally, for each loan, whether a late fee applies"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/tradeoff_items/2/alternatives/0",
+      "source_sha256": "25c44bc5903eaf8858092a28c25f0c06c8d07779768933b8f168f741fa4778eb",
+      "text": "Apply the new fee to every loan at return"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/tradeoff_items/2/cost",
+      "source_sha256": "e7ac74ae9ebf0af05849a3426484e9d5ab0b6dc54301eb75c7b6302441970e79",
+      "text": "The internal loan record gains 1 field"
+    },
+    {
+      "asset": "fixtures/demo/spec-c7-p2.json",
+      "pointer": "/revision/note",
+      "source_sha256": "228b7c6bc800029a487768de4688f04e93f5f955c3112c84b87ca6a16ba3c6a4",
+      "text": "For C7, added to R4 the grace period, fee and cap of the late fee and how loans received at initialization are treated, and added acceptance criteria A10 to A13. A3, which gives 0 yen on the due date itself, is unchanged"
     }
   ]
 }

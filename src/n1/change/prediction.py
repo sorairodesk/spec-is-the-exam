@@ -253,7 +253,9 @@ def submit_prediction_body(
         return replay["response"], True
     if att.state != AttemptState.CHANGE_OPEN:
         raise StateConflict(f"影響予測を出せる状態ではない（{att.state.value}）")
-    rel, options, ledger = _options_for(conn, attempt_id, resolver)
+    rel, options, _ledger = _options_for(conn, attempt_id, resolver)
+    ev = get_exam_version(conn, att.exam_version_id)
+    key_version = ExamMaterials(ev.manifest, resolver).key_version(rel["card"])
     clean = validate(body, options)
 
     prediction_id = new_id("pr_")
@@ -277,7 +279,7 @@ def submit_prediction_body(
             canonical.dumps(clean["change_set"]).decode(),
             canonical.dumps(clean["keep_set"]).decode(),
             canonical.dumps(clean["reasons"]).decode(),
-            ledger.get("answer_key_version"),
+            key_version,
             now,
         ),
     )]

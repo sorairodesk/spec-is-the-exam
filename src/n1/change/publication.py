@@ -33,6 +33,11 @@ RELEASE_ACTION = "change.release"
 
 # 学生に見せるカードの項目（設計 §5。影響する AC・維持する AC・適格の内訳・選択肢は見せない）
 STUDENT_CARD_FIELDS = ("card_id", "title", "variant", "invariant", "examples")
+# 任意の一覧の欄（C7 の条件の表と貸出の区分）。各項目も、ここに挙げた鍵だけを出す。ないカードでは欄を出さない
+STUDENT_CARD_LIST_FIELDS = {
+    "terms": ("id", "label", "value", "note"),
+    "loan_groups": ("id", "title", "rule", "due", "returned", "fee"),
+}
 # 予測の確定後に見せる項目（変更票の 3 案・推奨・代償。設計 §5）
 AFTER_PREDICTION_FIELDS = ("options",)
 
@@ -103,10 +108,9 @@ def check_releasable(ev, resolver: Resolver | None) -> dict:
     if ev.approved_by is None:
         raise StateConflict("ExamVersion が承認されていない")
     mats = ExamMaterials(ev.manifest, resolver)
-    cards = mats.cards()
+    card = mats.card(ev.selected_card)
     ledger = mats.ledger()
     templates = mats.templates()
-    card = cards[ev.selected_card]
     if not eligibility.evaluate(card, ledger, templates)["eligible"]:
         raise StateConflict(f"選ばれたカード {ev.selected_card} が適格ではない")
     return card
@@ -290,6 +294,9 @@ def student_card(card: Mapping[str, Any], *, options_visible: bool) -> dict:
     （確定前に出すと、変更票を書く前に答えの例が見える。interfaces §9.10）。
     """
     out = {k: card[k] for k in STUDENT_CARD_FIELDS if k in card}
+    for name, allowed in STUDENT_CARD_LIST_FIELDS.items():
+        if name in card:
+            out[name] = [{k: item[k] for k in allowed if k in item} for item in card[name]]
     if options_visible:
         out.update({k: card[k] for k in AFTER_PREDICTION_FIELDS if k in card})
     return out

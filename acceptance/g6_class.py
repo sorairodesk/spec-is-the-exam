@@ -57,9 +57,12 @@ def reset(repo: Path, candidate: str) -> None:
 
 
 def changed(repo: Path, sha: str) -> list[str]:
-    """デモが固定している教材から変わったファイル。固定のあとに候補で足されたファイルは数えない。"""
+    """デモが固定している教材から変わったファイル。固定のあとに候補で足されたファイルは数えない。
+
+    改名の検出は切る。似たファイルが足されていると、消したファイルの代わりに足した側の名前が返るため。
+    """
     from n1.api.demo import DEFAULT_MATERIALS_COMMIT
-    return common.git(repo, "diff", "--name-only", "--diff-filter=a", DEFAULT_MATERIALS_COMMIT, sha, "--", "materials").split()
+    return common.git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=a", DEFAULT_MATERIALS_COMMIT, sha, "--", "materials").split()
 
 
 def commit(repo: Path, candidate: str, label: str) -> str:

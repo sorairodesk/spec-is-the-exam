@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 from typing import Any, Mapping
@@ -17,6 +18,10 @@ from n1.web.strings import t
 # 影響集合 affected_acs・keep_acs、適格性の内訳、公開範囲は出さない。
 CARD_PUBLIC_KEYS = ("card_id", "title", "variant", "invariant")
 EXAMPLE_PUBLIC_KEYS = ("input", "before", "after")
+# 任意の欄（C7）。条件の一覧と、貸出の種類ごとの図。
+TERM_PUBLIC_KEYS = ("id", "label", "value", "note")
+LOAN_PUBLIC_KEYS = ("id", "title", "rule", "due", "returned", "fee")
+MAX_TIMELINE_DAYS = 14  # 図の帯に描く遅れの日数の上限。超えるときは帯を描かない
 # 変更票の案は予測の確定後だけ見せる（L4 の AFTER_PREDICTION_FIELDS）。推奨の印と代償もこのときだけ。
 OPTION_PUBLIC_KEYS = ("id", "title", "recommended", "cost")
 MAX_REASON_CHARS = 4000  # L4 の上限と同じ
@@ -48,8 +53,94 @@ def _unit(card: Any) -> str:
     return found.group(1) if found else ""
 
 
+def _rows(card: Any, key: str) -> list[Any]:
+    value = get(card, key)
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _first_int(text: Any) -> int | None:
+    """文の最初の数（桁区切りは除く）。なければ None。"""
+    found = re.search(_N, str(text or ""))
+    return int(float(found.group(1).replace(",", ""))) if found else None
+
+
+def _month_day(text: Any) -> datetime.date | None:
+    """「12/15」の形の日付。年はカードにないので、並びを決めるためだけの年を使う。"""
+    found = re.fullmatch(r"\s*(\d{1,2})/(\d{1,2})\s*", str(text or ""))
+    if not found:
+        return None
+    try:
+        return datetime.date(2026, int(found.group(1)), int(found.group(2)))
+    except ValueError:
+        return None
+
+
+def _late_days(due: Any, returned: Any) -> list[str]:
+    """期限の翌日から返却日までの日付。描けないときは空。"""
+    start, end = _month_day(due), _month_day(returned)
+    if start is None or end is None:
+        return []
+    if end < start:  # 年をまたぐ
+        end = end.replace(year=end.year + 1)
+    days = (end - start).days
+    if not 0 < days <= MAX_TIMELINE_DAYS:
+        return []
+    dates = (start + datetime.timedelta(days=i) for i in range(1, days + 1))
+    return [f"{d.month}/{d.day}" for d in dates]
+
+
+def change_terms(card: Any) -> str:
+    """条件を同じ大きさで横に並べる。"""
+    items = "".join(
+        f'<div class="rule-term" data-term="{e(get(term, "id"))}"><dt>{e(en(get(term, "label")))}</dt>'
+        f'<dd class="rule-term-value">{e(en(get(term, "value")))}</dd>'
+        f'<dd class="rule-term-note">{e(en(get(term, "note")))}</dd></div>'
+        for term in _rows(card, "terms"))
+    return f'<dl class="rule-terms">{items}</dl>' if items else ""
+
+
+def _timeline(group: Any, grace: int | None) -> str:
+    """期限から返却までの帯。料金が 0 なら遅れの全体を「料金なし」、そうでなければ猶予と料金のかかる日に分ける。"""
+    days = _late_days(get(group, "due"), get(group, "returned"))
+    fee = _first_int(get(group, "fee"))
+    if not days or fee is None:
+        return ""
+    if fee == 0:
+        spans = [("free", len(days), t("student_rule_band_free"))]
+    elif grace is None or not 0 < grace < len(days):
+        spans = [("late", len(days), t("student_rule_band_late"))]
+    else:
+        spans = [("grace", grace, t("student_rule_band_grace", n=grace)),
+                 ("charged", len(days) - grace, t("student_rule_band_charged"))]
+    kinds = [kind for kind, size, _ in spans for _ in range(size)]
+    cells = [f'<span class="rule-day rule-day-due">{e(get(group, "due"))}</span>']
+    cells += [f'<span class="rule-day rule-day-{kind}">{e(day)}</span>' for kind, day in zip(kinds, days)]
+    labels = [f'<span class="rule-span rule-span-due">{e(t("student_rule_band_due"))}</span>']
+    labels += [f'<span class="rule-span rule-span-{kind} rule-cols-{size}">{e(label)}</span>'
+               for kind, size, label in spans]
+    return (f'<div class="rule-band rule-band-{len(days)}">{"".join(cells)}{"".join(labels)}</div>')
+
+
+def change_loans(card: Any) -> str:
+    """貸出の種類ごとに、同じ期限と返却日で料金がどうなるかを左右に並べる。"""
+    grace = next((_first_int(get(term, "value")) for term in _rows(card, "terms") if get(term, "id") == "grace"), None)
+    figures = "".join(
+        f'<figure class="card rule-loan {"rule-loan-free" if _first_int(get(g, "fee")) == 0 else "rule-loan-charged"}" '
+        f'data-loan="{e(get(g, "id"))}">'
+        f'<figcaption><h2>{e(en(get(g, "title")))}</h2><p>{e(en(get(g, "rule")))}</p></figcaption>'
+        f'<p class="rule-loan-dates">{e(t("student_rule_loan_dates", due=get(g, "due"), returned=get(g, "returned")))}</p>'
+        f'{_timeline(g, grace)}'
+        f'<p class="rule-loan-fee"><span>{e(t("student_rule_loan_fee"))}</span> <strong>{e(en(get(g, "fee")))}</strong></p>'
+        '</figure>'
+        for g in _rows(card, "loan_groups"))
+    return f'<div class="rule-loans">{figures}</div>' if figures else ""
+
+
 def rule_headline(card: Any) -> Raw:
     """4 段階目の主役。数字の変化を 72px で出し、その下に短い題か変更の文を置く。数字が取れなければ文だけ。"""
+    if _rows(card, "terms") or _rows(card, "loan_groups"):  # 条件と図が主役。「前→後」の数字は出さない
+        tip = f' title="{e(get(card, "card_id"))}"' if get(card, "card_id") else ""
+        return Raw(f'<div class="rule-figure"{tip}>{change_terms(card)}{change_loans(card)}</div>')
     variant = get(card, "variant")
     numbers = change_numbers(variant)
     if not numbers:

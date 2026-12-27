@@ -1,0 +1,32 @@
+{
+  "case_id": "MUT-C7-A3-01-WITNESS",
+  "answer_key_version": "K-2026.12.27-1",
+  "steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "return",
+      "value": {
+        "type": "ReturnReceipt",
+        "loan_id": "X2",
+        "returned_on": "2026-12-24",
+        "fee_yen": 0
+      }
+    }
+  ],
+  "x_mutant_steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "return",
+      "value": {
+        "type": "ReturnReceipt",
+        "loan_id": "X2",
+        "returned_on": "2026-12-24",
+        "fee_yen": 400
+      }
+    }
+  ]
+}

@@ -178,6 +178,9 @@ _TABLE: dict[str, str] = {
     "資産の SHA-256 が封印と一致しない: {}": "An exam file differs from the sealed copy: {}",
     "未知のカード: {}": "Unknown change: {}",
     "カード資産の card_id が一致しない: {}": "A change file has the wrong card_id: {}",
+    "台帳の追補が元の台帳と合わない: {}": "The requirements list addendum does not match the original list: {}",
+    "口頭バンクの追補が元のバンクと合わない: {}": "The oral question addendum does not match the original question bank: {}",
+    "台帳の追補の形が違う: {}": "The requirements list addendum has the wrong format: {}",
     # ---- change: 影響予測
     "{} は ID の文字列の配列": "{} must be a list of ID strings",
     "{} に未知の ID: {}": "{} has an unknown ID: {}",

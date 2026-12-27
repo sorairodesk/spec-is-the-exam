@@ -1,0 +1,37 @@
+{
+  "card_id": "C7",
+  "visibility": "staff_until_release",
+  "order": 4,
+  "title": "延滞料の導入（猶予・料金・上限）",
+  "variant": "変更後に借りた本は、期限から3日までの遅れを0円とし、4日目から日ごとに100円の延滞料を返却時に返す。猶予の3日分は請求しない。本ごとの上限は1,000円とする。",
+  "invariant": "変更の時点で貸し出し中の本は、前の約束のまま延滞料をかけない。初期化で受け取った貸出を、変更前からの貸出とする。期限の計算、貸出中の期限、再返却と貸出日より前の返却の拒否は変えない。公開APIとデータ型は変えない。",
+  "affected_acs": ["A3"],
+  "keep_acs": ["A2", "A7", "A8"],
+  "examples": [
+    {"input": "変更後の貸出（期限12/15）を12/18に返却", "before": "0円", "after": "0円"},
+    {"input": "変更後の貸出（期限12/15）を12/20に返却", "before": "0円", "after": "200円"},
+    {"input": "変更後の貸出（期限12/15）を翌年1/15に返却", "before": "0円", "after": "1,000円"},
+    {"input": "変更前からの貸出（期限12/15）を12/20に返却", "before": "0円", "after": "0円"}
+  ],
+  "terms": [
+    {"id": "grace", "label": "猶予", "value": "3日", "note": "この日数までの遅れは無料"},
+    {"id": "rate", "label": "料金", "value": "日ごとに100円", "note": "4日目から数える"},
+    {"id": "cap", "label": "上限", "value": "1,000円", "note": "本ごと"}
+  ],
+  "loan_groups": [
+    {"id": "existing", "title": "変更前に借りた本", "rule": "前の約束のまま。延滞料なし", "due": "12/15", "returned": "12/20", "fee": "0円"},
+    {"id": "new", "title": "変更後に借りた本", "rule": "新しい延滞料の対象", "due": "12/15", "returned": "12/20", "fee": "200円"}
+  ],
+  "options": [
+    {"id": "O1", "title": "貸出の記録に延滞料の対象かどうかを内部で持ち、計算は延滞料の方針クラスに置く", "recommended": true, "cost": "内部の貸出の項目が1つ増え、貸出を作る2か所で値を決める必要がある"},
+    {"id": "O2", "title": "変更日を定数で持ち、返却のときに貸出日と比べる", "recommended": false, "cost": "変更日が仕様にないので推測になり、同じ日の貸出を区別できない"},
+    {"id": "O3", "title": "返却するすべての貸出に新しい延滞料をかける", "recommended": false, "cost": "実装は最も小さいが、変更前に借りた人との約束を破る"}
+  ],
+  "eligibility": {
+    "i_in_announced_area": true,
+    "ii_ledger_edge": {"ok": true, "edges": ["R4", "A3"]},
+    "iii_public_api_kept_responsibilities": {"ok": true, "responsibilities": ["Loan", "FeePolicy"], "count": 2},
+    "iv_keys_and_pairs": {"f2p": true, "p2p": true, "yes_no_pair": "MUT-C7-A3-01", "oral_variants": true},
+    "eligible": true
+  }
+}

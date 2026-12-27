@@ -1,0 +1,38 @@
+{
+  "ledger_schema": "n1.ledger-addendum/v1",
+  "answer_key_version": "K-2026.12.27-1",
+  "visibility": "staff",
+  "base": {
+    "path": "ledger/teacher-ledger.json",
+    "sha256": "58f06155742bea86cdff00ab076170b7d2983b8f3ea00ec0e804e649b81fcf23"
+  },
+  "cards": {
+    "C7": {
+      "change_keys": [
+        "R4",
+        "A3"
+      ],
+      "keep_keys": [
+        "A2",
+        "A7",
+        "A8"
+      ],
+      "options_presented": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9"
+      ]
+    }
+  }
+}

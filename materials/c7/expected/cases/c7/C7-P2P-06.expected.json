@@ -1,0 +1,26 @@
+{
+  "case_id": "C7-P2P-06",
+  "answer_key_version": "K-2026.12.27-1",
+  "steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "raise",
+      "exception": "InvalidDate"
+    },
+    {
+      "kind": "return",
+      "value": [
+        {
+          "type": "LoanRecord",
+          "loan_id": "X1",
+          "copy_id": "B01",
+          "borrower_id": "U1",
+          "borrowed_on": "2026-12-01",
+          "due_on": "2026-12-15"
+        }
+      ]
+    }
+  ]
+}

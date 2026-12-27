@@ -18,6 +18,9 @@ from n1.core import attempts, canonical
 from n1.core.manifest import get_exam_version
 
 ORAL_BANK_ITEM = "oral/oral-bank.json"
+# カードごとの問題集の追補（元の問題集と、その鍵の版は変えない）
+ORAL_ADDENDA = {"C7": "oral/c7.json"}
+ORAL_ADDENDUM_SCHEMA = "n1.oral-addendum/v1"
 RUBRIC_ITEM = "staff/rubric-internal.json"
 
 
@@ -93,10 +96,22 @@ def card_of(conn: sqlite3.Connection, attempt_id: str) -> str:
 
 
 def oral_bank(conn: sqlite3.Connection, attempt_id: str, resolver: Resolver | None) -> dict:
-    """マニフェストに封印した口頭バンク（SHA を照合して読む）。"""
+    """マニフェストに封印した口頭バンク（SHA を照合して読む）。
+
+    追補のあるカード（C7）の授業では、追補のカードを重ね、鍵の版も追補の版にする。
+    """
     att = attempts.get_attempt(conn, attempt_id)
     ev = get_exam_version(conn, att.exam_version_id)
-    return load_json(ev.manifest, ORAL_BANK_ITEM, resolver or default_resolver())
+    resolver = resolver or default_resolver()
+    bank = load_json(ev.manifest, ORAL_BANK_ITEM, resolver)
+    item_id = ORAL_ADDENDA.get(ev.selected_card)
+    if item_id is None:
+        return bank
+    doc = load_json(ev.manifest, item_id, resolver)
+    if (doc.get("oral_schema") != ORAL_ADDENDUM_SCHEMA or set(doc.get("cards") or {}) != {ev.selected_card}
+            or not doc.get("answer_key_version") or (doc.get("base") or {}).get("sha256") != canonical.sha256(bank)):
+        raise StateConflict(f"口頭バンクの追補が元のバンクと合わない: {item_id}")
+    return {**bank, "answer_key_version": doc["answer_key_version"], "cards": {**bank["cards"], **doc["cards"]}}
 
 
 def oral_card(bank: Mapping[str, Any], card: str) -> dict:

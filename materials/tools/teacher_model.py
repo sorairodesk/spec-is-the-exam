@@ -29,20 +29,27 @@ def parse_date(s):
 
 
 class Model:
-    """version: 標準日数 std、延滞単価 daily、0日拒否 zero、変異 mut（集合）。"""
+    """version: 標準日数 std、延滞単価 daily、0日拒否 zero、変異 mut（集合）。
 
-    def __init__(self, std=14, daily=0, zero=False, mut=()):
+    C7 の延滞料: 猶予日数 grace、1冊の上限 cap（None は上限なし）、
+    initial_exempt（初期化で受け取った貸出は延滞料の対象外）。変異 "fee_initial" は対象外の扱いをやめる。
+    """
+
+    def __init__(self, std=14, daily=0, zero=False, mut=(), grace=0, cap=None, initial_exempt=False):
         self.std, self.daily, self.zero, self.mut = std, daily, zero, set(mut)
+        self.grace, self.cap, self.initial_exempt = grace, cap, initial_exempt
 
     def with_mut(self, *m):
-        return Model(self.std, self.daily, self.zero, set(self.mut) | set(m))
+        return Model(self.std, self.daily, self.zero, set(self.mut) | set(m),
+                     grace=self.grace, cap=self.cap, initial_exempt=self.initial_exempt)
 
 
 P1 = Model()
 C2 = Model(std=21)
 C1 = Model(daily=100)
 C6 = Model(zero=True)
-CARD_MODEL = {"P1": P1, "C2": C2, "C1": C1, "C6": C6}
+C7 = Model(daily=100, grace=3, cap=1000, initial_exempt=True)
+CARD_MODEL = {"P1": P1, "C2": C2, "C1": C1, "C6": C6, "C7": C7}
 
 
 class State:
@@ -125,7 +132,7 @@ def init_library(args):
     s.borrowers = set(borrowers)
     for r, b_on, d_on in recs:
         s.loans[r["loan_id"]] = {"loan_id": r["loan_id"], "copy_id": r["copy_id"], "borrower_id": r["borrower_id"],
-                                 "borrowed_on": b_on, "due_on": d_on, "returned_on": None}
+                                 "borrowed_on": b_on, "due_on": d_on, "returned_on": None, "initial": True}
         s.ref[r["loan_id"]] = r["loan_id"]
     return s
 
@@ -182,7 +189,12 @@ def return_book(m, args):
         raise Err("InvalidDate")
     overdue = (on - loan["due_on"]).days
     limit = 1 if "fee_gt1" in m.mut else 0
-    fee = m.daily * overdue if overdue > limit else 0
+    charged = overdue - m.grace
+    fee = m.daily * charged if charged > limit else 0
+    if m.cap is not None:
+        fee = min(fee, m.cap)
+    if m.initial_exempt and loan.get("initial") and "fee_initial" not in m.mut:
+        fee = 0
     loan["returned_on"] = on
     return {"loan_id": loan["loan_id"], "returned_on": on, "fee_yen": fee}
 

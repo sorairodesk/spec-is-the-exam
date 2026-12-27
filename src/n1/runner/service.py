@@ -46,7 +46,7 @@ from n1.core.evidence import EvidenceError, EvidenceStore
 
 from . import remote, supervisor
 from .compare import CaseVerdict
-from .suite import SuiteCase, score
+from .suite import SuiteCase, expected_ref, score
 
 PURPOSES = RUN_PURPOSES
 CODE_ROLES = ("original", "mutant")
@@ -420,7 +420,11 @@ def _cases_for(assets: _Assets, index: Mapping, purpose: str, card: str,
             continue
         cid = e["case_id"]
         script = assets.read_json("cases/%s/%s.case.json" % (suite_name, cid))
-        expected = assets.read_json("expected/cases/%s/%s.expected.json" % (suite_name, cid))
+        try:
+            ref = expected_ref(e, suite_name, cid)
+        except ValueError as exc:
+            raise InvalidRequest("ケース索引の期待値の場所が不正: %s: %s" % (cid, exc)) from exc
+        expected = assets.read_json(ref)
         if script.get("case_id") != cid or expected.get("case_id") != cid or script.get("purpose") != e.get("purpose"):
             raise InvalidRequest("索引と台本・期待値が食い違う: %s" % cid)
         out.append(SuiteCase(cid, e["purpose"], e.get("card"), script, expected))
@@ -626,11 +630,12 @@ def contract_run(conn: sqlite3.Connection, *, attempt_id: str, snapshot_id: str,
         contract = assets.read(CONTRACT_ITEM)
         index = assets.read_json(INDEX_ITEM)
         suite_name, cases = _cases_for(assets, index, purpose, ev["selected_card"], only)
+        entry_of = {e["case_id"]: e for e in index["suites"][suite_name]}
         contract_tests_sha = canonical.sha256({
             "contract": assets.used[CONTRACT_ITEM],
             "index": assets.used[INDEX_ITEM],
             "cases": [[c.case_id, assets.used["cases/%s/%s.case.json" % (suite_name, c.case_id)],
-                       assets.used["expected/cases/%s/%s.expected.json" % (suite_name, c.case_id)]] for c in cases],
+                       assets.used[expected_ref(entry_of[c.case_id], suite_name, c.case_id)]] for c in cases],
         })
 
         run_files, skipped = read_code_tree(store, code_sha)

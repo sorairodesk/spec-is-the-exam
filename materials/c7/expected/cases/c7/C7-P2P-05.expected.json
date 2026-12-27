@@ -1,0 +1,22 @@
+{
+  "case_id": "C7-P2P-05",
+  "answer_key_version": "K-2026.12.27-1",
+  "steps": [
+    {
+      "kind": "state"
+    },
+    {
+      "kind": "return",
+      "value": {
+        "type": "ReturnReceipt",
+        "loan_id": "X1",
+        "returned_on": "2026-12-20",
+        "fee_yen": 0
+      }
+    },
+    {
+      "kind": "raise",
+      "exception": "AlreadyReturned"
+    }
+  ]
+}

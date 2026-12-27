@@ -42,6 +42,10 @@ def public_card(card: Any) -> tuple[Any, list[str]]:
     examples = svc.get(card, "examples") or []
     safe["examples"] = ([{k: svc.get(ex, k) for k in views.EXAMPLE_PUBLIC_KEYS} for ex in examples]
                         if isinstance(examples, (list, tuple)) else [])
+    for name, keys in (("terms", views.TERM_PUBLIC_KEYS), ("loan_groups", views.LOAN_PUBLIC_KEYS)):
+        rows = svc.get(card, name)
+        if isinstance(rows, (list, tuple)) and rows:
+            safe[name] = [{k: svc.get(row, k) for k in keys} for row in rows]
     # カードの対応案は、変更票の確定後だけ（L4 の card_for_attempt が確定前は入れない。interfaces §9.10）。
     # 画面は L4 が返した options だけを出す。予測の確定だけでは出さない
     safe["prediction_fixed"] = svc.get(card, "prediction_fixed") is True

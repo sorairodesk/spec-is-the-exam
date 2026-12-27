@@ -1,4 +1,4 @@
-"""資産 SHA 一覧 materials/MANIFEST-ASSETS.json を作る（manifest v2、鍵の版 K-2026.12.22-3）。
+"""資産 SHA 一覧 materials/MANIFEST-ASSETS.json を作る（manifest v2、鍵の版 K-2026.12.27-1）。
 
 版の付いたファイル X.vN.json は1つ前の版（N=2 なら X.json、N>=3 なら X.v(N-1).json）を置き換える。
 item_id は X.json、version は N。JSON の資産が answer_key_version を名乗っていれば x_issued_in_key に写す。
@@ -31,7 +31,7 @@ sys.path.insert(0, HERE)
 
 import canonical  # noqa: E402
 
-KEY_VERSION = "K-2026.12.22-3"
+KEY_VERSION = "K-2026.12.27-1"
 PUBLIC_PREFIXES = ("public/", "rules/", "fixtures/dev/", "cases/p1_contract/")
 EXCLUDE = {"MANIFEST-ASSETS.json", "g1-ledger.md"}
 # 名前の規則（X.v2.json が X.json を置き換える）に当てはまらない置き換え

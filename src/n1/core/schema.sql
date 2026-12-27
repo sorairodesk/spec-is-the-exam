@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS exam_versions (
   manifest_json TEXT NOT NULL,
   approved_by TEXT,
   approved_at_utc TEXT,
-  selected_card TEXT NOT NULL CHECK (selected_card IN ('C2','C1','C6')),
+  selected_card TEXT NOT NULL CHECK (selected_card IN ('C2','C1','C6','C7')),
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS run_cases (
 CREATE TABLE IF NOT EXISTS change_releases (
   change_release_id TEXT PRIMARY KEY,
   exam_version_id TEXT NOT NULL REFERENCES exam_versions(exam_version_id),
-  card TEXT NOT NULL CHECK (card IN ('C2','C1','C6')),
+  card TEXT NOT NULL CHECK (card IN ('C2','C1','C6','C7')),
   released_by TEXT NOT NULL,
   released_at_utc TEXT NOT NULL,
   created_at_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from n1.contracts import StateConflict
+from n1.core import canonical
 from n1.core import manifest as manifest_mod
 
 # リポジトリ直下（src/n1/change/materials.py から 3 つ上）
@@ -19,8 +20,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 Resolver = Callable[[str], Optional[bytes]]
 
+# 自動の採択の列（事前固定順）。C7 は教授が明示して選ぶカードなので、ここには入れない。
 CARD_IDS = ("C2", "C1", "C6")
+# 授業に選べるカード（card() で読める）
+SELECTABLE_CARDS = CARD_IDS + ("C7",)
 LEDGER_ITEM = "ledger/teacher-ledger.json"
+# カードごとの台帳の追補（元の台帳は書き換えない）。マニフェストにない古い版では使わない。
+LEDGER_ADDENDA = {"C7": "ledger/c7.json"}
+ADDENDUM_SCHEMA = "n1.ledger-addendum/v1"
 TEMPLATE_PREFIX = "mutation/templates/"
 
 
@@ -103,7 +110,7 @@ class ExamMaterials:
         return self._cache[item_id]
 
     def card(self, card: str) -> dict:
-        if card not in CARD_IDS:
+        if card not in SELECTABLE_CARDS:
             raise StateConflict(f"未知のカード: {card}")
         doc = self._get(card_item(card))
         if doc.get("card_id") != card:
@@ -113,8 +120,39 @@ class ExamMaterials:
     def cards(self) -> dict[str, dict]:
         return {c: self.card(c) for c in CARD_IDS}
 
+    def _has(self, item_id: str) -> bool:
+        return any(isinstance(e, Mapping) and e.get("item_id") == item_id
+                   for e in self.manifest.get("entries", []) or [])
+
+    def _addendum(self, card: str) -> dict | None:
+        """カードの台帳の追補。マニフェストになければ None。元の台帳と合わなければ StateConflict。"""
+        item_id = LEDGER_ADDENDA.get(card)
+        if item_id is None or not self._has(item_id):
+            return None
+        doc = self._get(item_id)
+        base = doc.get("base") or {}
+        if (doc.get("ledger_schema") != ADDENDUM_SCHEMA or base.get("path") != LEDGER_ITEM
+                or base.get("sha256") != canonical.sha256(self._get(LEDGER_ITEM))):
+            raise StateConflict(f"台帳の追補が元の台帳と合わない: {item_id}")
+        cards = doc.get("cards")
+        if not isinstance(cards, Mapping) or set(cards) != {card} or not doc.get("answer_key_version"):
+            raise StateConflict(f"台帳の追補の形が違う: {item_id}")
+        return doc
+
     def ledger(self) -> dict:
-        return self._get(LEDGER_ITEM)
+        """元の台帳に、追補のカードを重ねたもの。answer_key_version は元の台帳のまま。"""
+        ledger = self._get(LEDGER_ITEM)
+        added: dict = {}
+        for card in LEDGER_ADDENDA:
+            doc = self._addendum(card)
+            if doc is not None:
+                added.update(doc["cards"])
+        return {**ledger, "cards": {**ledger.get("cards", {}), **added}} if added else ledger
+
+    def key_version(self, card: str) -> str | None:
+        """カードの鍵の版。追補のあるカードは追補の版、ほかは台帳の版。"""
+        doc = self._addendum(card)
+        return (doc if doc is not None else self._get(LEDGER_ITEM)).get("answer_key_version")
 
     def templates(self) -> dict[str, dict]:
         """マニフェストにある変異テンプレート（template_id -> 本体）。"""

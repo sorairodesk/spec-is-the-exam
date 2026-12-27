@@ -16,7 +16,7 @@ The classes, names and data in the demo are synthetic.
 | --- | --- | --- |
 | 1 | Writes a short spec (requirements and acceptance criteria) and decisions | Format-check results and a requirement-to-code trace |
 | 2 | Submits code and tests (folder, ZIP or public GitHub URL), then freezes Part 1 | Exact version (commit SHA), contract-test results |
-| 3 | Sees one rule change, for example the loan period goes from 14 to 21 days while existing due dates stay | |
+| 3 | Sees one rule change, for example late fees start for new loans (three free days, then 100 yen a day, up to 1,000 yen a book) while books already on loan stay free | |
 | 4 | Predicts what changes and what stays, then revises spec, code and tests, and uploads slides | Tests for the new rule and for unchanged behavior |
 | 5 | Quick check: one line of the code is changed; what happens now? | Changed code is actually run |
 | 6 | Books a slot: 5 minutes of slides, 5 minutes of questions | Professor's record |
@@ -73,6 +73,15 @@ curl http://127.0.0.1:8765/healthz   # {"ok": true}
 
 To keep the data, pass a directory under your own home to `--data` instead.
 
+The demo has two rule changes, chosen when the server starts:
+
+| Option | Rule change | What must stay the same |
+| --- | --- | --- |
+| `--demo-card C7` | Late fees start for new loans | Books already on loan owe no fee |
+| `--demo-card C2` (default) | The loan period goes from 14 to 21 days | Due dates already set |
+
+The demo video uses C7. Add `--demo-card C7` to the command above to see the same screens. C7 needs a new data directory: one created by an older version stops with an error that says so.
+
 Open `http://127.0.0.1:8765/` and use the demo sign-in as a student or a professor.
 
 Real test runs need rootless podman (the default runner):
@@ -125,6 +134,7 @@ flowchart TD
 
 ## Limits and known failures
 
+- **The late-fee tests do not catch every wrong program.** In a review, we put one mistake at a time into the reference solution. Examples of mistakes that were not caught: checking the return date before checking for a second return, capping the fee per borrower instead of per book, exempting only the first of several existing loans, and being wrong only on the day the fee reaches the cap. The same date-order gap exists in the Part 1 tests.
 - **Load can change a score.** On a busy server, a correct answer once hit the 3-second case timeout (3001 ms) and lost points, and a run hit its 30-second CPU limit (`infra_error`). We added one rerun for timed-out cases. It has not been verified under load, and if load continues both attempts can fail.
 - **False warnings and misses** of the format checks were measured once on a small independent holdout, and that gate (G1) failed. F08 missed the only positive example left for it (recall 0). F09 and F14 had no positive examples left, so they could not be evaluated, and F14 raised 2 false warnings. See [Evaluation status](#evaluation-status).
 - **The trace** does not resolve names bound through `with`, tuple or starred assignment, `:=`, `match` captures, `for` targets or augmented assignment. It marks them as unresolved instead of linking them to a possibly wrong definition. A link shows that names connect, not that the behavior is correct.
@@ -141,7 +151,7 @@ flowchart TD
 
 Four required gates were fixed in the design. **G1 and G6 failed, so we do not claim the project is complete.**
 
-The gates were judged on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256bf6a0d9fd`. The judge was a separate Claude Opus agent that had not worked on the implementation, the course materials or the holdout. It was not a human third party.
+G2, G4 and G6 were judged on 2026-12-27, on commit `dd264aaf2a1651fa31368c2b29ae366636d8e0af`, after the late-fee change (C7) was added. G1 was measured only on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256bf6a0d9fd`. It was not run again, because the holdout had already been opened. The judges were separate Claude Opus agents that had not worked on the implementation, the course materials or the holdout. They were not human third parties.
 
 | Gate | What it checks | Result |
 | --- | --- | --- |
@@ -151,6 +161,10 @@ The gates were judged on 2026-12-26, on commit `2e2c58479d1afe008afd7cb08dbd256b
 | G6 | One full draft-to-final loop with both roles | **FAIL** overall: 10 items passed, 0 failed, 2 not evaluated |
 
 The two G6 items not evaluated are a human check of the claims in the README and the presentation, and a real browser recording.
+
+**History of G2, G4 and G6.** The results on 2026-12-26 (commit `2e2c584`) were the same as in the table. On 2026-12-27, the first run with C7 (commit `a749ae7`) had one more G6 failure: 9 items passed, 1 failed, 2 not evaluated. The cause was in our acceptance script: Git reported a deleted file as renamed to a similar new C7 file, so the script named the wrong file. We turned rename detection off in that comparison, added a test for it, and ran all three gates again. No expected value was changed.
+
+**The late-fee change (C7) is counted separately** from the 57 fixed cases. On the isolated worker, its reference solution passed 14 of 14 test scripts (6 for the new rule, 8 for unchanged behavior). The Part 1 solution failed the 6 and passed the 8, as intended. G6 itself runs the default change (C2). C7 was also run from draft to final for five synthetic students with the isolated worker when the demo video was recorded; that run is not part of a gate.
 
 **G1, first run.** This was the first opening of the holdout. A field name in the sealed annotations differed from the evaluation script's default, so 0 of the 84 planned judgments could be made.
 
